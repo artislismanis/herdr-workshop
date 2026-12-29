@@ -11,7 +11,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-import test_engine_landing as landing_tests  # noqa: E402
+import test_engine_after_merge as landing_tests  # noqa: E402
 import test_live_check as live_tests  # noqa: E402
 from workshop import acting, doctor, gate_background, operator, share, where  # noqa: E402
 from workshop.boardview import FOR_DATA, data_line, heading  # noqa: E402

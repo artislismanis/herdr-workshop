@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from workshop.engine_landing import Landing  # noqa: E402
+from workshop.engine_after_merge import AfterMerge  # noqa: E402
 
 LATER = "## Release steps\n### On prod\n- Restart it.\n"
 
@@ -16,7 +16,7 @@ LATER = "## Release steps\n### On prod\n- Restart it.\n"
 def listed(pr, work_item=""):
     source = SimpleNamespace(get=lambda key: SimpleNamespace(body=work_item, description=None))
     engine = SimpleNamespace(source_for=lambda run: source)
-    return Landing._release_steps(engine, SimpleNamespace(key="1"), {"body": pr})[0]
+    return AfterMerge._release_steps(engine, SimpleNamespace(key="1"), {"body": pr})[0]
 
 
 class UnseenBlock(unittest.TestCase):

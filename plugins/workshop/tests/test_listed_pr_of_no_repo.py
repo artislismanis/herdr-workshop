@@ -1,4 +1,4 @@
-"""A listed PR of a repo workshop has no table for is refused, and the others still merge: features/land.md."""
+"""A listed PR of a repo workshop has no table for is refused, and the others still merge: features/merge_by_tick.md."""
 
 import isolation  # noqa: F401
 import json

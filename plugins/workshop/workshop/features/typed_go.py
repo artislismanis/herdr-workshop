@@ -362,7 +362,7 @@ def merges(engine: Engine, cfg: dict[str, Any], url: str, act: Callable[..., Non
     if engine.person or not any(question_guard.goes_folder(engine).glob("merge-*.json")):
         return act()
     name, goes, bad = repo_of(cfg, url)[0], {}, ""
-    for layer in rules.landing(engine, own_link(engine, cfg, url)):
+    for layer in rules.merged_together(engine, own_link(engine, cfg, url)):
         if go := question_guard.kept(engine, "merge", pr_key(layer)):
             if why := question_guard.unproven(engine, go) or changed(engine, cfg, name, layer, go):
                 bad = f" The typed go on {layer} does not count, as {why}. The person can type it again. No question box merges a PR."

@@ -1,4 +1,4 @@
-"""The tick saves its verdict on each finished PR, for the board to sort by: features/land.md."""
+"""The tick saves its verdict on each finished PR, for the board to sort by: features/merge_by_tick.md."""
 
 import isolation  # noqa: F401
 import contextlib
@@ -6,18 +6,18 @@ import io
 import unittest
 from unittest import mock
 
-import test_land
-import test_land_stack
+import test_merge_by_tick
+import test_tick_merge_stack
 import test_second_check
-from test_land import GREEN, RED, RUNNING, TOP, URL
+from test_merge_by_tick import GREEN, RED, RUNNING, TOP, URL
 from workshop.boardview import Standing
-from workshop.engine_base import LANDING_HELD, VERDICTS
-from workshop.features import land
-from workshop.merging import cancel, finish_merges, saved_landing
+from workshop.engine_base import TICK_MERGE_HELD, VERDICTS
+from workshop.features import merge_by_tick
+from workshop.merging import cancel, finish_merges, saved_tick_merges
 from workshop.shell import Offline, ToolError
 
 
-class Verdicts(test_land.Lands):
+class Verdicts(test_merge_by_tick.Lands):
     def saved(self):
         self.tick()
         return self.engine.store.read(VERDICTS)["prs"]
@@ -30,7 +30,7 @@ class Verdicts(test_land.Lands):
             with self.subTest(why, value=value):
                 setattr(self.tools, name, value)
                 self.assertEqual(self.saved()[URL], {"kind": kind, "why": why})
-        self.assertEqual((self.engine.store.read(LANDING_HELD), self.status()), ({}, []), "`status` says no more than it did")
+        self.assertEqual((self.engine.store.read(TICK_MERGE_HELD), self.status()), ({}, []), "`status` says no more than it did")
         self.tools.ci, self.tip = GREEN, RUNNING
         self.assertEqual(self.saved()[URL], {"kind": "wait", "why": "the checks on main haven't all passed"})
         self.tip, self.files = GREEN, [".github/workflows/ci.yml"]
@@ -105,7 +105,7 @@ class Verdicts(test_land.Lands):
         self.assertEqual(self.merged, [])
 
     def test_events_that_fail_to_be_read_keep_a_pr_put_back_to_draft(self):
-        with mock.patch.object(self.tools, "timeline", lambda url: test_land.TO_DRAFT):
+        with mock.patch.object(self.tools, "timeline", lambda url: test_merge_by_tick.TO_DRAFT):
             left = self.saved()[URL]
         for failed in (Offline("offline"), ToolError("gh api failed: HTTP 502"), ToolError("gh api failed: HTTP 404")):
             with self.subTest(failed), self.no_events(failed):
@@ -128,7 +128,7 @@ class Verdicts(test_land.Lands):
         self.assertEqual(self.engine.store.read(VERDICTS), {"at": self.engine.clock(), "prs": {}, "cells": {}})
 
 
-class StackVerdicts(test_land_stack.Stack):
+class StackVerdicts(test_tick_merge_stack.Stack):
     def test_each_layer_has_its_own_reason(self):
         self.change(hold_reason="later")
         self.tick()
@@ -146,9 +146,9 @@ class SecondCheckVerdicts(test_second_check.Checks):
     def saved(self):
         """What a tick saves of the merge, and where the board then lists the draft."""
         self.github()
-        with mock.patch("workshop.merging.repo_of", return_value=("repo", "9")), mock.patch("workshop.merging.merge_check", return_value=("", ["S-medium"])), mock.patch("workshop.without_me.merge_check", return_value=("", ["S-medium"])), mock.patch("workshop.features.land.pr_cell", return_value=("DE-1", "S-medium")), contextlib.redirect_stdout(io.StringIO()):
-            land.tick_ended(self.engine, self.cfg)
-        standing = Standing.of(self.engine.store, self.engine.reviewable, self.engine.clock(), landing=saved_landing(self.engine.store, self.cfg))
+        with mock.patch("workshop.merging.repo_of", return_value=("repo", "9")), mock.patch("workshop.merging.merge_check", return_value=("", ["S-medium"])), mock.patch("workshop.without_me.merge_check", return_value=("", ["S-medium"])), mock.patch("workshop.features.merge_by_tick.pr_cell", return_value=("DE-1", "S-medium")), contextlib.redirect_stdout(io.StringIO()):
+            merge_by_tick.tick_ended(self.engine, self.cfg)
+        standing = Standing.of(self.engine.store, self.engine.reviewable, self.engine.clock(), tick_merges=saved_tick_merges(self.engine.store, self.cfg))
         (row,) = [row for row in standing.rows if row.url == test_second_check.URL]
         return self.engine.store.read(VERDICTS)["prs"][test_second_check.URL]["kind"], row.group
 
@@ -178,9 +178,9 @@ class SecondCheckVerdicts(test_second_check.Checks):
         self.assertEqual(self.saved(), ("leave", "Needs you"))
 
 
-for name in [name for name in dir(test_land.Lands) if name.startswith("test_")]:
-    setattr(Verdicts, name, None)  # its tests run in test_land.py
-for name in [name for name in dir(test_land_stack.Stack) if name.startswith("test_")]:
+for name in [name for name in dir(test_merge_by_tick.Lands) if name.startswith("test_")]:
+    setattr(Verdicts, name, None)  # its tests run in test_merge_by_tick.py
+for name in [name for name in dir(test_tick_merge_stack.Stack) if name.startswith("test_")]:
     setattr(StackVerdicts, name, None)
 for name in [name for name in dir(test_second_check.Checks) if name.startswith("test_")]:
     setattr(SecondCheckVerdicts, name, None)

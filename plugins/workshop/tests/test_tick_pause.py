@@ -22,7 +22,7 @@ from workshop import __main__ as cli  # noqa: E402
 from workshop import launch, looks, merging, tick  # noqa: E402
 from workshop.engine import Engine  # noqa: E402
 from workshop.engine_base import CANCELLED, MERGING  # noqa: E402
-from workshop.features import land  # noqa: E402
+from workshop.features import merge_by_tick  # noqa: E402
 from workshop.pipeline import config  # noqa: E402
 from workshop.store import TICK_HEALTH, Run  # noqa: E402
 from workshop.tools import Tools  # noqa: E402
@@ -222,7 +222,7 @@ class SafePoints(Ticks):
         free = []
 
         def take():
-            with merging.sole(self.engine, merging.LANDING_LOCK) as mine:
+            with merging.sole(self.engine, merging.TICK_MERGE_LOCK) as mine:
                 free.append(mine)
 
         self.merges("a", "b", tick=True)
@@ -319,7 +319,7 @@ class Ends(Ticks):
         super().setUp()
         self.started = self.patch(mock.patch.object(tick, "start_ready"))
         self.merging = self.patch(mock.patch.object(tick, "finish_merges"))
-        self.hooks = self.patch(mock.patch.object(land, "tick_ended"))
+        self.hooks = self.patch(mock.patch.object(merge_by_tick, "tick_ended"))
 
     def ends(self, act):
         self.phase("check_approvals", act=act)
@@ -628,7 +628,7 @@ class AnyOrder(Ticks):
             free = []
 
             def take():
-                with (self.state / merging.LANDING_LOCK).open("a") as lock:
+                with (self.state / merging.TICK_MERGE_LOCK).open("a") as lock:
                     try:
                         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
                         free.append(True)

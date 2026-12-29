@@ -20,7 +20,7 @@ from test_move_state import moved_log  # noqa: E402
 from workshop import __main__ as cli  # noqa: E402
 from workshop.boardview import WORK, doing, run_style, stage_state  # noqa: E402
 from workshop.engine import Engine  # noqa: E402
-from workshop.engine_landing import PROD_CHECK  # noqa: E402
+from workshop.engine_after_merge import PROD_CHECK  # noqa: E402
 from workshop.events import ended_as, render  # noqa: E402
 from workshop.features import catch_up, shipped, week_figures  # noqa: E402
 from workshop.features.hide_tokens import HIDDEN  # noqa: E402

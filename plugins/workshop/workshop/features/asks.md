@@ -21,7 +21,7 @@ A PR to fix, respond to or take out of draft gets no second entry to merge it. W
 
 A PR can [clash with another open one](merge_clash.md). `why_now` then says so on each entry for that PR. A run that lists the PR to merge says so too.
 
-The ones that hold up the most work items come first. A snoozed one comes last, and so does one that [merges by itself](land.md#where-the-board-lists-it) or is on [hold](hold.md). A tie goes by the type of row, then age. `--json` lists the work items under `holds`, each as `<repo>/<key>`.
+The ones that hold up the most work items come first. A snoozed one comes last, and so does one that [merges by itself](merge_by_tick.md#where-the-board-lists-it) or is on [hold](hold.md). A tie goes by the type of row, then age. `--json` lists the work items under `holds`, each as `<repo>/<key>`.
 
 A decision holds up these:
 

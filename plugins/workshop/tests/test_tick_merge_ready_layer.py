@@ -3,12 +3,12 @@
 import isolation  # noqa: F401
 import unittest
 
-import test_land
+import test_merge_by_tick
 
 
-class ReadyLayer(test_land.Lands):
+class ReadyLayer(test_merge_by_tick.Lands):
     def test_the_tick_does_not_merge_a_stack_with_a_layer_you_marked_ready(self):
-        url, top = test_land.URL, test_land.TOP
+        url, top = test_merge_by_tick.URL, test_merge_by_tick.TOP
         ready = [top]  # the drafts left: the lower layer is one you marked ready
         self.engine.store.save(type(self.run_)(**{**self.run_.__dict__, "key": "DE-2", "pr": top}))
         self.tools.stacked, self.tools.below = True, ()
@@ -22,8 +22,8 @@ class ReadyLayer(test_land.Lands):
         self.assertEqual(self.tick(), [])
 
 
-for name in [name for name in dir(test_land.Lands) if name.startswith("test_")]:
-    setattr(ReadyLayer, name, None)  # its tests run in test_land.py
+for name in [name for name in dir(test_merge_by_tick.Lands) if name.startswith("test_")]:
+    setattr(ReadyLayer, name, None)  # its tests run in test_merge_by_tick.py
 
 
 if __name__ == "__main__":

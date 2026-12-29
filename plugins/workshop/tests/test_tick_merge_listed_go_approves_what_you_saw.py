@@ -7,13 +7,13 @@ import json
 import unittest
 from unittest import mock
 
-import test_land
+import test_merge_by_tick
 from workshop.engine_base import MERGE_HEADS, MERGES, MERGING
 from workshop.merging import finish_merges, merge_listed
 from workshop.shell import Offline
 
 
-class ListedGoApprovesWhatYouSaw(test_land.Lands):
+class ListedGoApprovesWhatYouSaw(test_merge_by_tick.Lands):
     def test_no_approval_goes_on_an_update_of_a_commit_you_never_saw(self):
         for offline in (False, True):
             with self.subTest(offline=offline):
@@ -23,15 +23,15 @@ class ListedGoApprovesWhatYouSaw(test_land.Lands):
 
     def listed_go_at_a_commit_from_before_the_tick(self, offline):
         self.tick_waits()
-        self.tools.heads, self.tools.ci_head, self.tools.ci = ["a2"], "a2", test_land.GREEN
+        self.tools.heads, self.tools.ci_head, self.tools.ci = ["a2"], "a2", test_merge_by_tick.GREEN
         self.tools.parents = lambda url, sha: ["a1", "b1"]
         saved = self.engine.store.read(MERGING)
         self.engine.store.write(MERGING, {url: entry | {"base": "b1", "ready": False, "checks": ["ci"]} for url, entry in saved.items()})
         self.now += 200
         listing = self.other("DE-5", stands="wait", independent=True, offered=True, read_head="a0")
         folder = self.engine.store.files(listing)
-        (folder / MERGES).write_text(f"{test_land.URL}\n", encoding="utf-8")
-        (folder / MERGE_HEADS).write_text(json.dumps({test_land.URL: "a0"}), encoding="utf-8")
+        (folder / MERGES).write_text(f"{test_merge_by_tick.URL}\n", encoding="utf-8")
+        (folder / MERGE_HEADS).write_text(json.dumps({test_merge_by_tick.URL: "a0"}), encoding="utf-8")
         self.tools.approve = mock.Mock()
         read = self.tools.checks
         if offline:
@@ -46,8 +46,8 @@ class ListedGoApprovesWhatYouSaw(test_land.Lands):
                 merge_listed(self.engine, self.cfg(), listing)
 
 
-for name in [name for name in dir(test_land.Lands) if name.startswith("test_")]:
-    setattr(ListedGoApprovesWhatYouSaw, name, None)  # its tests run in test_land.py
+for name in [name for name in dir(test_merge_by_tick.Lands) if name.startswith("test_")]:
+    setattr(ListedGoApprovesWhatYouSaw, name, None)  # its tests run in test_merge_by_tick.py
 
 
 if __name__ == "__main__":

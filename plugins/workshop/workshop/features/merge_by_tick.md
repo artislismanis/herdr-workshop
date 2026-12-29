@@ -31,7 +31,7 @@ Once the hold clears, the tick tries the merge again. On a branch workshop has u
 
 After workshop merges, GitHub can give the old tip of the base. The next PR waits until the tip has that merge in it. After 10 minutes the tick takes the tip as it is.
 
-As a run ends green, [`land-soon`](land_soon.md#as-a-run-ends) or a tick at work picks its PR at once. After the tick merges a PR, it picks the next one in the same turn. After `M`, `workshop merge` or `merge-listed`, `land-soon` picks it. After a merge made elsewhere, the next tick does. Once each check of a waiting merge has passed, `land-soon` starts it within a minute. On a proven tip with no red check, `land-soon` waits for the checks of the PR alone.
+As a run ends green, [`merge-soon`](merge_soon.md#as-a-run-ends) or a tick at work picks its PR at once. After the tick merges a PR, it picks the next one in the same turn. After `M`, `workshop merge` or `merge-listed`, `merge-soon` picks it. After a merge made elsewhere, the next tick does. Once each check of a waiting merge has passed, `merge-soon` starts it within a minute. On a proven tip with no red check, `merge-soon` waits for the checks of the PR alone.
 
 ### Shared holds
 

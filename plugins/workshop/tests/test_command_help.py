@@ -123,12 +123,19 @@ class Help(unittest.TestCase):
         for name, *acts in (
             ("start", "work item gets a comment"), ("retry", "comment on the work item"), ("rethink", "comment on the work item"), ("override", "comment on the work item"), ("drop", "comment on the work item"), ("send-to", "comment on the work item"),
             ("answer", "comment on the work item"), ("approve", "At some gates it also pushes, posts, changes work items or edits standing decisions", "sends the report to the places it names", "pushes the fix to the PR", "posts the report on the work item", "make, close or comment on work items", "push fixes and post replies"), ("note", "gets a comment and is marked blocked", "with a comment on the work item"), ("published", "posts its whole report", "marks the work item done"),
-            ("merge", "every open PR below it merges too", "pushes to the PR"), ("merge-listed", "every open PR below them", "approves none"), ("land-soon", "mark a draft ready", "push an update", "fix of a conflict", "back to draft"), ("merge-wait", "mark a draft ready", "push an update", "fix of a conflict", "back to draft"),
+            ("merge", "every open PR below it merges too", "pushes to the PR"), ("merge-listed", "every open PR below them", "approves none"), ("merge-soon", "mark a draft ready", "push an update", "fix of a conflict", "back to draft"), ("merge-wait", "mark a draft ready", "push an update", "fix of a conflict", "back to draft"),
             ("hold", "still lands", "force-push"), ("decide", "makes a new work item", "fit no option can be sent"), ("queue", "goes to the person", "no label"),
         ):
             for act in acts:
                 with self.subTest(name, act=act):
                     self.assertIn(act, self.said(name))
+
+    def test_the_old_name_of_a_command_is_left_out_of_the_list_and_keeps_its_help(self):
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            cli.dispatch(["help"])
+        self.assertIn("\n  merge-soon\n", out.getvalue())
+        self.assertNotIn("land-soon", out.getvalue())
+        self.assertEqual(self.said("land-soon"), self.said("merge-soon").replace("merge-soon", "land-soon"))
 
     def test_a_text_claims_no_more_than_the_code_holds_to(self):
         for name, claim in (

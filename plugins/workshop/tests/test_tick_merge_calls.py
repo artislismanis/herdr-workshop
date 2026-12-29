@@ -1,4 +1,4 @@
-"""What the tick asks GitHub about a PR it can't merge: features/land.md, "What a held PR costs". Only `gh` is faked, so a test can count each request."""
+"""What the tick asks GitHub about a PR it can't merge: features/merge_by_tick.md, "What a held PR costs". Only `gh` is faked, so a test can count each request."""
 
 import isolation  # noqa: F401
 import contextlib
@@ -11,10 +11,10 @@ import unittest
 from collections import Counter
 from unittest import mock
 
-import test_land
+import test_merge_by_tick
 from fakes import FakeTools, old_order, to_draft
-from test_land import TOP, URL
-from workshop.engine_base import CANCELLED, CI_MINUTES, DROPPED, LANDING, LANDING_HELD, MERGING, VERDICTS
+from test_merge_by_tick import TOP, URL
+from workshop.engine_base import CANCELLED, CI_MINUTES, DROPPED, TICK_MERGES, TICK_MERGE_HELD, MERGING, VERDICTS
 from workshop.basewatch import LAG
 from workshop.features import asks
 from workshop.merging import finish_merges
@@ -24,11 +24,11 @@ from workshop.tick import start_reviews
 from workshop.tools import Tools
 from workshop.work_item_copy import save
 
-LANDING_LEFT, LANDING_READS = "landing-left.json", "landing-reads.json"
+TICK_MERGE_LEFT, TICK_MERGE_READS = "landing-left.json", "landing-reads.json"
 FEW = 5
 REAL = (
     "_warmed _rules _compare _stack _reviewed merged_as runs_on pr_state timeline author merge against_base behind files_between tested_base strict commit_sha branch_rules required_checks review_asked closes "
-    "in_stack stack_base open_below open_stack stale_below open_threads checks checks_done commit_checks commit_done ignored_checks blockers landing_look mark_ready mark_draft head_branch key_changes _sections_changed"
+    "in_stack stack_base open_below open_stack stale_below open_threads checks checks_done commit_checks commit_done ignored_checks blockers tick_merge_look mark_ready mark_draft head_branch key_changes _sections_changed"
 ).split()
 
 
@@ -143,7 +143,7 @@ for name in Tools.__dict__.keys() & set(REAL):
     setattr(OnGitHub, name, Tools.__dict__[name])
 
 
-class Calls(test_land.Lands):
+class Calls(test_merge_by_tick.Lands):
     def setUp(self):
         super().setUp()
         self.hub, self.asked, self.second = GitHub(), [], []
@@ -194,7 +194,7 @@ class Calls(test_land.Lands):
 
     def said(self, url=URL):
         found = self.engine.store.read(VERDICTS)
-        return found["prs"].get(url), found["cells"].get(url), self.engine.store.read(LANDING_HELD).get(url)
+        return found["prs"].get(url), found["cells"].get(url), self.engine.store.read(TICK_MERGE_HELD).get(url)
 
     def pr(self, **fields):
         self.hub.prs["9"].update(fields)
@@ -283,7 +283,7 @@ class Calls(test_land.Lands):
         self.assertEqual(self.hub.merged, [URL])
 
     def test_a_ready_pr_that_waits_for_a_check_costs_few_calls(self):
-        self.engine.store.write(LANDING, {URL: {"head": "", "ready": "h9"}})
+        self.engine.store.write(TICK_MERGES, {URL: {"head": "", "ready": "h9"}})
         self.pr(draft=False)
         self.hub.base["ci"] = "FAILURE"
         self.tick()
@@ -293,7 +293,7 @@ class Calls(test_land.Lands):
         self.assertEqual(self.hub.merged, [URL])
 
     def test_one_merge_at_a_time_in_a_repo(self):
-        self.engine.store.write(LANDING, {URL: {"head": "", "ready": "h9"}})
+        self.engine.store.write(TICK_MERGES, {URL: {"head": "", "ready": "h9"}})
         self.pr(draft=False, checks={"ci": "PENDING"})
         self.next_one()
         self.tick()
@@ -301,7 +301,7 @@ class Calls(test_land.Lands):
         self.pr(checks={"ci": "SUCCESS"})
         self.tick()
         self.assertEqual(self.hub.merged, [URL])
-        self.now += LAG  # the fake base never moves, so wait until the tick takes it as it is: features/land.md
+        self.now += LAG  # the fake base never moves, so wait until the tick takes it as it is: features/merge_by_tick.md
         finish_merges(self.engine, self.cfg())
         self.tick()
         self.assertEqual(self.hub.merged, [URL, TOP])
@@ -330,7 +330,7 @@ class Calls(test_land.Lands):
                 self.assertEqual((self.hub.merged, self.tools.notes), ([], []))
 
     def test_the_first_review_the_cell_asks_for_still_starts_on_one_left_for_good(self):
-        self.engine.store.write(LANDING_LEFT, {URL: {"why": "it was put back to draft", "held": ""}})
+        self.engine.store.write(TICK_MERGE_LEFT, {URL: {"why": "it was put back to draft", "held": ""}})
         self.change(wants_review=True)
         with mock.patch("workshop.tick.begin_independent") as begin:
             self.tick(reviews=True)
@@ -354,7 +354,7 @@ class Calls(test_land.Lands):
         self.assertEqual((self.said(), self.said(TOP)), first)
 
     def test_a_cancel_and_a_saved_merge_still_come_first(self):
-        self.engine.store.write(LANDING_LEFT, {URL: {"why": "it was put back to draft", "held": "it was put back to draft"}})
+        self.engine.store.write(TICK_MERGE_LEFT, {URL: {"why": "it was put back to draft", "held": "it was put back to draft"}})
         self.engine.store.write(CANCELLED, {URL: "you cancelled it"})
         self.tick()
         self.assertEqual(self.said()[0], {"kind": "held", "why": "you cancelled it"})
@@ -370,7 +370,7 @@ class Calls(test_land.Lands):
                 self.setUp()
                 self.hub.offline, self.hub.refused = refused == "offline", refused
                 self.tick()
-                self.assertEqual((self.engine.store.read(LANDING_LEFT), self.engine.store.read(LANDING_READS), self.hub.merged), ({}, {}, []))
+                self.assertEqual((self.engine.store.read(TICK_MERGE_LEFT), self.engine.store.read(TICK_MERGE_READS), self.hub.merged), ({}, {}, []))
                 self.hub.offline, self.hub.refused = False, ""
                 self.tick()
                 self.assertEqual(self.hub.merged, [URL])
@@ -379,18 +379,18 @@ class Calls(test_land.Lands):
         self.pr(checks={"ci": "PENDING"})
         self.hub.refused = "pr: resource"
         self.tick()
-        self.assertEqual((self.said()[0]["why"], self.engine.store.read(LANDING_READS)), ("its checks haven't passed", {}))
+        self.assertEqual((self.said()[0]["why"], self.engine.store.read(TICK_MERGE_READS)), ("its checks haven't passed", {}))
         self.hub.refused = ""
         self.tick()
-        first, saved = self.said(), self.engine.store.read(LANDING_READS)
-        self.engine.store.write(LANDING_READS, {URL: {"look": saved[URL]["look"], "answers": {key: None for key in saved[URL]["answers"]}}})
+        first, saved = self.said(), self.engine.store.read(TICK_MERGE_READS)
+        self.engine.store.write(TICK_MERGE_READS, {URL: {"look": saved[URL]["look"], "answers": {key: None for key in saved[URL]["answers"]}}})
         self.tick()
-        self.assertEqual((self.said(), self.engine.store.read(LANDING_READS)), (first, saved))
+        self.assertEqual((self.said(), self.engine.store.read(TICK_MERGE_READS)), (first, saved))
 
     def test_a_changed_saved_answer_merges_nothing(self):
         self.pr(checks={"ci": "PENDING"})
         self.tick()
-        path = self.engine.store.root / LANDING_READS
+        path = self.engine.store.root / TICK_MERGE_READS
         path.write_text(path.read_text().replace("PENDING", "SUCCESS"))
         self.tick()
         self.assertEqual((self.hub.merged, self.hub.prs["9"]["draft"], self.said()[0]["why"]), ([], True, "its checks haven't passed"))
@@ -406,14 +406,14 @@ class Calls(test_land.Lands):
             found.update(answers=engine.tools.answers, rules=engine.tools.rules, work_item=engine.tools.work_item)
             raise ToolError("stopped before it acts")
 
-        with mock.patch("workshop.landing_reads.acting", acting):
+        with mock.patch("workshop.merge_reads.acting", acting):
             self.tick()
         self.hub.prs, self.hub.base, self.hub.issues = hub
         return found
 
     def test_the_tick_never_acts_on_saved_answers_that_say_merge(self):
         """Each held PR gets saved answers that would merge it, under a look that still matches."""
-        from workshop import landing_reads  # the base has none, and its proof run loads this file
+        from workshop import merge_reads  # the base has none, and its proof run loads this file
 
         pick, seen = random.Random(1044), Counter()
         for number in range(60):
@@ -424,20 +424,20 @@ class Calls(test_land.Lands):
                 for why in holds:
                     self.held()[why][0]()
                 if ready:
-                    self.engine.store.write(LANDING, {URL: {"head": "", "ready": self.hub.prs["9"]["head"]}})
+                    self.engine.store.write(TICK_MERGES, {URL: {"head": "", "ready": self.hub.prs["9"]["head"]}})
                     self.pr(draft=False)
                 self.settle()
-                saved, marks = self.engine.store.read(LANDING_READS), self.engine.store.read(LANDING)
+                saved, marks = self.engine.store.read(TICK_MERGE_READS), self.engine.store.read(TICK_MERGES)
                 first = self.said(), list(self.tools.notes), self.hub.prs["9"]["draft"]
                 merges = saved and self.answers_that_merge()
                 if not merges:
                     seen["held by more than GitHub"] += 1
                     continue
-                self.engine.store.write(LANDING_READS, {URL: {**saved[URL], **merges}})
+                self.engine.store.write(TICK_MERGE_READS, {URL: {**saved[URL], **merges}})
                 began = []
-                with mock.patch("workshop.landing_reads.acting", side_effect=lambda engine, real=landing_reads.acting: (began.append(landing_reads.replaying(engine.tools)), real(engine))):
+                with mock.patch("workshop.merge_reads.acting", side_effect=lambda engine, real=merge_reads.acting: (began.append(merge_reads.replaying(engine.tools)), real(engine))):
                     self.tick()
-                self.assertEqual((self.hub.merged, self.engine.store.read(LANDING)), ([], marks))
+                self.assertEqual((self.hub.merged, self.engine.store.read(TICK_MERGES)), ([], marks))
                 self.assertEqual((self.said(), self.tools.notes, self.hub.prs["9"]["draft"]), first)
                 self.assertEqual(began, [True], "the saved answers led it to act, and the fresh ones did not")
                 seen["ready" if ready else "draft"] += 1
@@ -453,14 +453,14 @@ class Calls(test_land.Lands):
                 self.setUp()
                 self.now, start = 1e9, 1e9
                 if not saves:
-                    self.tools.landing_look = lambda url, item="": None
+                    self.tools.tick_merge_look = lambda url, item="": None
                 hold, clear = self.held()[why]
                 self.pr(draft=entry == "a fault")
-                self.engine.store.write(LANDING, {URL: {"head": "", "ready": "h9"}} if entry != "a fault" else {})
+                self.engine.store.write(TICK_MERGES, {URL: {"head": "", "ready": "h9"}} if entry != "a fault" else {})
                 hold()
                 self.tick()
-                self.assertEqual(bool(self.engine.store.read(LANDING_READS)), saves)
-                self.engine.store.write(LANDING, {URL: {key: start if value == -1 else value for key, value in entries[entry].items()}})
+                self.assertEqual(bool(self.engine.store.read(TICK_MERGE_READS)), saves)
+                self.engine.store.write(TICK_MERGES, {URL: {key: start if value == -1 else value for key, value in entries[entry].items()}})
                 self.tools.mark_ready = mock.Mock(side_effect=ToolError("gh pr failed: HTTP 502: Bad Gateway"))
                 told = []
                 for at in range(3):
@@ -468,7 +468,7 @@ class Calls(test_land.Lands):
                     if at:
                         clear()
                     self.tick()
-                    told.append((self.engine.store.read(LANDING), self.engine.store.read(DROPPED), self.said(), list(self.tools.notes), list(self.hub.merged)))
+                    told.append((self.engine.store.read(TICK_MERGES), self.engine.store.read(DROPPED), self.said(), list(self.tools.notes), list(self.hub.merged)))
                 worlds.append(told)
             with self.subTest(why, entry=entry):
                 self.assertEqual(*worlds)
@@ -479,11 +479,11 @@ class Calls(test_land.Lands):
         self.pr(threads=1)
         with mock.patch("workshop.tick.begin_independent") as begin:
             self.tick(reviews=True)
-            saved = self.engine.store.read(LANDING_READS)
+            saved = self.engine.store.read(TICK_MERGE_READS)
             threads = json.dumps(["open_threads", URL])
             self.assertEqual(saved[URL]["answers"][threads], 1)
             saved[URL]["answers"] |= {threads: 0, json.dumps(["timeline", URL]): []}
-            self.engine.store.write(LANDING_READS, saved)
+            self.engine.store.write(TICK_MERGE_READS, saved)
             self.tick(reviews=True)
         self.assertEqual((begin.call_count, self.said()[0]["why"]), (0, "it has an open thread"))
 
@@ -522,11 +522,11 @@ class Calls(test_land.Lands):
             found = self.hub.look("9", "")
             (found["pr"]["commits"]["nodes"][0]["commit"] if where == "the PR" else found["pr"]["baseRef"]["target"])["statusCheckRollup"] = full
             with self.subTest(where), mock.patch.object(self.hub, "graphql", return_value=found):
-                self.assertIsNone(self.tools.landing_look(URL))
+                self.assertIsNone(self.tools.tick_merge_look(URL))
 
     def test_the_look_asks_for_each_fact_a_rule_reads(self):
         with mock.patch.object(self.hub, "graphql", return_value=self.hub.look("9", "")) as asked:
-            self.tools.landing_look(URL, "https://github.com/o/r/issues/1")
+            self.tools.tick_merge_look(URL, "https://github.com/o/r/issues/1")
         for field in ("state", "isDraft", "mergeable", "headRefOid", "reviewDecision", "baseRefName", "body", "author", "reviews", "reviewThreads", "CONVERT_TO_DRAFT_EVENT", "baseRef", "statusCheckRollup", "comments"):
             self.assertRegex(asked.call_args[0][0][-1], rf"\b{field}\b")
 
@@ -543,7 +543,7 @@ class Calls(test_land.Lands):
                 self.doCleanups()
                 self.setUp()
                 if not saves:
-                    self.tools.landing_look = lambda url, item="": None
+                    self.tools.tick_merge_look = lambda url, item="": None
                 self.next_one()
                 self.pr(checks={"ci": "PENDING"})
                 told = []
@@ -567,8 +567,8 @@ class Calls(test_land.Lands):
         self.assertTrue(seen["quiet"] and seen["merged"] and seen["held"], seen)
 
 
-for name in [name for name in dir(test_land.Lands) if name.startswith("test_")]:
-    setattr(Calls, name, None)  # its tests run in test_land.py
+for name in [name for name in dir(test_merge_by_tick.Lands) if name.startswith("test_")]:
+    setattr(Calls, name, None)  # its tests run in test_merge_by_tick.py
 
 
 if __name__ == "__main__":

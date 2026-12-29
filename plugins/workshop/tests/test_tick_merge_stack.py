@@ -1,4 +1,4 @@
-"""The tick lands a whole GitHub stack, where each layer passes every rule of a single PR: features/land.md."""
+"""The tick lands a whole GitHub stack, where each layer passes every rule of a single PR: features/merge_by_tick.md."""
 
 import isolation  # noqa: F401
 import contextlib
@@ -6,9 +6,9 @@ import io
 import unittest
 from unittest import mock
 
-import test_land
-from test_land import GREEN, RED, RUNNING, TO_DRAFT, TOP, URL
-from workshop.engine_base import BASES, CANCELLED, CI_MINUTES, LANDING_HELD, MERGING, SECOND_VERDICTS, pr_key
+import test_merge_by_tick
+from test_merge_by_tick import GREEN, RED, RUNNING, TO_DRAFT, TOP, URL
+from workshop.engine_base import BASES, CANCELLED, CI_MINUTES, TICK_MERGE_HELD, MERGING, SECOND_VERDICTS, pr_key
 from workshop.features import asks
 from workshop.merging import finish_merges, merge
 from workshop.shell import Offline, ToolError
@@ -17,7 +17,7 @@ from workshop.tools import Shadowed
 NEXT = "https://github.com/o/r/pull/11"
 
 
-class Stack(test_land.Lands):
+class Stack(test_merge_by_tick.Lands):
     """Two finished S-low runs whose green drafts are one stack, URL below TOP. Each fact is held by PR."""
 
     def setUp(self):
@@ -40,7 +40,7 @@ class Stack(test_land.Lands):
         self.on_ready = lambda url: None
         work_item = mock.Mock(**{"labels.side_effect": lambda key: self.labelled.get(key, ["size-s", "risk-low"])})
         self.asks = []
-        for patch in (mock.patch("workshop.without_me.prepare_source", side_effect=lambda cfg, name: test_land.PrepareSource(work_item, {})), mock.patch("workshop.features.asks.listing", side_effect=lambda engine, cfg: []), mock.patch("workshop.features.asks.holding", side_effect=lambda engine, strict: self.asks)):
+        for patch in (mock.patch("workshop.without_me.prepare_source", side_effect=lambda cfg, name: test_merge_by_tick.PrepareSource(work_item, {})), mock.patch("workshop.features.asks.listing", side_effect=lambda engine, cfg: []), mock.patch("workshop.features.asks.holding", side_effect=lambda engine, strict: self.asks)):
             patch.start()
             self.addCleanup(patch.stop)
 
@@ -156,7 +156,7 @@ class Stack(test_land.Lands):
                 self.setUp()
                 put()
                 self.tick()
-                why = self.engine.store.read(LANDING_HELD)[TOP]
+                why = self.engine.store.read(TICK_MERGE_HELD)[TOP]
                 self.assertIn(f"{URL} holds its stack: ", why)
                 self.engine.person = False
                 with self.assertRaises(ToolError) as refused:
@@ -172,7 +172,7 @@ class Stack(test_land.Lands):
                 breaks()
                 self.tick()
                 self.assertEqual((self.readied, self.merges), ([], []))
-                told = self.engine.store.read(LANDING_HELD).get(TOP) or " ".join(getattr(self.tools, "bodies", []))
+                told = self.engine.store.read(TICK_MERGE_HELD).get(TOP) or " ".join(getattr(self.tools, "bodies", []))
                 self.assertIn(f"{URL} holds its stack: ", told)
                 self.assertIn(said, told)
 
@@ -510,8 +510,8 @@ class Stack(test_land.Lands):
                 self.assertEqual((self.lands(), self.told(), len(self.merges)), ([("DE-1", URL), ("DE-2", TOP)], [], 1))
 
 
-for name in [name for name in dir(test_land.Lands) if name.startswith("test_")]:
-    setattr(Stack, name, None)  # its tests run in test_land.py
+for name in [name for name in dir(test_merge_by_tick.Lands) if name.startswith("test_")]:
+    setattr(Stack, name, None)  # its tests run in test_merge_by_tick.py
 
 
 if __name__ == "__main__":

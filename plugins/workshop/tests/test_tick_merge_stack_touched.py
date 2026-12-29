@@ -3,13 +3,13 @@
 import isolation  # noqa: F401
 import unittest
 
-import test_land
+import test_merge_by_tick
 from workshop.merging import finish_merges
 
 
-class StackTouched(test_land.Lands):
+class StackTouched(test_merge_by_tick.Lands):
     def test_no_required_check_holds_a_stack_where_qa_ran_only_some_tests(self):
-        url, top = test_land.URL, test_land.TOP
+        url, top = test_merge_by_tick.URL, test_merge_by_tick.TOP
         ready = [url, top]
         self.engine.store.save(type(self.run_)(**{**self.run_.__dict__, "key": "DE-2", "pr": top}))
         self.tools.stacked, self.tools.below, self.tools.required = True, (), ()
@@ -28,8 +28,8 @@ class StackTouched(test_land.Lands):
         self.assertIn("main requires no check", self.tools.bodies[0])
 
 
-for name in [name for name in dir(test_land.Lands) if name.startswith("test_")]:
-    setattr(StackTouched, name, None)  # its tests run in test_land.py
+for name in [name for name in dir(test_merge_by_tick.Lands) if name.startswith("test_")]:
+    setattr(StackTouched, name, None)  # its tests run in test_merge_by_tick.py
 
 
 if __name__ == "__main__":

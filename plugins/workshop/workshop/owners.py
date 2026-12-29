@@ -7,14 +7,14 @@ from typing import Any
 
 from . import transcripts
 from .backlog import SNAPSHOT
-from .boardview import NO_BELOW, NO_CELL, NO_CHAT, NO_QUESTIONS, NO_RULE, NO_RUN, NOBODY, PERSON, PRINCIPAL, Landing, Row, heading, moved_at, name, number_of
+from .boardview import NO_BELOW, NO_CELL, NO_CHAT, NO_QUESTIONS, NO_RULE, NO_RUN, NOBODY, PERSON, PRINCIPAL, TickMerges, Row, heading, moved_at, name, number_of
 from .engine import Engine
 from .engine_base import KEY_HELD, MERGES, UNMERGED, at_gate, pr_key
 from .engine_steps import BLOCKED_AT_TRUST
 from .features import asks, second_check
 from .features.release_steps import AIM_MISSED
 from .launch import acts_of
-from .merging import names_it, naming, of_pr, saved_landing
+from .merging import names_it, naming, of_pr, saved_tick_merges
 from .reason_codes import CONFLICT_CALLS, ON_HOLD, REVIEW_CALL, UNKNOWN, WAITING, own_code
 from .shell import ToolError
 from .store import Run, Store, by_run, read_state
@@ -82,8 +82,8 @@ class Saved:
         return by_run(self.events)
 
     @cached_property
-    def landing(self) -> Landing:
-        return saved_landing(self.engine.store, self.cfg, logged=self.logged)
+    def tick_merges(self) -> TickMerges:
+        return saved_tick_merges(self.engine.store, self.cfg, logged=self.logged)
 
     @cached_property
     def prs(self) -> dict[str, dict[str, Any]]:
@@ -99,7 +99,7 @@ class Saved:
 
     def waits(self, url: str) -> str:
         """What the merge of a PR waits for that nobody can end by acting now, or nothing."""
-        pr, landing = self.prs.get(url, {}), self.landing
+        pr, tick_merges = self.prs.get(url, {}), self.tick_merges
         if pr.get("state") in ("merged", "closed"):
             return ""
         on = [run for run in self.runs if run.pr == url and not run.over]
@@ -107,13 +107,13 @@ class Saved:
             return f"It is on hold: {why}"
         work = next((run for run in on if run.stands == "finished" and not run.on_a_pr), None)
         since = moved_at(self.logged.get((work.repo, work.key), [])).get((work.repo, work.key), "") if work else ""
-        if why := landing.waits_for(url, work, since, self.now):
+        if why := tick_merges.waits_for(url, work, since, self.now):
             return f"The merge waits: {why}."
-        if top := next((landing.given[name(run)] for run in on if name(run) in landing.given), ""):
+        if top := next((tick_merges.given[name(run)] for run in on if name(run) in tick_merges.given), ""):
             return f"It waits for the merge of #{number_of(top)}."
         if fix := next((run for run in on if run.resolving), None):
             return f"{fix.key} is fixing its conflict."
-        if url in landing.dropped or url in landing.cancelled:
+        if url in tick_merges.dropped or url in tick_merges.cancelled:
             helper = next((run for run in on if run.on_a_pr and run.stands == "working" and not run.your_turn), None)
             return f"{helper.key} is at work on it." if helper and not any(map(self.engine.reviewable, on)) else ""
         if order := next((run.merge_after for run in on if run.merge_after), ""):
@@ -208,7 +208,7 @@ def _of_merge(saved: Saved, url: str) -> tuple[str, str]:
     if layers[-1].below:
         return PERSON, NO_BELOW
     for layer in layers:
-        if layer is not run and (layer.merged_by or layer.pr in saved.landing.merged):
+        if layer is not run and (layer.merged_by or layer.pr in saved.tick_merges.merged):
             continue
         if why := _bar(saved, layer, url if layer is run else layer.pr):
             return PERSON, why
@@ -217,12 +217,12 @@ def _of_merge(saved: Saved, url: str) -> tuple[str, str]:
 
 def _bar(saved: Saved, run: Run, url: str) -> str:
     """Why the Principal can't merge the PR of this run, as far as saved files say, or nothing."""
-    cfg, name, landing = saved.cfg, run.repo, saved.landing
+    cfg, name, tick_merges = saved.cfg, run.repo, saved.tick_merges
     if "merge" not in acts_of(cfg):
         return "`[operator] act` leaves out `merge`."
     if name not in cfg.get("repos", {}) or not (listed := allowed(cfg, name, "merge")):
         return f"`repos.{name}.without_me` allows no merge."
-    if not (cell := landing.cell(run)):
+    if not (cell := tick_merges.cell(run)):
         return NO_CELL
     if cell not in listed:
         return f"`repos.{name}.without_me.merge` leaves out `{cell}`."
@@ -230,11 +230,11 @@ def _bar(saved: Saved, run: Run, url: str) -> str:
         return "Its run hasn't finished."
     if run.hold_reason or run.merge_after:
         return "It is on hold, or waits for another merge."
-    if of_pr(landing.cancelled, url):
+    if of_pr(tick_merges.cancelled, url):
         return "You cancelled its merge."
-    if url in landing.dropped:
+    if url in tick_merges.dropped:
         return "Your go on it was dropped."
-    verdict = landing.verdicts.get("prs", {}).get(url, {})  # one the tick only leaves is the Principal's: features/land.md
+    verdict = tick_merges.verdicts.get("prs", {}).get(url, {})  # one the tick only leaves is the Principal's: features/merge_by_tick.md
     if verdict.get("kind") == "refuse" or verdict.get("why", "").endswith(second_check.YOURS) or KEY_HELD in verdict.get("why", ""):
         return "Its merge failed, or only you can clear its hold."
     if second_check.bars(saved.engine, cfg, name, url, saved.prs.get(url, {}).get("head", ""), saved.runs, saved.events):

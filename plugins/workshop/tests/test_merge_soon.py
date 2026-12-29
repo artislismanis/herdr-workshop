@@ -1,4 +1,4 @@
-"""The next PR in line gets its branch ready early, and a waiting merge starts once its checks pass: features/land_soon.md."""
+"""The next PR in line gets its branch ready early, and a waiting merge starts once its checks pass: features/merge_soon.md."""
 
 import isolation  # noqa: F401
 import contextlib
@@ -10,12 +10,12 @@ from datetime import UTC, datetime
 from functools import partial
 from unittest import mock
 
-import test_land
-from test_land import GREEN, RED, RUNNING, TOP, URL
+import test_merge_by_tick
+from test_merge_by_tick import GREEN, RED, RUNNING, TOP, URL
 from workshop import tick
-from workshop.engine_base import BASES, CI_SETTLE, DROPPED, LANDING, LANDING_HELD, MERGE_ROUNDS, MERGING
-from workshop.features import land, land_soon, merge_clash
-from workshop.merging import LANDING_LOCK, finish_merges, sole
+from workshop.engine_base import BASES, CI_SETTLE, DROPPED, TICK_MERGES, TICK_MERGE_HELD, MERGE_ROUNDS, MERGING
+from workshop.features import merge_by_tick, merge_soon, merge_clash
+from workshop.merging import TICK_MERGE_LOCK, finish_merges, sole
 from workshop.shell import Offline, ToolError
 from workshop.store import stamp
 from workshop.tools import Tools
@@ -23,7 +23,7 @@ from workshop.tools import Tools
 EXTRA = {"name": "eval", "state": "IN_PROGRESS", "link": ""}
 
 
-class Soon(test_land.Lands):
+class Soon(test_merge_by_tick.Lands):
     """The next in line is one commit behind main, whose checks still run."""
 
     def setUp(self):
@@ -64,7 +64,7 @@ class Soon(test_land.Lands):
         for why, stop in (
             ("an open thread", lambda: setattr(self.tools, "open_threads", lambda url: 1)),
             ("changes asked for", lambda: self.tools.pr.update(reviewDecision="CHANGES_REQUESTED")),
-            ("put back to draft", lambda: setattr(self.tools, "timeline_events", test_land.TO_DRAFT)),
+            ("put back to draft", lambda: setattr(self.tools, "timeline_events", test_merge_by_tick.TO_DRAFT)),
             ("a failed check on the base", lambda: setattr(self, "tip", RED)),
             ("a missing approval", self.no_approval),
         ):
@@ -84,14 +84,14 @@ class Soon(test_land.Lands):
         self.behind = 0
         self.tick()
         self.assertEqual((getattr(self.tools, "updated", []), self.saved()), ([], None))
-        self.assertEqual(list(self.engine.store.read(land.NEXT)), [URL])
+        self.assertEqual(list(self.engine.store.read(merge_by_tick.NEXT)), [URL])
 
     def test_none_goes_past_the_one_first_in_line(self):
         self.other("DE-2", pr=TOP)
         against = self.tools.against_base
         self.tools.against_base = lambda url, head: against(url, head) | {"behind": 0 if url == URL else 1}
         self.tick()
-        self.assertEqual((list(self.engine.store.read(land.NEXT)), getattr(self.tools, "updated", [])), ([URL], []))
+        self.assertEqual((list(self.engine.store.read(merge_by_tick.NEXT)), getattr(self.tools, "updated", [])), ([URL], []))
 
     def test_it_merges_once_its_own_checks_and_those_on_the_base_have_passed(self):
         for first in ("own", "base"):
@@ -274,7 +274,7 @@ class Soon(test_land.Lands):
         self.tick()
         self.tools.heads, self.tools.ci_head, self.tools.ci = ["x9"], "x9", RUNNING  # no merge of the base alone
         self.finish()
-        self.assertEqual((self.saved(), self.engine.store.read(LANDING).get(URL), self.merged), (None, None, []))
+        self.assertEqual((self.saved(), self.engine.store.read(TICK_MERGES).get(URL), self.merged), (None, None, []))
         self.other("DE-2", pr=TOP)
         self.assertEqual(list(self.engine.store.read(MERGING)), [])
         self.tools.checks = lambda url: ("x9", RUNNING) if url == URL else ("a1", GREEN)
@@ -289,7 +289,7 @@ class Soon(test_land.Lands):
         self.assertEqual(self.finish(), [])
         self.assertIsNone(self.saved())
         self.tick()
-        self.assertIn("no mark from the tick", self.engine.store.read(LANDING_HELD)[URL])
+        self.assertIn("no mark from the tick", self.engine.store.read(TICK_MERGE_HELD)[URL])
 
     def test_checks_that_leaving_draft_starts_keep_the_review_of_the_commit_before_the_update(self):
         self.tools.mark_ready = lambda work, url: (self.tools.pr.update(isDraft=False), setattr(self.tools, "ci", [*GREEN, EXTRA]))
@@ -356,14 +356,14 @@ class Soon(test_land.Lands):
         self.tick()
         self.update_lands()
         self.tip = GREEN
-        with sole(self.engine, LANDING_LOCK):
+        with sole(self.engine, TICK_MERGE_LOCK):
             self.assertEqual(self.finish(), [])
             self.assertEqual(self.tick(), [])
         self.assertIsNotNone(self.saved())
 
 
 class Process(Soon):
-    """`workshop land-soon`, with the clock moved by its own waits."""
+    """`workshop merge-soon`, with the clock moved by its own waits."""
 
     def process(self, at=None, schedule="on, every 5min", commit=None, act=("merge-finished", "merge"), locked=lambda work: work()):
         at, waits = dict(at or {}), []
@@ -377,8 +377,8 @@ class Process(Soon):
             self.assertLess(len(waits), 400, "it never ended")
 
         self.engine.wait = wait
-        with mock.patch.object(land_soon, "config", lambda: self.cfg(act=self.acts)), mock.patch.object(land_soon.schedule, "show", lambda: self.shown), mock.patch.object(land_soon, "on_its_own") as self.restarted, mock.patch.object(land_soon, "code_commit", return_value=commit or land_soon.STARTED), contextlib.redirect_stdout(io.StringIO()):
-            land_soon.land_soon(self.engine, self.cfg(), ["land-soon"], locked)
+        with mock.patch.object(merge_soon, "config", lambda: self.cfg(act=self.acts)), mock.patch.object(merge_soon.schedule, "show", lambda: self.shown), mock.patch.object(merge_soon, "on_its_own") as self.restarted, mock.patch.object(merge_soon, "code_commit", return_value=commit or merge_soon.STARTED), contextlib.redirect_stdout(io.StringIO()):
+            merge_soon.merge_soon(self.engine, self.cfg(), ["merge-soon"], locked)
         return self.merged
 
     def waiting_for_the_base(self):
@@ -462,7 +462,7 @@ class Process(Soon):
 
         self.tools.pr_state, self.tools.merge = pr_state, merge
         self.tools.behind = lambda url, base, head: 1  # GitHub goes on giving the tip from before the merge
-        with mock.patch.object(land_soon, "pick_next", lambda engine, cfg: seen.append(list(engine.store.read(BASES))) or True):
+        with mock.patch.object(merge_soon, "pick_next", lambda engine, cfg: seen.append(list(engine.store.read(BASES))) or True):
             self.process()
         self.assertEqual((self.merged, seen[0]), ([(URL, "u1")], [URL]))
         self.assertEqual(len(self.logged("merged_by_tick")), 1)
@@ -488,15 +488,15 @@ class Process(Soon):
         self.waiting_for_the_base()
         self.now += CI_SETTLE
         with mock.patch.object(self.tools, "checks", wraps=self.tools.checks) as read:
-            land_soon.due(self.engine, self.cfg())
-            self.now += land_soon.EVERY - 1
-            land_soon.due(self.engine, self.cfg())
+            merge_soon.due(self.engine, self.cfg())
+            self.now += merge_soon.EVERY - 1
+            merge_soon.due(self.engine, self.cfg())
         self.assertEqual(read.call_count, 1)
 
     def test_a_second_process_does_nothing(self):
         self.waiting_for_the_base()
         self.tip = GREEN
-        with sole(self.engine, land_soon.ONLY):
+        with sole(self.engine, merge_soon.ONLY):
             self.assertEqual(self.process(), [])
 
     def test_it_starts_no_merge_once_the_schedule_is_off_or_merge_has_left_act(self):
@@ -557,7 +557,7 @@ class Process(Soon):
     def test_on_old_code_it_starts_a_process_on_the_new_and_ends(self):
         self.waiting_for_the_base()
         self.assertEqual(self.process(commit="new"), [])
-        self.restarted.assert_called_once_with("land-soon")
+        self.restarted.assert_called_once_with("merge-soon")
 
     def test_a_tick_starts_the_merge_itself_between_two_runs(self):
         self.waiting_for_the_base()
@@ -616,29 +616,29 @@ class Process(Soon):
 
     def test_a_tick_that_leaves_a_merge_waiting_starts_the_process(self):
         self.tick()
-        with mock.patch.object(land_soon, "on_its_own") as started:
-            land_soon.tick_ended(self.engine, self.cfg())
-            land_soon.tick_ended(self.engine, self.cfg(act=("merge-finished",)))
-        started.assert_called_once_with("land-soon")
+        with mock.patch.object(merge_soon, "on_its_own") as started:
+            merge_soon.tick_ended(self.engine, self.cfg())
+            merge_soon.tick_ended(self.engine, self.cfg(act=("merge-finished",)))
+        started.assert_called_once_with("merge-soon")
 
     def test_a_merge_by_a_command_starts_the_process(self):
         self.behind, self.tip = 0, GREEN
-        with mock.patch.object(land_soon, "on_its_own") as started:
-            land_soon.after_merge(self.engine, self.cfg())
+        with mock.patch.object(merge_soon, "on_its_own") as started:
+            merge_soon.after_merge(self.engine, self.cfg())
             started.assert_not_called()
             self.tick()
-            land_soon.after_merge(self.engine, self.cfg())
-        started.assert_called_once_with("land-soon")
+            merge_soon.after_merge(self.engine, self.cfg())
+        started.assert_called_once_with("merge-soon")
 
     def test_a_process_that_cant_start_is_logged_and_the_tick_goes_on(self):
         self.tick()
-        with mock.patch.object(land_soon, "on_its_own", side_effect=OSError("no workshop")):
-            land_soon.tick_ended(self.engine, self.cfg())
+        with mock.patch.object(merge_soon, "on_its_own", side_effect=OSError("no workshop")):
+            merge_soon.tick_ended(self.engine, self.cfg())
         self.assertIn("no workshop", self.logged("check_failed")[-1]["reason"])
         self.assertEqual(self.engine.store.read(DROPPED), {})
 
 
-class AlwaysHolds(test_land.Lands):
+class AlwaysHolds(test_merge_by_tick.Lands):
     """Two PRs under random changes to their checks, threads, reviews, heads and the base."""
 
     def world(self):
@@ -678,13 +678,13 @@ class AlwaysHolds(test_land.Lands):
             self.now += CI_SETTLE
             with contextlib.redirect_stdout(io.StringIO()):
                 finish_merges(self.engine, self.cfg())
-                land.tick_ended(self.engine, self.cfg())
+                merge_by_tick.tick_ended(self.engine, self.cfg())
         elif what == "ends":
             before = self.merges
             self.now += CI_SETTLE
-            with contextlib.redirect_stdout(io.StringIO()), mock.patch.object(land_soon, "config", self.cfg), mock.patch.object(land_soon, "on_its_own"):
+            with contextlib.redirect_stdout(io.StringIO()), mock.patch.object(merge_soon, "config", self.cfg), mock.patch.object(merge_soon, "on_its_own"):
                 for run in rand.choices([run for run in self.engine.store.all() if run.pr], k=2):  # the same one twice, or both
-                    land_soon.run_ended(self.engine, run)
+                    merge_soon.run_ended(self.engine, run)
                 for _ in range(2):
                     tick.between_runs(self.engine, self.cfg())
             self.at_ends += self.merges - before
@@ -721,10 +721,10 @@ class AlwaysHolds(test_land.Lands):
         self.assertTrue(self.merges and self.readied and self.at_ends and early, (self.merges, self.readied, self.at_ends, early))
 
 
-for name in [name for name in dir(test_land.Lands) if name.startswith("test_")]:
+for name in [name for name in dir(test_merge_by_tick.Lands) if name.startswith("test_")]:
     setattr(AlwaysHolds, name, None)
-for name in [name for name in dir(test_land.Lands) if name.startswith("test_")]:
-    setattr(Soon, name, None)  # its tests run in test_land.py
+for name in [name for name in dir(test_merge_by_tick.Lands) if name.startswith("test_")]:
+    setattr(Soon, name, None)  # its tests run in test_merge_by_tick.py
 for name in [name for name in vars(Soon) if name.startswith("test_") and vars(Soon)[name]]:
     setattr(Process, name, None)
 

@@ -1,4 +1,4 @@
-"""A PR a reply run fixed merges once a fresh review of the whole PR passes: features/land.md."""
+"""A PR a reply run fixed merges once a fresh review of the whole PR passes: features/merge_by_tick.md."""
 
 import isolation  # noqa: F401
 import contextlib
@@ -10,12 +10,12 @@ from pathlib import Path
 from unittest import mock
 
 import test_second_ai_review as reviews
-import test_land
-import test_land_stack
-from test_land import TO_DRAFT, TOP, URL
+import test_merge_by_tick
+import test_tick_merge_stack
+from test_merge_by_tick import TO_DRAFT, TOP, URL
 from workshop.engine_base import CANCELLED, MERGE_HEADS, MERGES, MERGING, VERDICTS
 from workshop.features import note
-from workshop.merging import hold, note_landing
+from workshop.merging import hold, note_tick_merge
 from workshop.shell import ToolError
 from workshop.tick import start_reviews
 from workshop.without_me import DUE, NO_VERDICT, RUNNING
@@ -46,7 +46,7 @@ def independent(case):
     return [r for r in case.engine.store.all() if r.independent]
 
 
-class Replied(test_land.Lands):
+class Replied(test_merge_by_tick.Lands):
     def setUp(self):
         super().setUp()
         reviewing(self)
@@ -326,7 +326,7 @@ class ReplyLanding(Replied):
             ("it has an open thread", lambda: setattr(self.tools, "open_threads", lambda url: 1), {}),
             ("changes are requested", lambda: self.tools.pr.update(reviewDecision="CHANGES_REQUESTED"), {}),
             ("a step has to be done first: Before the merge: refresh the data", lambda: self.tools.pr.update(body="## Release steps\n\n- Before the merge: refresh the data"), {}),
-            ("the tick tried this head", lambda: note_landing(self.engine, URL, "b2"), {}),
+            ("the tick tried this head", lambda: note_tick_merge(self.engine, URL, "b2"), {}),
             ("a reply is unsent", unsent, {}),
             ("no slot is free", lambda: setattr(self, "full", True), {}),
         ):
@@ -339,7 +339,7 @@ class ReplyLanding(Replied):
                 self.assertEqual(self.started(), 0)
 
 
-class LayeredLanding(test_land_stack.Stack):
+class LayeredLanding(test_tick_merge_stack.Stack):
     def setUp(self):
         super().setUp()
         reviewing(self)
@@ -443,7 +443,7 @@ class Rules(Replied):
                 self.assertLessEqual(count, 1 + ends[head], f"case {case}: {head}")
 
 
-for borrowed, cls in ((test_land.Lands, Replied), (test_land_stack.Stack, LayeredLanding)):
+for borrowed, cls in ((test_merge_by_tick.Lands, Replied), (test_tick_merge_stack.Stack, LayeredLanding)):
     for name in [name for name in dir(borrowed) if name.startswith("test_")]:
         setattr(cls, name, None)  # its tests run in its own file
 del borrowed, cls  # pytest collects a class under any name, so these would run twice

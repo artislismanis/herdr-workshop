@@ -16,7 +16,7 @@ GREEN = [{"name": "ci", "state": "SUCCESS", "link": ""}]
 
 
 class ReasonAfterUpdate(Case):
-    """Your go on a PR nobody has to review is kept while its branch is brought up to date: features/land.md."""
+    """Your go on a PR nobody has to review is kept while its branch is brought up to date: features/merge_by_tick.md."""
 
     def why_dropped(self, **after):
         cfg = {"operator": {"act": ["merge"]}, "repos": {"repo": {"path": str(self.root)}}}

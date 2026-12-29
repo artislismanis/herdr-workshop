@@ -1,4 +1,4 @@
-"""The end of a green run starts `land-soon`, which picks its PR with no tick in between: features/land_soon.md."""
+"""The end of a green run starts `merge-soon`, which picks its PR with no tick in between: features/merge_soon.md."""
 
 import isolation  # noqa: F401
 import collections
@@ -10,23 +10,23 @@ import unittest
 from functools import partial
 from unittest import mock
 
-import test_land_soon
+import test_merge_soon
 import test_second_ai_review
 import test_second_check
-from test_land import GREEN, RED, RUNNING, TOP, URL
+from test_merge_by_tick import GREEN, RED, RUNNING, TOP, URL
 from workshop import tick
 from workshop.basewatch import LAG
 from workshop.engine_base import CI_SETTLE, DROPPED, MERGING, WATCH
-from workshop.features import land, land_soon, merge_clash
+from workshop.features import merge_by_tick, merge_soon, merge_clash
 from workshop.launch import MOVED
-from workshop.merging import LANDING_LOCK, merge, sole
+from workshop.merging import TICK_MERGE_LOCK, merge, sole
 from workshop.pipeline import load
 from workshop.shell import Offline, ToolError
 from workshop.sources import PERMISSIONS
 from workshop.stats import stats, stats_data
 
 
-class Ends(test_land_soon.Process):
+class Ends(test_merge_soon.Process):
     """A delivery run past its last step, whose PR is level with a green main."""
 
     def setUp(self):
@@ -42,11 +42,11 @@ class Ends(test_land_soon.Process):
     def end(self, run=None, **how):
         """The run ends as the engine ends it. No tick runs."""
         self.began = mock.Mock(**how)
-        with mock.patch.object(land_soon, "config", lambda: self.cfg(act=self.acts)), mock.patch.object(land_soon, "on_its_own", self.began), contextlib.redirect_stdout(io.StringIO()):
+        with mock.patch.object(merge_soon, "config", lambda: self.cfg(act=self.acts)), mock.patch.object(merge_soon, "on_its_own", self.began), contextlib.redirect_stdout(io.StringIO()):
             return self.engine.advance(self.engine.store.load("repo", (run or self.run_).key))
 
     def asked(self):
-        return bool(self.engine.store.read(land.LOOK))
+        return bool(self.engine.store.read(merge_by_tick.LOOK))
 
     def two(self):
         self.a_draft_each()
@@ -56,12 +56,12 @@ class Ends(test_land_soon.Process):
         return self.at_its_end(self.other("DE-2", pr=TOP))
 
     def none_waits(self):
-        for name in (MERGING, land.NEXT):
+        for name in (MERGING, merge_by_tick.NEXT):
             self.engine.store.write(name, {})
 
     def test_a_run_that_ends_green_starts_the_process_and_that_merges_it(self):
         self.assertEqual(self.end().stands, "finished")
-        self.began.assert_called_once_with("land-soon")
+        self.began.assert_called_once_with("merge-soon")
         self.assertEqual(self.process(), [(URL, "a1")])
         self.assertEqual((len(self.logged("finished")), len(self.logged("merged_by_tick")), self.asked()), (1, 1, False))
 
@@ -69,7 +69,7 @@ class Ends(test_land_soon.Process):
         self.change(stands="finished")
         fix = self.at_its_end(self.other("ci-9", fixing=True, worktree=""))
         self.assertEqual(self.end(fix).label, "green")
-        self.began.assert_called_once_with("land-soon")
+        self.began.assert_called_once_with("merge-soon")
         self.assertEqual(self.process(), [(URL, "a1")])
 
     def test_the_end_of_a_run_that_no_merge_can_wait_for_starts_nothing(self):
@@ -102,7 +102,7 @@ class Ends(test_land_soon.Process):
         self.tools.open_threads = lambda url: 1
         self.end()
         turns = []
-        with mock.patch.object(land_soon, "pick_next", wraps=land_soon.pick_next) as picked:
+        with mock.patch.object(merge_soon, "pick_next", wraps=merge_soon.pick_next) as picked:
             self.process(locked=lambda work: (turns.append(1), work()))
         self.assertEqual((len(turns), picked.call_count, self.merged), (1, 1, []))
 
@@ -140,16 +140,16 @@ class Ends(test_land_soon.Process):
             with self.subTest(why):
                 self.setUp()
                 change()
-                with mock.patch.object(land_soon, "green_pr") as looked:
+                with mock.patch.object(merge_soon, "green_pr") as looked:
                     self.assertEqual(self.end().stands, "finished")
                 self.assertEqual((self.began.call_count, self.asked(), looked.call_count), (0, False, 0))
                 vars(self).pop("cfg", None)
 
     def test_no_config_starts_nothing_and_logs_nothing(self):
-        with mock.patch.object(land_soon, "on_its_own") as start, contextlib.redirect_stdout(io.StringIO()):
+        with mock.patch.object(merge_soon, "on_its_own") as start, contextlib.redirect_stdout(io.StringIO()):
             self.engine.advance(self.run_)
         start.assert_not_called()
-        self.assertEqual([e for e in self.logged("check_failed") if "land_soon" in e["reason"]], [])
+        self.assertEqual([e for e in self.logged("check_failed") if "merge_soon" in e["reason"]], [])
 
     def test_it_merges_nothing_where_the_schedule_or_the_config_stops_it_at_the_lock(self):
         for why, change in (("schedule", lambda: setattr(self, "shown", "off")), ("act", lambda: setattr(self, "acts", ("merge-finished",))), ("config", self.mistyped)):
@@ -182,16 +182,16 @@ class Ends(test_land_soon.Process):
         self.assertEqual(self.merged, [(TOP, "a1")])
 
     def test_a_run_that_ends_as_the_process_stops_gets_a_new_one(self):
-        real = land_soon.waiting
+        real = merge_soon.waiting
 
         def nothing_waits(engine):
             found = real(engine)
             self.end()  # after the process has read that nothing waits, so the start finds the lock taken
             return found
 
-        with mock.patch.object(land_soon, "asked", side_effect=[False, True]), mock.patch.object(land_soon, "waiting", nothing_waits):
+        with mock.patch.object(merge_soon, "asked", side_effect=[False, True]), mock.patch.object(merge_soon, "waiting", nothing_waits):
             self.process()
-        self.restarted.assert_called_once_with("land-soon")
+        self.restarted.assert_called_once_with("merge-soon")
 
     def test_a_process_that_died_leaves_the_pick_to_the_next_tick_and_blocks_and_repeats_nothing(self):
         self.a_draft_each()
@@ -205,11 +205,11 @@ class Ends(test_land_soon.Process):
         self.end()
 
         def moved(work):
-            land_soon.code_commit.return_value = "new"
+            merge_soon.code_commit.return_value = "new"
             raise ToolError(MOVED)
 
         self.assertEqual(self.process(locked=moved), [])
-        self.restarted.assert_called_once_with("land-soon")
+        self.restarted.assert_called_once_with("merge-soon")
         self.assertEqual(self.process(), [(URL, "a1")])
 
     def test_a_request_that_is_missing_empty_or_broken_is_none_and_the_tick_goes_on(self):
@@ -217,7 +217,7 @@ class Ends(test_land_soon.Process):
             with self.subTest(text=text):
                 self.setUp()
                 self.change(stands="finished")
-                path = self.engine.store.state_path(land.LOOK)
+                path = self.engine.store.state_path(merge_by_tick.LOOK)
                 if text is not None:
                     path.write_bytes(text.encode("utf-8", "surrogateescape"))
                 with contextlib.redirect_stderr(io.StringIO()):
@@ -233,7 +233,7 @@ class Ends(test_land_soon.Process):
 
     def test_a_request_that_cant_be_saved_leaves_the_run_finished(self):
         write = self.engine.store.write
-        with mock.patch.object(self.engine.store, "write", lambda name, data: write(name, data) if name != land.LOOK else (_ for _ in ()).throw(OSError("disk full"))):
+        with mock.patch.object(self.engine.store, "write", lambda name, data: write(name, data) if name != merge_by_tick.LOOK else (_ for _ in ()).throw(OSError("disk full"))):
             self.assertEqual(self.end().stands, "finished")
         self.assertIn("disk full", self.logged("check_failed")[-1]["reason"])
 
@@ -259,7 +259,7 @@ class Ends(test_land_soon.Process):
         turns = []
 
         def locked(work):
-            with sole(self.engine, LANDING_LOCK) if not turns else contextlib.nullcontext():
+            with sole(self.engine, TICK_MERGE_LOCK) if not turns else contextlib.nullcontext():
                 work()
             turns.append(list(self.merged))
 
@@ -269,7 +269,7 @@ class Ends(test_land_soon.Process):
     def test_a_process_whose_pick_a_tick_made_reads_nothing_at_the_lock(self):
         self.tools.open_threads = lambda url: 1
         self.end()
-        with mock.patch.object(land_soon, "try_pairs") as tried:
+        with mock.patch.object(merge_soon, "try_pairs") as tried:
             self.process(locked=lambda work: (self.tick(), work()))
         tried.assert_not_called()
 
@@ -285,13 +285,13 @@ class Ends(test_land_soon.Process):
 
         self.engine.holds["kept"] = "for the tick to write"
         self.engine.tools.begin_tick = lambda: None
-        with mock.patch.object(tick, "_advance_one", turn), mock.patch.object(land_soon, "config", self.cfg), mock.patch.object(land_soon, "on_its_own"), contextlib.redirect_stdout(io.StringIO()):
+        with mock.patch.object(tick, "_advance_one", turn), mock.patch.object(merge_soon, "config", self.cfg), mock.patch.object(merge_soon, "on_its_own"), contextlib.redirect_stdout(io.StringIO()):
             tick.advance_all(self.engine, partial(tick.between_runs, self.engine, self.cfg()))
         self.assertEqual(made, [[(URL, "a1")]])
         self.assertIn("kept", self.engine.holds)
 
     def request(self):
-        self.engine.store.write(land.LOOK, {"pr": URL, "at": self.now})
+        self.engine.store.write(merge_by_tick.LOOK, {"pr": URL, "at": self.now})
 
     def between(self):
         """The turn of the tick between two runs."""
@@ -333,20 +333,20 @@ class Ends(test_land_soon.Process):
 
     def raced(self):
         """A turn in which another process takes the landing lock between the check and the pick. Gives how often it tried."""
-        with contextlib.ExitStack() as held, mock.patch.object(land_soon, "try_pairs", side_effect=lambda *_: held.enter_context(sole(self.engine, LANDING_LOCK))) as tried:
+        with contextlib.ExitStack() as held, mock.patch.object(merge_soon, "try_pairs", side_effect=lambda *_: held.enter_context(sole(self.engine, TICK_MERGE_LOCK))) as tried:
             self.between()
         return tried.call_count
 
     def test_40_runs_read_nothing_while_another_process_has_the_landing_lock(self):
         self.forty()
         calls = self.counted()
-        with sole(self.engine, LANDING_LOCK), mock.patch.object(land_soon, "try_pairs", wraps=land_soon.try_pairs) as tried:
+        with sole(self.engine, TICK_MERGE_LOCK), mock.patch.object(merge_soon, "try_pairs", wraps=merge_soon.try_pairs) as tried:
             self.all_runs()
         self.assertEqual((calls, tried.call_count, self.merged, self.asked()), ({}, 0, [], True))
 
     def test_40_runs_and_a_free_lock_make_one_pick(self):
         self.forty()
-        with mock.patch.object(land_soon, "pick_next", wraps=land_soon.pick_next) as picked:
+        with mock.patch.object(merge_soon, "pick_next", wraps=merge_soon.pick_next) as picked:
             self.all_runs()
         self.assertEqual((picked.call_count, self.merged, self.asked()), (1, [(URL, "a1")], False))
 
@@ -360,14 +360,14 @@ class Ends(test_land_soon.Process):
             entry = {"tick": rand.random() < 0.8, "since": self.now - rand.choice((0, CI_SETTLE, 10 * CI_SETTLE)), "from": "a1", "branch": "x", "fixing": rand.random() < 0.2, "fixed": ""}
             return rand.choice(({}, {URL: entry}, {TOP: entry}, {URL: entry | {"stack": {URL: "a1", TOP: "a1"}}}))
 
-        with sole(self.engine, LANDING_LOCK), mock.patch.object(land_soon, "try_pairs") as tried:
+        with sole(self.engine, TICK_MERGE_LOCK), mock.patch.object(merge_soon, "try_pairs") as tried:
             for trial in range(200):
                 request = rand.choice(("", "{", "[1]", "{}", json.dumps({"pr": URL, "at": self.now})))
-                store.state_path(land.LOOK).write_text(request)
+                store.state_path(merge_by_tick.LOOK).write_text(request)
                 store.write(MERGING, merges())
-                store.write(land.NEXT, merges())
+                store.write(merge_by_tick.NEXT, merges())
                 self.engine.soon = rand.choice(({}, {"at": self.now}, {"tried": ({"pr": URL, "at": self.now}, self.now)}))
-                self.now += rand.choice((-600, 0, land_soon.EVERY - 1, land_soon.EVERY, 600))
+                self.now += rand.choice((-600, 0, merge_soon.EVERY - 1, merge_soon.EVERY, 600))
                 self.limited = rand.random() < 0.3
                 before, soon = saved(), dict(self.engine.soon)
                 for _ in range(2):
@@ -376,7 +376,7 @@ class Ends(test_land_soon.Process):
                         self.assertEqual((saved(), self.engine.soon, calls, tried.call_count), (before, soon, {}, 0))
 
     def test_a_waiting_merge_is_not_looked_at_until_the_lock_is_free_and_then_at_once(self):
-        for name, behind in ((MERGING, 1), (land.NEXT, 0)):
+        for name, behind in ((MERGING, 1), (merge_by_tick.NEXT, 0)):
             with self.subTest(name):
                 self.setUp()
                 self.change(stands="finished")
@@ -387,7 +387,7 @@ class Ends(test_land_soon.Process):
                 self.assertIn(URL, self.engine.store.read(name))
                 self.now += CI_SETTLE
                 calls = self.counted()
-                with sole(self.engine, LANDING_LOCK):
+                with sole(self.engine, TICK_MERGE_LOCK):
                     self.between()
                 self.assertEqual(calls, {})
                 self.between()
@@ -397,7 +397,7 @@ class Ends(test_land_soon.Process):
         self.forty()
         seen = []
         with contextlib.ExitStack() as held:
-            held.enter_context(sole(self.engine, LANDING_LOCK))
+            held.enter_context(sole(self.engine, TICK_MERGE_LOCK))
 
             def turn():
                 seen.append(list(self.merged))
@@ -409,14 +409,14 @@ class Ends(test_land_soon.Process):
 
     def test_the_end_of_the_tick_picks_where_the_holder_lets_go_after_the_last_run(self):
         self.forty()
-        with sole(self.engine, LANDING_LOCK):
+        with sole(self.engine, TICK_MERGE_LOCK):
             self.all_runs()
         self.assertEqual((self.tick(), self.asked()), ([(URL, "a1")], False))
 
     def test_a_request_that_stays_saved_is_tried_again_only_after_20_seconds(self):
         self.request()
         start = self.now
-        for after, tries in ((0, 1), (0, 0), (land_soon.EVERY - 1, 0), (land_soon.EVERY, 1), (land_soon.EVERY + 1, 0)):
+        for after, tries in ((0, 1), (0, 0), (merge_soon.EVERY - 1, 0), (merge_soon.EVERY, 1), (merge_soon.EVERY + 1, 0)):
             with self.subTest(after=after):
                 self.now = start + after
                 self.assertEqual((self.raced(), self.asked()), (tries, True))
@@ -435,7 +435,7 @@ class Ends(test_land_soon.Process):
         self.waiting_for_the_base()
         self.tip, self.now = RUNNING, self.now + CI_SETTLE
         self.between()  # its first look, which finds the base still running
-        self.now += land_soon.EVERY - 5
+        self.now += merge_soon.EVERY - 5
         self.request()
         self.assertEqual(self.raced(), 1)
         self.now, self.tip = self.now + 5, GREEN
@@ -452,10 +452,10 @@ class Ends(test_land_soon.Process):
 
     def test_a_lock_file_that_cant_be_opened_means_no_read_and_is_logged_once(self):
         self.forty()
-        (self.engine.store.root / LANDING_LOCK).mkdir()
+        (self.engine.store.root / TICK_MERGE_LOCK).mkdir()
         calls, turns = self.counted(), []
         self.all_runs(lambda: turns.append(1))
-        said = [e["reason"] for e in self.logged("check_failed") if LANDING_LOCK in e["reason"]]
+        said = [e["reason"] for e in self.logged("check_failed") if TICK_MERGE_LOCK in e["reason"]]
         self.assertEqual((calls, len(turns), len(said), self.asked()), ({}, 40, 1, True))
 
     def test_a_run_that_ends_on_a_restack_is_timed_from_that_end(self):
@@ -512,7 +512,7 @@ class Watched(Ends):
         self.assertEqual(self.watch(), [run.key])  # no reply starts beside it
         with mock.patch.object(type(self.engine), "reviewer_report", return_value=(test_second_ai_review.CLEAN, "")):
             self.end(run)
-        self.began.assert_called_once_with("land-soon")
+        self.began.assert_called_once_with("merge-soon")
         self.assertEqual((self.process(), self.tools.pr["isDraft"]), ([], True))
         self.assertEqual(self.status(), ["unmerged repo/DE-1 the watch has yet to look at a comment on it"])
         self.watch()
@@ -655,8 +655,8 @@ class Watched(Ends):
         self.say()
         self.engine.keep_watched(TOP, self.engine.watched(TOP) | {"seen": [1]})
         self.assertEqual(self.finish(), [])
-        with mock.patch.object(land, "land", wraps=land.land) as looked:
-            land.tick_ended(self.engine, self.cfg())
+        with mock.patch.object(merge_by_tick, "merge_turn", wraps=merge_by_tick.merge_turn) as looked:
+            merge_by_tick.tick_ended(self.engine, self.cfg())
         self.assertEqual([call.args[2] for call in looked.call_args_list], [[TOP]])
 
 
@@ -667,9 +667,9 @@ class AfterACheck(test_second_check.Checks):
         self.delivery(stands="finished")
         self.github()
         self.tick()
-        with mock.patch.object(land_soon, "config", lambda: self.cfg), mock.patch.object(land_soon, "on_its_own") as start:
+        with mock.patch.object(merge_soon, "config", lambda: self.cfg), mock.patch.object(merge_soon, "on_its_own") as start:
             self.report(text)
-        return start.call_count, bool(self.engine.store.read(land.LOOK))
+        return start.call_count, bool(self.engine.store.read(merge_by_tick.LOOK))
 
     def test_a_safe_asks_for_the_look_and_a_not_safe_does_not(self):
         for text, wanted in ((test_second_check.SAFE, (1, True)), (test_second_check.NOT_SAFE, (0, False))):
@@ -683,8 +683,8 @@ class AfterACheck(test_second_check.Checks):
         self.tools.merge = lambda url, admin, sha: merged.append((url, sha))
         self.tools.mark_ready = lambda work, url: self.tools.pr.update(isDraft=False)
         self.engine.wait = lambda seconds: None
-        with mock.patch("workshop.merging.repo_of", return_value=("repo", "9")), mock.patch("workshop.merging.merge_check", return_value=("", ["S-medium"])), mock.patch("workshop.without_me.merge_check", return_value=("", ["S-medium"])), mock.patch.object(land_soon, "allowed_now", return_value=self.cfg), mock.patch.object(land_soon, "try_pairs"), contextlib.redirect_stdout(io.StringIO()):
-            land_soon.land_soon(self.engine, self.cfg, ["land-soon"], lambda work: work())
+        with mock.patch("workshop.merging.repo_of", return_value=("repo", "9")), mock.patch("workshop.merging.merge_check", return_value=("", ["S-medium"])), mock.patch("workshop.without_me.merge_check", return_value=("", ["S-medium"])), mock.patch.object(merge_soon, "allowed_now", return_value=self.cfg), mock.patch.object(merge_soon, "try_pairs"), contextlib.redirect_stdout(io.StringIO()):
+            merge_soon.merge_soon(self.engine, self.cfg, ["merge-soon"], lambda work: work())
         self.assertEqual(merged, [(test_second_check.URL, "one")])
 
 
@@ -705,7 +705,7 @@ class AfterAReview(test_second_ai_review.Review):
                 run.stands = stands
                 self.engine.save(run)
                 (review,) = self.reviews()
-                with mock.patch.object(land_soon, "config", lambda: cfg), mock.patch.object(land_soon, "on_its_own") as start:
+                with mock.patch.object(merge_soon, "config", lambda: cfg), mock.patch.object(merge_soon, "on_its_own") as start:
                     self.report(review, text)
                 self.assertEqual(start.call_count, wanted)
 
@@ -751,7 +751,7 @@ class Figures(unittest.TestCase):
         self.assertEqual(self.figure(events), {"median_minutes": 6.0, "slowest_minutes": 6.0, "merges": 1})
 
 
-for base, made in ((Ends, Watched), (test_land_soon.Process, Ends),(test_second_check.Checks, AfterACheck), (test_second_ai_review.Review, AfterAReview)):
+for base, made in ((Ends, Watched), (test_merge_soon.Process, Ends),(test_second_check.Checks, AfterACheck), (test_second_ai_review.Review, AfterAReview)):
     for name in [name for name in dir(base) if name.startswith("test_")]:
         setattr(made, name, vars(made).get(name))  # its tests run in its own file
 del base, made  # pytest would collect both again

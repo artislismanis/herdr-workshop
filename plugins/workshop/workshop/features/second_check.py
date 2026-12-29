@@ -16,7 +16,7 @@ from ..reason_codes import code_of, word_of
 from ..pr_folds import fold_new, keep_edit
 from ..review import with_gaps
 from ..store import Run, read_state
-from ..without_me import landing, risk_now
+from ..without_me import merged_together, risk_now
 
 RISKS_LISTED = ("medium", "high")
 SENDER = "second-check"  # who a send-back is from, which is no step of the pipeline it goes back into
@@ -106,7 +106,7 @@ def refusal(engine: Engine, cfg: dict[str, Any], name: str, url: str, head: str,
         return ""
     if why := _broken(engine):
         return f"{url} waits for you: {why}. {YOURS}."
-    for layer in landing(engine, url):  # GitHub merges the PRs below this one along with it
+    for layer in merged_together(engine, url):  # GitHub merges the PRs below this one along with it
         mine = pr_key(layer) == pr_key(url)
         if why := _bars(engine, cfg, name, layer, (lambda: head) if mine else (lambda: engine.tools.checks(layer)[0]), carried if mine else "") or _unrecorded(engine, cfg, name, layer, mark):
             return f"{layer} waits for you: {why}. {YOURS}."

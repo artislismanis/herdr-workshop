@@ -4,8 +4,8 @@ import isolation  # noqa: F401
 import unittest
 from unittest import mock
 
-import test_reply_landing as landing
-from test_land import URL
+import test_reply_merge as landing
+from test_merge_by_tick import URL
 from workshop.shell import ToolError
 
 

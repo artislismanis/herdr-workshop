@@ -1,4 +1,4 @@
-"""Work on a conflict that no `ai-review` has read holds the tick and is in the handover: features/land.md."""
+"""Work on a conflict that no `ai-review` has read holds the tick and is in the handover: features/merge_by_tick.md."""
 
 import isolation  # noqa: F401
 import json
@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import test_engine_keeping as keeping  # noqa: E402  modules, so their tests don't run again here
 import test_engine_reviews as approvals  # noqa: E402
-import test_land as lands  # noqa: E402
+import test_merge_by_tick as lands  # noqa: E402
 from fakes import Case, stacked_on_a_conflict, to_draft  # noqa: E402
 from workshop.engine_base import VERDICTS  # noqa: E402
 from workshop.pipeline import load  # noqa: E402

@@ -1,18 +1,18 @@
-"""`workshop status` keeps the reason of a waiting merge after `land-soon` picks the next PR."""
+"""`workshop status` keeps the reason of a waiting merge after `merge-soon` picks the next PR."""
 
 import isolation  # noqa: F401
 import unittest
 
-import test_land_soon
-from test_land import RED
+import test_merge_soon
+from test_merge_by_tick import RED
 from workshop.engine_base import BASES
 
 
 class Stop(Exception):
-    """Ends `land-soon` after its first turn."""
+    """Ends `merge-soon` after its first turn."""
 
 
-class ReasonKept(test_land_soon.Process):
+class ReasonKept(test_merge_soon.Process):
     def test_a_merge_elsewhere_leaves_the_red_base_as_the_reason(self):
         self.waiting_for_the_base()
         self.tip = RED
@@ -31,7 +31,7 @@ class ReasonKept(test_land_soon.Process):
         self.assertEqual(self.status(), why)
 
 
-for name in [name for name in vars(test_land_soon.Process) if name.startswith("test_")]:
+for name in [name for name in vars(test_merge_soon.Process) if name.startswith("test_")]:
     setattr(ReasonKept, name, ReasonKept.__dict__.get(name))
 
 

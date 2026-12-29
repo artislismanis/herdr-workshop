@@ -12,14 +12,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import test_live_check as base  # noqa: E402
 from workshop import livecheck  # noqa: E402
-from workshop.engine_landing import Landing  # noqa: E402
+from workshop.engine_after_merge import AfterMerge  # noqa: E402
 from workshop.sources import WorkItem  # noqa: E402
 from workshop.tick import advance_all  # noqa: E402
 
 
 def listed(pr, work_item="", ran=None):
     source = SimpleNamespace(get=lambda key: SimpleNamespace(body=work_item, description=None))
-    return Landing._release_steps(SimpleNamespace(source_for=lambda run: source), SimpleNamespace(key="1"), {"body": pr}, ran)[0]
+    return AfterMerge._release_steps(SimpleNamespace(source_for=lambda run: source), SimpleNamespace(key="1"), {"body": pr}, ran)[0]
 
 
 def bare(lines):

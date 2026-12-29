@@ -1,4 +1,4 @@
-"""The holds that the tick and the Principal share, each on both routes: features/land.md."""
+"""The holds that the tick and the Principal share, each on both routes: features/merge_by_tick.md."""
 
 import isolation  # noqa: F401
 import contextlib
@@ -11,16 +11,16 @@ import time
 import unittest
 from unittest import mock
 
-import test_land
+import test_merge_by_tick
 from cli_patch import cli_patch
 from fakes import old_order, to_draft
-from test_land import GREEN, RUNNING, URL
+from test_merge_by_tick import GREEN, RUNNING, URL
 from workshop import profiles
 from workshop.boardview import Standing
 from workshop.engine_base import CANCELLED, CI_SETTLE, DROPPED, MERGES, MERGING, listed_prs, one_spelling
 from workshop.features import asks
 from workshop.launch import repo_of
-from workshop.merging import CANCEL_SAID, Updating, cancel, finish_merges, hold, merge, refused_to, saved_landing
+from workshop.merging import CANCEL_SAID, Updating, cancel, finish_merges, hold, merge, refused_to, saved_tick_merges
 from workshop.shell import ToolError
 
 LOWER = "https://github.com/o/r/pull/8"
@@ -29,11 +29,11 @@ SECURITY = "its security step was passed by hand"
 GATE = {"name": "delivery", "steps": [{"id": "approve", "kind": "gate"}]}
 
 
-class Fixture(test_land.Lands):
-    """test_land's finished run and its green draft, with none of its tests."""
+class Fixture(test_merge_by_tick.Lands):
+    """test_merge_by_tick's finished run and its green draft, with none of its tests."""
 
 
-for _name in dir(test_land.Lands):
+for _name in dir(test_merge_by_tick.Lands):
     if _name.startswith("test_"):
         setattr(Fixture, _name, None)
 
@@ -236,7 +236,7 @@ class Both(Holds):
     def test_the_board_lists_a_pr_held_over_security_under_needs_you(self):
         self.passed_security()
         self.tick_says()
-        landing = saved_landing(self.engine.store, self.cfg())
+        landing = saved_tick_merges(self.engine.store, self.cfg())
         standing = Standing.of(self.engine.store, self.engine.reviewable, time.time(), 24, landing)
         self.assertEqual([row.group for row in standing.rows if row.url == URL], ["Needs you"])
 
@@ -373,7 +373,7 @@ class SaysWhy(Holds):
         self.now += CI_SETTLE
         finish_merges(self.engine, self.cfg())
         self.tick()
-        standing = Standing.of(self.engine.store, self.engine.reviewable, self.now, 24, saved_landing(self.engine.store, self.cfg()))
+        standing = Standing.of(self.engine.store, self.engine.reviewable, self.now, 24, saved_tick_merges(self.engine.store, self.cfg()))
         [row] = [row for row in standing.rows if row.url == URL]
         return self.status(), row.group, row.why
 
@@ -678,7 +678,7 @@ class Rules(Holds):
 
 
 class LeftToThePrincipal(Holds):
-    """Each case that features/land.md leaves to the Principal, which a merge of the Principal takes as before."""
+    """Each case that features/merge_by_tick.md leaves to the Principal, which a merge of the Principal takes as before."""
 
     def lower(self):
         self.tools.below, self.tools.stacked, self.tools.pr["baseRefName"] = (LOWER,), True, "layer1"
@@ -697,7 +697,7 @@ class LeftToThePrincipal(Holds):
             "work on a conflict": lambda: setattr(self.engine, "unread_fix", lambda runs, history: True),
             "no verdict on a reply push": lambda: (self.engine.store.note("repo", "reply-9", "pushed", commit="a1"), self.change(review_head="a1")),
             "marked ready by you": lambda: None,
-            "put back to draft": lambda: setattr(self.tools, "timeline", lambda url: test_land.TO_DRAFT),
+            "put back to draft": lambda: setattr(self.tools, "timeline", lambda url: test_merge_by_tick.TO_DRAFT),
             "no finished run": lambda: (self.change(pr=""), setattr(self.tools, "closes", lambda url: {"5": ["size-s", "risk-low"]})),
         }
 

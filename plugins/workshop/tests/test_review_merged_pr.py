@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from workshop.backlog import SNAPSHOT  # noqa: E402
-from workshop.engine_base import LANDING, MERGE_HEADS, MERGES, MERGING  # noqa: E402
+from workshop.engine_base import TICK_MERGES, MERGE_HEADS, MERGES, MERGING  # noqa: E402
 from workshop.features import asks, merge_wait  # noqa: E402
 from workshop.merging import finish_merges, give_up, merge, merge_listed  # noqa: E402
 from workshop.shell import ToolError  # noqa: E402
@@ -135,7 +135,7 @@ class Starts(MergedPr):
         self.assertIsNone(self.review())
 
     def test_a_look_of_the_tick_at_the_pr_holds_no_review_back(self):
-        self.engine.store.write(LANDING, {URL: {"head": "one"}})
+        self.engine.store.write(TICK_MERGES, {URL: {"head": "one"}})
         self.assertEqual(self.begin().stands, "working")
 
     def test_none_starts_once_the_pr_merged_though_the_delivery_has_not_seen_it(self):
