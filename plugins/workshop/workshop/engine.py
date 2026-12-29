@@ -88,7 +88,8 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         self.expected: str | None = None  # the stop the board drew its card from, set by the command line
         self.comment = False  # the answer being acted on came as a work item comment
         self.claude = False  # a Claude session ran this command, and no key of the board. set by the command line
-        self.clicked = False  # the command settles a gate on the click of the person
+        self.clicked = ""  # `click` or `typed` where the command acts on a saved go of the person
+        self.typed: dict[str, dict[str, str]] = {}  # the head, title and cell of each PR that a typed go covers, while its merge runs: features/typed_go.md
         self.acts: frozenset[str] = frozenset()  # `[operator] act`, set from the config by the command line and the tick
 
     def _labelled_risk(self, run: Run) -> str:
