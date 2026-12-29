@@ -35,7 +35,7 @@ from .schedule import TIMER
 from .scoring import scorers
 from .shell import GITHUB_HOST, HALT, ToolError, dns_failure, halt, herdr_run, herdr_socket, hosts, jira_host, on_screen, own_group, run, run_json, unresolved
 from .sources import JiraSource, MultiSource, PrepareSource, bad_sources, folder_gone, make_source, owner
-from .store import FORMAT, Store, read_jsonl
+from .store import FORMAT, Store, UnknownFormat, Unreadable, read_jsonl, read_run
 from .tools import LOCAL_SETTINGS, PREFLIGHT_SECONDS, RECORDED, SESSION_HOOK, Launch, Tools, agent_settings, claude_settings, launch_profile, clean_env, script, slug, temp_folder, token_env
 
 REQUIRED, OPTIONAL = "required", "optional"
@@ -637,9 +637,20 @@ def left_as_found(root: Path) -> Iterator[None]:
                 folder.rmdir()
 
 
+def bad_runs(root: Path) -> Iterator[str]:
+    """Each run file that `Store` would leave out, by the same rule."""
+    for path in sorted((root / "runs").glob("*.json")):
+        try:
+            read_run(path)
+        except Unreadable as failed:
+            yield f"{path}: can't be read: {failed.why}"
+        except (UnknownFormat, FileNotFoundError):
+            continue  # an old format has its own line, and a file that has gone is no fault
+
+
 def saved_files(root: Path) -> list[Result]:
     """Whether the saved files are in the format of this version, and each one can be read. It reads the files itself, as a run in an old format doesn't load."""
-    old, bad = [*old_names.unmoved(root, FORMAT)], [*old_names.broken(root)]
+    old, bad = [*old_names.unmoved(root, FORMAT)], [*bad_runs(root), *old_names.broken(root)]
     old += old_names.old_in_folders(root) if not old else []  # slower, and one way out covers both
     skipped = "" if old_names.TABLES.is_dir() else f"only the format was checked, as {old_names.TABLES} with the old names isn't there"
     return [Result("saved files", not (old or bad), " ".join(filter(None, [old_names.way_out(old) if old else "", "; ".join(bad)])), skipped)]

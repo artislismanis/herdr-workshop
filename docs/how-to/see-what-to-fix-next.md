@@ -32,7 +32,7 @@ To check a figure, run `workshop stats --json` on that machine the same day. [We
 ## The figures of each question
 
 - **Do we finish more?** Work items merged a day, and the median hours to merge. The hours run from the first time a run took the work item.
-- **Where does the time go?** The three slowest steps, in minutes for each merged work item. `waits on you` counts your working hours, from a stop to the first thing you did.
+- **Where does the time go?** The three slowest steps, in minutes for each merged work item. `waits on you` counts your working hours, from a stop to the first thing you did. The step `your-review` is left out. Its minutes are time a draft waits for you.
 - **Why is work sent back?** How often a step sent work back, for each merged work item. Then come the top three causes, and the count with no cause.
 - **What stops for me?** Stops for each merged work item, then the top three kinds.
 - **What does a merge cost?** Spend for each merged work item. Below it is the share spent on tries that ended with no merge. Then come the dearest step and the rounds with no price.

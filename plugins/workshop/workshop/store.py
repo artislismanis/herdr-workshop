@@ -10,7 +10,8 @@ import threading
 from dataclasses import InitVar, asdict, dataclass, field, fields
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Callable, Iterator
+from types import UnionType
+from typing import Any, Callable, Iterator, get_args, get_origin
 
 from . import old_names
 from .events import STOPS, check, logged_as
@@ -697,11 +698,63 @@ def check_format(saved: Any, path: Path) -> None:
         raise UnknownFormat(f"{path} has run format {found!r}, which this workshop doesn't know. Run `workshop update`.")
 
 
+class Unreadable(ToolError, ValueError):
+    """A run file that can't be read, so nothing is known of its run: docs/reference/run-files.md, "A run file that can't be read"."""
+
+    def __init__(self, path: Path, why: object) -> None:
+        self.path, self.why = path, str(why)
+        super().__init__(f"{path} can't be read: {self.why}. Run `workshop doctor`.")
+
+
+class Waits(ToolError):
+    """An act across runs, refused for the reason `Store.across_held` gives."""
+
+
+OLDER = {"end_word": str | None, "reason_code": Any, "your_reviewed": Any, "edit_write": Any, "passed": dict[str, Any]}  # fields an older file can hold with another type, which `Run` copes with
+KINDS: dict[str, Any] = {f.name: f.type for f in fields(Run)} | OLDER  # what a run file may hold, by field
+
+
+def fits(value: Any, kind: Any) -> bool:
+    """Whether a value read from JSON fits the type of a field of `Run`. A whole number fits a float."""
+    if kind is Any:
+        return True
+    origin, args = get_origin(kind) or kind, get_args(kind)
+    if origin is UnionType:
+        return any(fits(value, one) for one in args)
+    if type(value) is int and origin is float:
+        return True
+    if type(value) is not origin:
+        return False
+    inner = value.values() if origin is dict else value if origin is list else ()
+    return not args or all(fits(one, args[-1]) for one in inner)
+
+
 def run_from(text: str, path: Path) -> Run:
     """Run files outlive the code that wrote them, so a field that's gone is ignored rather than a board that won't open."""
-    saved, known = json.loads(text), {f.name for f in fields(Run)}
-    check_format(saved, path)
-    return Run(**{name: value for name, value in saved.items() if name in known | {"end_word"}})
+    try:
+        saved = json.loads(text)
+        if not isinstance(saved, dict):
+            raise ValueError("it holds no JSON object")
+        check_format(saved, path)
+        known = {name: value for name, value in saved.items() if name in KINDS}
+        if wrong := [f"`{name}`" for name, value in known.items() if not fits(value, KINDS[name])]:
+            raise ValueError(f"the wrong type in {', '.join(wrong)}")
+        pickle.dumps(known)  # JSON reads deeper than a run can be copied
+        return Run(**known)
+    except (ValueError, TypeError, AttributeError, KeyError, RecursionError) as failed:
+        raise Unreadable(path, failed) from failed
+
+
+def read_run(path: Path) -> Run:
+    """The one rule on which run files can't be read, for `Store` and the doctor. A file that has gone raises FileNotFoundError."""
+    try:
+        run = run_from(path.read_text(encoding="utf-8"), path)
+    except (Unreadable, FileNotFoundError):
+        raise
+    except (OSError, UnicodeDecodeError) as failed:
+        raise Unreadable(path, failed) from failed
+    run.folder = str(path.with_suffix(""))
+    return run
 
 
 def utc(at: float | None = None) -> str:
@@ -827,6 +880,7 @@ class Store:
         self.root, self.moved = root, False
         self.kept: dict[str, tuple[Mark, bytes]] = {}  # each run as last parsed
         self.reading = threading.RLock()  # for `kept`, as two threads can read one store
+        self.left_out: list[Path] = []  # the run files the last `all` couldn't read
         self.log = Log(root / "events.jsonl")
         self.clean: Callable[[str, dict[str, Any]], dict[str, Any]] = lambda worktree, fields: fields  # the engine sets it
         if make and not next(old_names.unmoved(root, FORMAT), ""):
@@ -862,8 +916,8 @@ class Store:
     def save(self, run: Run) -> None:
         self.check_moved()
         path = self.path(run.repo, run.key)
-        with contextlib.suppress(FileNotFoundError, ValueError):  # a file that isn't JSON is replaced
-            check_format(json.loads(path.read_text(encoding="utf-8")), path)
+        with contextlib.suppress(FileNotFoundError):  # a file this can't read, or in a format it doesn't know, is never replaced
+            _current(self.kept, str(path), path.stat(), read_run)  # parsed only where it changed since this store read it
         run.folder = str(path.with_suffix(""))
         run.fill_outcome()
         run.settle_code()
@@ -890,21 +944,54 @@ class Store:
             self.kept[str(path)] = found = _current(self.kept, str(path), path.stat(), self._packed)
         return pickle.loads(found[1])
 
+    def peek(self, repo: str, key: str) -> Run | None:
+        """The run, or None where it has no file or one that can't be read. Only for a look where None ends, drops and frees nothing."""
+        with contextlib.suppress(FileNotFoundError, Unreadable):
+            return self.load(repo, key)
+        return None
+
+    def every(self) -> list[Run]:
+        """As `all`, for a guard on an agent, which can't go by only some runs: a file left out raises."""
+        found = self.all()
+        if self.left_out:  # also where it has been mended since, as `found` lacks its run
+            raise Unreadable(self.left_out[0], "its run was left out")
+        return found
+
+    def missing(self) -> list[Path]:
+        """The run files left out, looked at afresh."""
+        self._packs()
+        return self.left_out
+
+    def across_held(self) -> str:
+        """Why nothing across runs goes on, or nothing. Each act that starts, pushes, merges, restacks, replies or removes asks this, before it saves a mark."""
+        left = self.missing()
+        return f"{left[0]} can't be read, so nothing starts, merges, restacks or is removed for any run. Mend that file or put back a copy, then run `workshop doctor`" if left else ""
+
     def all(self, kept: dict[str, tuple[Mark, Run]] | None = None) -> list[Run]:
         """Each run is the caller's own copy. With `kept`, unchanged runs are the same objects as last time, which costs a caller that only reads them no copy."""
         if kept is not None:
             return self._changed(kept, self._run)
+        return [pickle.loads(packed) for packed in self._packs()]
+
+    def _packs(self) -> list[bytes]:
         if not (self.root / "runs").is_dir():  # the doctor's store makes no folder
+            self.left_out = []
             return []
         with self.reading:
-            return [pickle.loads(packed) for packed in self._changed(self.kept, self._packed)]
+            return self._changed(self.kept, self._packed)
 
     def _changed(self, kept: dict[str, tuple[Mark, Any]], read: Callable[[Path], Any]) -> list[Any]:
-        """What `read` gives for each run file, by name. `kept` holds it, so only a changed file is read again."""
-        found = {}
+        """What `read` gives for each run file, by name. `kept` holds it, so only a changed file is read again. One that can't be read goes in `left_out`, and is tried again each time."""
+        found, left = {}, []
         with os.scandir(self.root / "runs") as files:
             for file in sorted((file for file in files if file.name.endswith(".json")), key=lambda file: file.name):
-                found[file.path] = _current(kept, file.path, file.stat(), read)
+                try:
+                    found[file.path] = _current(kept, file.path, file.stat(), read)
+                except FileNotFoundError:
+                    continue  # gone since the listing
+                except (OSError, Unreadable):
+                    left.append(Path(file.path))
+        self.left_out = left
         kept.clear()
         kept.update(found)
         return [value for _, value in found.values()]
@@ -913,35 +1000,35 @@ class Store:
         return pickle.dumps(self._run(path))  # a copy from these costs less than a parse: docs/reference/run-files.md, What Store keeps
 
     def readable(self) -> list[Run]:
-        """As `all`, but a run in a format this version doesn't know is left out. Only for `workshop update`, which is the way out."""
+        """As `all`, but a run in a format this version doesn't know is left out too. Only for `workshop update`, which is the way out."""
         found = []
         for path in sorted((self.root / "runs").glob("*.json")):
-            with contextlib.suppress(UnknownFormat):
+            with contextlib.suppress(UnknownFormat, Unreadable, FileNotFoundError):
                 found.append(self._run(path))
         return found
 
     def _run(self, path: Path) -> Run:
-        run = run_from(path.read_text(encoding="utf-8"), path)
-        run.folder = str(path.with_suffix(""))
-        return run
+        return read_run(path)
 
     def stacked_on(self, run: Run) -> Iterator[Run]:
-        """The runs below a stacked one, the nearest first, as far as their run files go."""
+        """The runs below a stacked one, the nearest first, as far as their run files can be read."""
         seen: set[str] = set()
-        while run.below and run.below not in seen and self.exists(run.repo, run.below):
+        while run.below and run.below not in seen and (below := self.peek(run.repo, run.below)):
             seen.add(run.below)
-            run = self.load(run.repo, run.below)
+            run = below
             yield run
 
     def find(self, key: str) -> Run:
         """By key, or by repo/key, as the board names runs, when two repos share a key."""
         repo, _, bare = key.rpartition("/")
         found = [r for r in self.all() if r.key == bare and repo in ("", r.repo)]
-        if not found:
+        left = {f"{one}/{bare}": path for path in self.left_out for one, _, named in [path.stem.partition("--")] if named == bare and repo in ("", one)}
+        refs = [*(f"{r.repo}/{r.key}" for r in found), *left]
+        if not refs:
             raise KeyError(f"no run matches {key}")
-        if len(found) > 1:
-            raise KeyError(f"{key} has a run in more than one repo, so say which: {', '.join(f'{r.repo}/{r.key}' for r in found)}")
-        return found[0]
+        if len(refs) > 1:
+            raise KeyError(f"{key} has a run in more than one repo, so say which: {', '.join(refs)}")
+        return found[0] if found else self._run(left[refs[0]])
 
     def event(self, run: Run, kind: str, /, **fields: Any) -> None:
         if kind == "step" and fields.get("state") == "done":  # saved with the run, which every step end does next

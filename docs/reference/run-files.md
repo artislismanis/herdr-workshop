@@ -95,6 +95,28 @@ Raise `FORMAT` in `plugins/workshop/workshop/store.py` where an older workshop w
 
 A new field with a default needs no raise. An older workshop ignores the field, and its next save drops it.
 
+## A run file that can't be read
+
+Workshop leaves out a run file it can't open or parse. It leaves out one with a missing field or a wrong type too. The tick, `workshop focus`, `workshop status` and `workshop doctor` give its path. A command on that run stops with the path. Workshop never writes over the file.
+
+To repair it, mend the file or put back a copy. Then run `workshop doctor`. Move the file away and workshop counts the run as gone. The doctor fails on such a file, so an install goes back unless the new version can read it.
+
+Workshop can't tell which PR or worktree that run has. Until you mend the file, these wait in every repo:
+
+- No work item, review, fix, reply, sweep or restack starts. Workshop refuses your own `start`, `prepare`, `pr`, `reply`, `fix-ci`, `fix-conflict` and `sweep` too.
+- Workshop merges no PR, even on your go. It keeps each merge that waits.
+- A run whose PR merged doesn't end yet.
+- Workshop keeps each worktree, branch and shared pane. `workshop status` gives the reason. Once you mend the file, run `workshop tidy <key>` for each run.
+
+Each other run goes through its own steps and pushes its own branch. Two acts wait too, and neither stops a run:
+
+- A [second check](../../plugins/workshop/workshop/features/second_check.md#a-check-that-waits) waits while the run it checks has the bad file.
+- A force push waits where it would drop a change. The bad file can hold [the mark of someone else's work](safety.md#work-of-others-on-a-branch).
+
+The bad file counts towards `max_active`, like a run at work. An answer that waits for a free slot goes in as usual. On any other run or PR, `drop`, `merge-cancel` and `rerequest` work. Once you mend the file, each act that waited goes on. A run hears then if you cancelled a merge it listed.
+
+A [live check](../how-to/deploy.md#deploy) has run files of its own. While workshop can't read one, that check gives no verdict and starts no agent. Once the check is over budget, workshop ends its agent.
+
 ## Old names in the saved files
 
 The files hold the names of the code, on every layer. `scripts/rename/` has each old name with its new one, and code that reads a saved file knows the new one alone. `[saved.format_3]` in `843-format-3.toml` lists the names in each file:
@@ -187,7 +209,9 @@ The old agent steps `requirements`, `design`, `grill-plan` and `draft-plan` get 
 
 A log in format 2 can hold a step name from format 1. The event gets the new name too. Where a run in format 2 has a step of yours under such a name, its events keep it.
 
-After a move, `workshop stats` gives the same figures, with one exception. On the line `without a design note`, both counts can drop. The older version counted a send-back to `requirements`, `design`, `grill-plan` or `draft-plan` there. Under the new name, it doesn't count.
+After a move, `workshop stats` gives the same figures, with three exceptions. On the line `without a design note`, both counts can drop. The older version counted a send-back to `requirements`, `design`, `grill-plan` or `draft-plan` there. Under the new name, it doesn't count.
+
+The older version counted each wait on the line `Median wait on you`. That line leaves out waits with no working time. [Cost and trust](cost-and-trust.md#cost) defines it. In `stats --json`, the `time` rows of `week_figures` leave out `your-review`.
 
 `audit.jsonl` and `audit.json` stay as they are. Each entry holds the hash of the one before. A change would look like tampering.
 

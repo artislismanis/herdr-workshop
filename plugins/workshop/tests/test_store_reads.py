@@ -61,7 +61,7 @@ class RunFiles(Case):
             self.save("2", by=Store(self.root), reason="moved")
             self.assertEqual([run.reason for run in self.store.all()], ["", "moved", ""])
             self.store.all()
-        self.assertEqual(parsed.call_count, 4)
+        self.assertEqual(parsed.call_count, 5)  # the other store has read nothing, so its save checks the file first
 
     def test_a_run_saved_added_or_removed_by_another_process_shows(self):
         def other(code):
@@ -129,7 +129,7 @@ class RunFiles(Case):
             write_whole(path, good)
             self.assertEqual(len(self.store.all()), 2)
 
-    def test_half_a_write_raises_until_the_file_is_whole(self):
+    def test_half_a_write_is_left_out_until_the_file_is_whole(self):
         self.save("1")
         self.save("2")
         self.store.all()
@@ -137,9 +137,9 @@ class RunFiles(Case):
         good = path.read_text(encoding="utf-8")
         path.write_text(good[: len(good) // 2], encoding="utf-8")
         with parses() as parsed:
-            for call in (self.store.all, self.store.all, lambda: self.store.load("r", "2")):
-                with self.assertRaises(ValueError):
-                    call()
+            self.assertEqual([len(self.store.all()), len(self.store.all())], [1, 1])
+            with self.assertRaises(ValueError):
+                self.store.load("r", "2")
         self.assertEqual(parsed.call_count, 3)
         write_whole(path, good)
         self.assertEqual(len(self.store.all()), 2)
