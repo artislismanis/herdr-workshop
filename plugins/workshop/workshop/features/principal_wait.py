@@ -26,7 +26,7 @@ USAGE = "Usage: workshop wait [<repo>/<key>] [--running]"
 EVERY, PAUSE, QUIET = 5 * 60, 5, 30 * 60  # seconds between looks, between reads of the log, and at least between two tellings of one thing
 FULL = 300_000  # tokens of context past which the Principal or a Lead starts a fresh chat. Both briefs name it
 TALK = 30 * 60  # seconds after the person last wrote in the chat in which it isn't restarted
-COUNT = re.compile(r"(?<![\w/#.-])\d+(?:\.\d+)?(?!\.?\w|[-/])")  # never the number in a work item, a PR or a version
+COUNT = re.compile(r"(?<![\w/#.:-])\d+(?:\.\d+)?(?!\.?\w|[-/])")  # never the number in a work item, a PR or a version
 NUMBERED = re.compile(r"(?<!\S)[^\s/]*\d[^\s/]*(?!\S)")  # any word with a digit, such as the id of a failed request, but no path or work item
 COUNTED = ("base_red", "write_gave_up")  # the events whose text is a fault. A number in what an agent or a person wrote makes it another thing
 # The checks that never name a work item, so a Lead isn't told that one can't be read.
