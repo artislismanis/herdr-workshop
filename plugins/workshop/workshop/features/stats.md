@@ -5,7 +5,7 @@
 These features add their own lines:
 
 - [Minutes a slot stood free](slots.md)
-- [Clashes the file hold missed](plan_check.md)
+- [Clashes the file hold missed](plan_check.md) and [waits on shared files](plan_check.md#waits-on-shared-files)
 - [Chat cost per merged work item](principal_cost.md), by week
 - [Denied calls](denied.md)
 - [Soft limit messages](soft_limit.md), by step
@@ -78,6 +78,7 @@ These features add their own lines:
 - `denied`: a list of `kind`, `tool`, `step` and `calls`, most first ([denied calls](denied.md)).
 - `lead_cost_per_merged`: week to `merged`, `usd` and `per_work_item` ([chat cost](principal_cost.md)).
 - `clashes`: `total` and `wrong_list` ([plan check](plan_check.md)).
+- `file_waits`: `waits`, `hours`, `by_hand` and `open` ([waits on shared files](plan_check.md#waits-on-shared-files)).
 - `design_note`: `with_note` and `without_note`, each `rounds` and `came_back_again` ([design note](design_note.md)).
 - `soft_limit_by_step`: step to a count of [soft limit messages](soft_limit.md).
 - `test_minutes_by_step`: step to `minutes` and `calls` ([test minutes](test_minutes.md)).
