@@ -13,18 +13,19 @@ from ..boardview import DONE_HOURS, Standing, heading, name, stamp
 from ..engine import Engine
 from ..operator import suggestion
 from ..reason_codes import with_principal
-from ..said import said_by
+from ..said import PERSON, said_by
 from ..store import Run, read_state, run_from, utc
 from ..tools import HANDED_ON, handover
 from . import Command
-from .asks import FOLLOW_ASK, dated
+from .asks import FOLLOW_ASK, STATE, dated, ended_prs, mend
 from .principal_wait import quoted
 
 WITHOUT_A_MESSAGE = 24 * 60 * 60
 SAME_ACT = 60  # seconds: catch_up.md, "Each act is one entry"
 BY_OPERATOR, BY_RULE, BY_HAND, UNKNOWN = "Operator", "rule", "person or Principal", "unknown"
 OPERATOR_NOTE = "The Operator: "
-NAMES_PR = ("finished", "merged_by_tick", "merged_early", "second_ai_review", "independent_reply")
+NAMES_PR = ("finished", "merged_by_tick", "merged_early", "merge_held", "merge_refused", "second_ai_review", "independent_reply")
+MOVED_ON = ("stop", "wait", "step", "retried", "claimed", "dropped")  # each ends a wait on shared files
 FILED = {"file": "filed", "File it": "filed", "skip": "skipped", "Skip it": "skipped"}
 
 
@@ -37,6 +38,7 @@ class Open:
     takes: bool = False  # a `decided` makes it an answer
     by_hand: bool = False  # a command of yours began it, so it can stop again before its `decided`
     stopped: bool = False  # the run has stopped again since
+    passed: bool = False  # a pass by hand, which can log one event for each step it passes
     awaited: bool = False  # the Operator's or a rule's, whose `retried` is still to come
 
 
@@ -91,6 +93,7 @@ def retries_and_answers(events: list[dict[str, Any]]) -> tuple[list[dict[str, st
     answered: list[dict[str, str]] = []
     opened: dict[str, Open] = {}
     by_hand: set[str] = set()  # your command is under way
+    on_files: set[str] = set()  # it waits on shared files
     covered: dict[str, str] = {}  # when its `decided` was logged, as an `answered` right after is workshop carrying it out
 
     def retry(event: dict[str, Any], by: str, why: str, **marks: bool) -> None:
@@ -103,8 +106,16 @@ def retries_and_answers(events: list[dict[str, Any]]) -> tuple[list[dict[str, st
         answered.append(entry)
         opened[entry["ref"]] = Open(entry, answered, **marks)
 
+    def passed(event: dict[str, Any], via: str, what: str) -> None:
+        on_files.discard(ref_of(event))
+        answer(event, via, choice=f"pass {what}", takes=True, by_hand=True, passed=True)
+
     for event in events:
         ref, kind, note = ref_of(event), event.get("held_as", event["type"]), str(event.get("note") or "")
+        if kind == "files_held":
+            on_files.add(ref)
+        elif kind in MOVED_ON:
+            on_files.discard(ref)
         if ref in opened and not near(opened[ref].entry["at"], event):
             del opened[ref]
         one = opened.get(ref)
@@ -113,8 +124,13 @@ def retries_and_answers(events: list[dict[str, Any]]) -> tuple[list[dict[str, st
             if kind == "intervened":
                 by_hand.add(ref)
                 opened.pop(ref, None)
+                if event.get("what") == "override" and ref in on_files:  # the only event such a pass logs
+                    passed(event, str(event.get("source") or UNKNOWN), "the wait on shared files")
             elif one:
                 one.stopped = True
+        elif kind == "overridden" or kind == "budget" and event.get("passed"):
+            if not (one and one.passed):
+                passed(event, said_by(event.get("passed_by") or event.get("by"), PERSON).rstrip(",") or UNKNOWN, str(event.get("step") or "the step"))
         elif kind == "guided" and event.get("comments"):
             answer(event, "work item comment")
         elif kind == "operator_answered":
@@ -152,6 +168,27 @@ def retries_and_answers(events: list[dict[str, Any]]) -> tuple[list[dict[str, st
     return retried, answered
 
 
+def queued(events: list[dict[str, Any]]) -> list[dict[str, str]]:
+    """Each work item queued on your go, once."""
+    return list({ref_of(e): {"ref": ref_of(e), "at": e["at"]} for e in events if e["type"] == "queued_by_go"}.values())
+
+
+def stopped_merges(events: list[dict[str, Any]], since: str, merged: set[str]) -> list[dict[str, str]]:
+    """Each PR whose go to merge ended with no merge since `since`, once, with its last reason. `merged` holds the PRs that are left off."""
+    found = {}
+    for event in events:
+        if event["type"] in ("merge_held", "merge_refused") and event["at"] >= since and (pr := str(event.get("pr") or "")) and pr not in merged:
+            why = str(event.get("why") or "") if event["type"] == "merge_held" else "The head of the PR had moved past the commit you approved."
+            found[pr] = {"ref": ref_of(event), "at": event["at"], "pr": pr, "why": why}
+    return list(found.values())
+
+
+def questions(engine: Engine) -> list[dict[str, Any]]:
+    """Each open question from `workshop ask`, however old."""
+    rows = mend(read_state(engine.store, STATE))["rows"].values()
+    return sorted(({"number": row["number"], "at": row["since"], "ask": row["card"]["ask"]} for row in rows if "card" in row), key=lambda one: one["at"])
+
+
 def stuck(engine: Engine, cfg: dict[str, Any], events: list[dict[str, Any]], runs: list[Run]) -> list[dict[str, str]]:
     """Each run stopped for you or waiting on a file hold now, whenever that began."""
     stops = {ref_of(event): event["at"] for event in events if event.get("held_as") in ("stop", "wait")}
@@ -178,13 +215,21 @@ def report(engine: Engine, cfg: dict[str, Any]) -> dict[str, Any]:
     since = utc(spoke or engine.clock() - WITHOUT_A_MESSAGE)
     events, runs = logged(engine), runs_of(engine)
     retried, answered = retries_and_answers(events)
-    new = {part: sorted((one for one in found if one["at"] >= since), key=lambda one: one["at"]) for part, found in (("merged", merges(events, runs)), ("retried", retried), ("answered", answered))}
+    merged = merges(events, runs)
+    new = {part: sorted((one for one in found if one["at"] >= since), key=lambda one: one["at"]) for part, found in (("merged", merged), ("retried", retried), ("answered", answered))}
     waiting = [{"ref": name(run)} | run.data_facts() | {"next_look": utc(run.wake_at or engine.clock())} for run in runs if run.waits_for_data and not run.cleared]
-    return {"since": since, "spoke": bool(spoke), **new, "stuck": stuck(engine, cfg, events, runs), "waiting": waiting}
+    over = {one["pr"] for one in merged} | {url for url, how in ended_prs(engine.store).items() if how == "merged"}
+    more = {"queued": queued([e for e in events if e["at"] >= since]), "stopped_merges": stopped_merges(events, since, over), "questions": questions(engine)}
+    return {"since": since, "spoke": bool(spoke), **new, "stuck": stuck(engine, cfg, events, runs), "waiting": waiting, **more}
 
 
 def part(title: str, lines: list[str]) -> list[str]:
     return [f"{title}:", *(f"  {line}" for line in lines)] if lines else [f"{title}: none."]
+
+
+def filled(title: str, lines: list[str]) -> list[str]:
+    """A part that isn't printed where it's empty."""
+    return part(title, lines) if lines else []
 
 
 def waits(one: dict[str, Any]) -> str:
@@ -208,6 +253,9 @@ def text_of(found: dict[str, Any]) -> str:
             *part("Answered", answers),
             *part("Still stuck", [f"{one['ref']} since {one['at']}: {quoted(one['why'])}" + (f" Operator: {quoted(one['suggest'])}" if "suggest" in one else "") for one in found["stuck"]]),
             *part("Waiting for data", [waits(one) for one in found["waiting"]]),
+            *filled("Queued on your go", [f"{one['ref']} at {one['at']}" for one in found["queued"]]),
+            *filled("Stopped merges", [f"{one['ref']} at {one['at']}: {one['pr']} {quoted(one['why'])}" for one in found["stopped_merges"]]),
+            *filled("Open questions", [f"{one['number']} asked at {one['at']}: {quoted(one['ask'])}" for one in found["questions"]]),
         ]
     )
 
