@@ -112,7 +112,7 @@ EVENTS = {
     ),
     "checked": Event(
         "2026-12-07",
-        "A review's new blocking findings were checked against the code, or findings an earlier round had settled were raised again.",
+        "Findings an earlier round had settled were raised again. An event with ids in `kept` or `dropped` is a check of new blocking findings, which an older version ran.",
         {"step": STEP, "kept": Field("the ids that still send work back", mark=ID), "dropped": Field("the ids moved to the report's Checked and dropped", mark=ID)},
         {"repeats": Field("the ids dropped as settled in an earlier round, with the code under them unchanged", "2026-12-13", mark=ID)},
     ),
@@ -367,7 +367,7 @@ EVENTS = {
             "peak_context": Field("the largest input to any one turn of an agent step's round, cache writes and reads included, subagents' turns left out", "2026-12-16", mark=NUMBER),
             "launch": Field("`trimmed` when the agent started with a launch profile: only the step's tools, no connectors it didn't name, skills only where used, no auto-memory", "2026-12-06", mark=NAME),
             "models": Field("every model a chat call, an Operator's look or a finding check used", "2026-11-29", mark=NAME),
-            "check": Field("`true` for the check of a review's blocking findings, a judging of fix premises, a scorer's grade, a `workshop rate` read or the reviewer panel, none of which is a round of a step", "2026-12-07", mark=NUMBER),
+            "check": Field("`true` for the test for repeated findings, an older version's check of new `blocking` findings, a judging of fix premises, a scorer's grade, a `workshop rate` read or the reviewer panel, none of which is a round of a step", "2026-12-07", mark=NUMBER),
             "scorer": Field("the scorer whose grade this paid for", "2026-12-14", mark=NAME),
             "panel": Field("`true` for what the reviewer panel cost, which the run's budget leaves out", "2026-12-24", mark=NUMBER),
         },

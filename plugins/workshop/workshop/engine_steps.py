@@ -14,7 +14,7 @@ from typing import Any
 
 from . import adr, app_evidence, cost, covering, features, findings as ledger, hidden, learn, livecheck, pack, rules, work_item_copy, workstreams
 from .card import parse, shaped
-from .engine_base import AGENT_MARK, AGENT_NAME, BESIDE, CHANGED, CHECK_LINE, CHECK_MODEL, CHECK_ROOM, CHECK_TIMEOUT, CHECK_TOOLS, CUT_OFF, FIX_PR, FULL_SUITE, HELD_CHECK, LATE_FINDINGS, LIVE_CHECK_STEP, MERGE_HEADS, NAMED_TESTS, ON_BOARD, OTHERS, Outlet, OUTLINE, PACKED, PR_BODY, PR_TEXT, PROMPTED, Stop,RED_CI, REPLAN, RETHINK, RETHINK_OPEN, RETRY_AFTER, SKILL_LINE, SOFT_MINUTES, STEP_TIMEOUT, STOPS, TALKS, WAITING, WRAP_UP, _effort_and_ttl, _review_files, _review_record, _sorts_findings, awaits_files, bare, commit_rules, own_tests, counted, delivers, has_priority, holding, listed, listed_prs, pack_note, refused_note, spoken, scrubbed, sharing, step_prompt, waits_reason, files_of, planned, note_left_out, stack_of, pr_written
+from .engine_base import AGENT_MARK, AGENT_NAME, BESIDE, CHANGED, CUT_OFF, FIX_PR, FULL_SUITE, HELD_CHECK, LATE_FINDINGS, LIVE_CHECK_STEP, MERGE_HEADS, NAMED_TESTS, ON_BOARD, OTHERS, Outlet, OUTLINE, PACKED, PR_BODY, PR_TEXT, PROMPTED, Stop,RED_CI, REPLAN, RETHINK, RETHINK_OPEN, RETRY_AFTER, SKILL_LINE, SOFT_MINUTES, STEP_TIMEOUT, STOPS, TALKS, WAITING, WRAP_UP, _effort_and_ttl, _review_files, _review_record, _sorts_findings, awaits_files, bare, commit_rules, own_tests, counted, delivers, has_priority, holding, listed, listed_prs, pack_note, refused_note, spoken, scrubbed, sharing, step_prompt, waits_reason, files_of, planned, note_left_out, stack_of, pr_written
 from .pipeline import PARTS, PipelineError, is_security as _is_security, blocks, contract, contract_text, high_risk, interview, keeps_skills, moves_branch, prompt_text, prose_skill, shipped, standards, write_standards
 from .publishers import PAGE
 from .pr_folds import too_long
@@ -1040,7 +1040,6 @@ class Steps:
             self._keep_earlier(self.store.files(run) / LATE_FINDINGS)
             self._keep_earlier(self.store.files(run) / PR_BODY)
         run.loops.pop(f"{step['id']}?", None)  # a new round, so a report that disagrees with itself goes back once more
-        run.loops.pop(f"{step['id']}%", None)  # and its blocking findings are checked once more
         run.loops.pop(f"{step['id']}~", None)  # and what's wrong with what it left is said once more
         run.loops.pop(f"{step['id']}=", None)  # and its bad diffs are counted afresh
         run.loops.pop(f"{step['id']}^", None)  # and a missing verdict line is asked for once more
@@ -1778,7 +1777,7 @@ class Steps:
         return f"{first}`CHANGES_NEEDED` where any is `blocking`, else `PASS`"
 
     def _check_blocking(self, run: Run, step: dict[str, Any]) -> str:
-        """Checks a review's pre-existing findings, and its new blocking ones against the code before they send work back. Moves the ones the code already handles out of its findings. Says what to tell the reviewer, if its verdict no longer fits."""
+        """Checks a review's `pre-existing` and `blocking` findings before they send work back. Moves the ones an earlier round settled out of its findings. Says what to tell the reviewer, if its verdict no longer fits."""
         from .features import pre_existing  # here, as `workshop update` loads no feature file
 
         report = self._report(run, step)
@@ -1805,17 +1804,12 @@ class Steps:
             dropped += looked
             saved.write_text(json.dumps(dropped), encoding="utf-8")
             pre_existing.log(self, run, step, looked)
-        text, noted = self._turn_into_notes(run, step, text, dropped)  # before the check below, which costs a model call
+        text, noted = self._turn_into_notes(run, step, text, dropped)
         if noted:
             dropped += noted
             saved.write_text(json.dumps(dropped), encoding="utf-8")
             self.store.event(run, "downgraded", step=step["id"], ids=[d["id"] for d in noted])
         if text != written:
-            report.write_text(text, encoding="utf-8")
-        gone = self._drop_handled(run, step, report, text, findings(text) or [])
-        if gone:
-            saved.write_text(json.dumps(dropped + gone), encoding="utf-8")
-            text = drop_findings(text, gone)
             report.write_text(text, encoding="utf-8")
         if told:
             repeats = []
@@ -1829,7 +1823,7 @@ class Steps:
         if touched and run.loops.get(f"{step['id']}&"):
             report.write_text(with_verdict(text, wanted), encoding="utf-8")
             return ""
-        if not (gone or repeats or noted or touched):
+        if not (repeats or noted or touched):
             return ""
         if not touched and (any(f["kind"] == "blocking" for f in left) or wanted == "CHANGES_NEEDED" or said["verdict"] == wanted):
             return ""
@@ -1842,10 +1836,9 @@ class Steps:
         if noted:
             listed = "\n".join(f"- {d['id']}: {d['lacks']}" for d in noted)
             about += f"These findings in `{report}` are now a `note`:\n{listed}\nLeave them so. In `{notes_file}`, take the `blocking:` off the start of their text.\n"
-        if repeats or gone:
-            listed = "\n".join(f"- {d['id']}: {d['reason']}" for d in [*repeats, *gone])
-            checked = "Workshop checked your blocking findings against the code and dropped these" if not repeats else "Workshop dropped these findings, as an earlier round settled them or the code already handles them"
-            about += f"{checked}, which are now under `## Checked and dropped` in `{report}`:\n{listed}\nDon't raise them again, and take the dropped findings' notes out of `{notes_file}`.\n"
+        if repeats:
+            listed = "\n".join(f"- {d['id']}: {d['reason']}" for d in repeats)
+            about += f"Workshop dropped these findings, as an earlier round settled them. They are now under `## Checked and dropped` in `{report}`:\n{listed}\nDon't raise them again, and take the dropped findings' notes out of `{notes_file}`.\n"
         return f"{about}With the findings you have left, the verdict is `VERDICT: {wanted}`: write it, with the sections that verdict needs, and keep the rest as it is."
 
     def _turn_into_notes(self, run: Run, step: dict[str, Any], text: str, saved: list[dict[str, Any]]) -> tuple[str, list[dict[str, Any]]]:
@@ -1861,28 +1854,6 @@ class Steps:
         why = {f["id"]: said for f in raised if (said := held.get((f["id"], f["summary"])) or lacking.get(f["id"]))}
         noted = [{"id": f["id"], "summary": f["summary"], "lacks": why[f["id"]]} for f in raised if f["id"] in why and (f["id"], f["summary"]) not in held]
         return as_notes(text, why) if why else text, noted
-
-    def _drop_handled(self, run: Run, step: dict[str, Any], report: Path, text: str, found: list[dict[str, str]]) -> list[dict[str, Any]]:
-        """The new blocking findings the code already handles, with why. Checked once a round."""
-        asked = f"{step['id']}%"
-        if run.loops.get(asked):
-            return []
-        rounds = self._numbered(report).values()
-        if (shut := [path.name for path in rounds if not opens(path)]) and any(f["kind"] == "blocking" for f in found):
-            run.loops[asked] = 1
-            self.store.event(run, "check_failed", reason=f"finding check: {', '.join(shut)} can't be opened, so every finding stays")
-            return []
-        # One raised before was checked then, or is a person's call, so it isn't second-guessed. A `pre-existing` one never was.
-        earlier = {(f["id"], f["summary"]) for path in rounds if opens(path) for f in findings(path.read_text(encoding="utf-8", errors="replace")) or [] if f["kind"] != "pre-existing"}
-        new = [f for f in found if f["kind"] == "blocking" and (f["id"], f["summary"]) not in earlier]
-        if not new:
-            return []
-        blocks_of = finding_blocks(text)
-        reasons = self._ask_checker(run, step, new, blocks_of)
-        run.loops[asked] = 1  # only now, so a tick killed during the call checks again
-        gone = [{"id": f["id"], "summary": f["summary"], "reason": reasons[f["id"]], "files": ledger.named(blocks_of[f["id"]]), "cause": f.get("cause", ledger.UNKNOWN), "text": blocks_of[f["id"]]} for f in new if f["id"] in reasons]
-        self.store.event(run, "checked", step=step["id"], kept=[f["id"] for f in new if f["id"] not in reasons], dropped=[d["id"] for d in gone])
-        return gone
 
     def _repeats(self, run: Run, step: dict[str, Any], text: str) -> list[dict[str, Any]]:
         """The findings raised again after an earlier round settled them, on code that hasn't changed since. A finding is the same one by id, or, under a new id, by a file it shares with a settled one and a claim the judge calls the same."""
@@ -1962,31 +1933,6 @@ class Steps:
             if entry["kind"] == "blocking":
                 why["cause"] = entry.get("cause", ledger.UNKNOWN)
             self.store.event(run, "finding", step=entry["step"], id=entry["id"], kind=entry["kind"], outcome=entry["outcome"], round=entry["round"], model=entry["model"], **why)
-
-    def _ask_checker(self, run: Run, step: dict[str, Any], new: list[dict[str, str]], blocks_of: dict[str, str]) -> dict[str, str]:
-        """Why each finding is to be dropped, by id. Anything but a clear DROP keeps it, as a wrong drop ships a bug and a wrong keep costs a round."""
-        work = Path(run.worktree)
-        try:
-            since = f"origin/{run.branch}" if run.on_a_pr else self.tools.fork_point(work, run.base)
-            tree = run.checking or self.tools.snapshot(work)  # what the reviewer saw
-            diff = self.tools.patch(work, since, tree)
-            if len(diff) > CHECK_ROOM:
-                diff = diff[:CHECK_ROOM] + "\n[The diff is cut off here. Read the files for the rest.]"
-            path = self.store.files(run) / "work-item.md"
-            title = path.read_text(encoding="utf-8").partition("\n")[0] if path.exists() else ""
-            # Not prompt_text: a prompt folder in the repo under review mustn't decide how its findings are judged.
-            prompt = contract_text("check-findings.md").format(work=work, title=title, files="\n".join(self.tools.touched(work, since, tree)), diff=diff, findings="\n\n".join(blocks_of[f["id"]] for f in new))
-            reply = self.tools.claude(prompt, CHECK_MODEL, CHECK_TOOLS, add_dirs=[work], user_settings_only=True, timeout=CHECK_TIMEOUT, tags=_tags(run, step))
-            self.store.event(run, "spent", step=step["id"], check=True, **{k: v for k, v in reply.items() if k != "result"})
-            answers: dict[str, list[tuple[str, str]]] = {}
-            for line in reply["result"].splitlines():
-                if match := CHECK_LINE.fullmatch(line.strip()):
-                    answers.setdefault(match[1], []).append((match[2], match[3]))
-        except (*STOPS, TypeError, AttributeError) as failed:
-            self.store.event(run, "check_failed", reason=f"finding check: {failed}")
-            return {}
-        # Two lines for one finding aren't a clear answer.
-        return {f["id"]: found[0][1] for f in new if len(found := answers.get(f["id"], [])) == 1 and found[0][0] == "DROP"}
 
     def _tried(self, run: Run, step: dict[str, Any]) -> tuple[list[str], bool]:
         """A bullet for each blocking finding still open, with what each round tried on it. Whether any round did."""

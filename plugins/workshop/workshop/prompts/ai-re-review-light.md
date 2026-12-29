@@ -51,7 +51,7 @@ An `**Invariant:**` in the work item or the plan may name one of four kinds: rou
 
 Workshop commits what's left and leaves generated files such as `__pycache__` out, so don't raise those unless a commit holds them.
 
-A finding under `## Checked and dropped` in an earlier review was checked against the code and dropped. Raise it again only with new evidence the check missed, as a new finding with a new id, and say what that evidence is.
+Workshop moves only a finding settled in an earlier round to `## Checked and dropped`. A finding under that heading in an earlier review stays there unless you have new evidence or its code has changed. With new evidence, raise it as a new finding with a new id, and say what that evidence is.
 
 Never raise again a finding an earlier round settled, whether it was fixed, withdrawn, disputed or accepted, unless the code under it has changed since. The same problem raised again keeps its earlier id.
 
