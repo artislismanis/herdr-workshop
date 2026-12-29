@@ -580,7 +580,7 @@ class Public(Old):
 
     def test_a_security_fault_gets_the_kind_any_other_gets_and_no_work_item(self):
         """Also where GitHub won't say if the repo is public, and a second check changes nothing."""
-        rng, seen = random.Random(1633), set()
+        rng, seen, decided = random.Random(1633), set(), set()
         for case in range(300):
             place, asks, body = rng.choice(["", "(a.py:3) "]), rng.random() < 0.8, rng.choice(["Breaks: none"] * 4 + ["Breaks: x", "It waits.", "Breaks: none\nBreaks: none"])
             side = lambda: {"result": rng.choice("011"), "cannot": rng.choice(["", "", "", "it ran out of time"]), "report": ""}  # noqa: E731
@@ -588,7 +588,7 @@ class Public(Old):
             says = rng.choice([{"return_value": {"visibility": "PUBLIC"}}, {"return_value": {"visibility": None}}, {"return_value": {}}, {"side_effect": ToolError("HTTP 502")}])
             blame = rng.choice([{"return_value": []}, {"return_value": [3]}, {"return_value": None}, {"side_effect": ToolError("too slow")}])
             kinds, step = [], rng.choice(["ai-review", "security"])
-            with self.subTest(case=case), mock.patch.object(followups, "run_json", **says), mock.patch.object(self.tools, "blamed", **blame), mock.patch.object(followups, "file_old", return_value={"link": "#9"}) as filed:
+            with self.subTest(case=case), mock.patch.object(followups, "run_json", **says), mock.patch.object(Tools, "blamed", **blame), mock.patch.object(followups, "file_old", return_value={"link": "#9"}) as filed:
                 for by, summary in ((step, rng.choice(["Security: x", "SECURITY x", "Unconfirmed: security: x"])), ("ai-review", "x")):
                     text, saved = f"## Findings\n\n{finding(place, summary=summary, body=body)}VERDICT: PASS\n", [{"id": "F1", "summary": summary, **tested}] * (case % 4 > 0)
                     once, new = self.look(text, saved, asks, by)
@@ -599,7 +599,9 @@ class Public(Old):
                         self.assertEqual([self.look(again, saved + new, asks, by) for again in (once, text)], [(once, [])] * 2)
                 self.assertEqual(kinds[0], kinds[1])
                 seen.add((kinds[0], filed.called))
+                decided |= {one["lines"] for one in new}
         self.assertEqual(seen, {("blocking", False), ("pre-existing", False), ("pre-existing", True)})
+        self.assertEqual(decided, {pre_existing.OLD, pre_existing.TOUCHED, pre_existing.UNCHECKED, *pre_existing.BY})
 
 
 class Private(Old):
