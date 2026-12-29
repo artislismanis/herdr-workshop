@@ -255,10 +255,13 @@ class Proof:
         files, phase = self.store.files(run), f"proof-{side}"
         log, finished = hidden.command_file(files, phase, "log"), self.store.record(run, f"{phase}.exit")
         log.parent.mkdir(exist_ok=True)
-        finished.unlink(missing_ok=True)
+        started = log.with_suffix(".line")
+        for stale in (finished, log.with_suffix(".cores")):
+            stale.unlink(missing_ok=True)
+        started.write_text("", encoding="utf-8")  # empty while it waits for its cores, and the time limit with it
         # No bytecode, as a file swapped within a second can keep its size, and Python would run the old one.
         env = {"TEST": test, "PYTHONDONTWRITEBYTECODE": "1"}
-        run.set_command(*self.tools.start_command(run.commands["test"], Path(run.worktree), log, finished, "workshop advance", limit=self._proof_limit(run, step), env=env))
+        run.set_command(*self.tools.start_command(run.commands["test"], Path(run.worktree), log, finished, "workshop advance", limit=self._proof_limit(run, step), env=env, line=started, full=False))
         run.phase, run.started_at = phase, self.clock()
         self.save(run)  # or a tick that died now would lose the test's pid, and the next would swap files under it
 
@@ -275,7 +278,8 @@ class Proof:
         alive = bool(run.command_pid and self.tools.running(run.command_pid, run.command_started))
         result = _exit_result(finished)
         if not result and alive:
-            if self.clock() - run.started_at <= self._proof_limit(run, step):
+            since = self._line_taken(run, hidden.command_file(self.store.files(run), run.phase, "log"))
+            if since is None or self.clock() - since <= self._proof_limit(run, step):
                 return ""
             ended = finished.exists()  # looked at before the stop, which can leave a code of its own
             self.tools.stop_command(run.command_pid, started=run.command_started)
@@ -348,10 +352,12 @@ class Proof:
             for at, entry in enumerate(self._hidden_tests(run))
             if _exit_result(self.store.record(run, f"proof-hidden-{at}.exit")) == "0"
         ]
+        said = self._cores_said(run, [f"proof-hidden-{at}" for at in range(len(self._hidden_tests(run)))])
+        waited = [f"Hidden tests: {said}"] if said else []
         if not run.bug:
             failed, waved = self._hidden_failures(run)
             problems, wrong = hidden_check.judge(self, run, step, failed)
-            self._proof_done(run, step, problems, hidden_failed=len(failed), waved=waved, wrong=wrong, red=red, green=green)
+            self._proof_done(run, step, problems, runs=waited, hidden_failed=len(failed), waved=waved, wrong=wrong, red=red, green=green)
             return
         results = {name: _exit_result(self.store.record(run, f"proof-{name}.exit")) for name in ("base", "head")}
         if not results["base"]:  # read again, as a crash since can have emptied it
@@ -360,7 +366,7 @@ class Proof:
         if results["head"] != "0":
             problems.append("With the change the test " + ("ran past its time limit." if results["head"] == "timeout" else f"fails, with exit code {results['head']}."))
         at_base = "ran past its time limit at the base" if results["base"] == "timeout" else "red at the base"
-        runs = [self._run_report(run, name, results[name]) for name in ("base", "head")]
+        runs = [self._run_report(run, name, results[name]) for name in ("base", "head")] + waited
         failed, waved = self._hidden_failures(run)
         kept, wrong = hidden_check.judge(self, run, step, failed)
         self._proof_done(run, step, [*problems, *kept], f"{at_base}, green with the change.", runs=runs, results=results, hidden_failed=len(failed), waved=waved, wrong=wrong, red=red, green=green)
@@ -373,7 +379,14 @@ class Proof:
                 tail = "".join(deque(lines, TAIL)).rstrip()
         ended = "stopped at its time limit" if result == "timeout" else f"exit code {result}"
         title = title or ("Base: the change's test files over the base" if side == "base" else "Head: the change")
-        return f"## {title}\n\n`{run.commands['test']}` with `TEST={run.proof_test}`: {ended}. The full output is in `{log}`.\n\n~~~~\n{tail}\n~~~~"
+        said = self._cores_said(run, [f"proof-{side}"])
+        return f"## {title}\n\n`{run.commands['test']}` with `TEST={run.proof_test}`: {ended}. The full output is in `{log}`.{' ' if said else ''}{said}\n\n~~~~\n{tail}\n~~~~"
+
+    def _cores_said(self, run: Run, phases: list[str]) -> str:
+        """What a report says of how long these test runs waited for cores."""
+        from . import cores  # here, as it imports this file
+
+        return cores.waited_in(hidden.command_file(self.store.files(run), phase, "cores") for phase in phases)
 
     def _keep_disputed(self, run: Run, step: dict[str, Any]) -> None:
         """Copies out the findings the builder thinks are wrong, less those that name another step of the pipeline, as each reviewer numbers its own.

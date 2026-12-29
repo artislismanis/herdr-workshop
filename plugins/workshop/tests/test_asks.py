@@ -345,6 +345,38 @@ class Listed(unittest.TestCase):
         self.assertEqual(self.listed(), [])
         self.assertEqual(len(self.decided()), 1)
 
+    def ask(self, line):
+        (self.tmp / "card.md").write_text(f"{CARD}Holds up: {line}\n", encoding="utf-8")
+        code, out, err = self.run_main("ask", str(self.tmp / "card.md"))
+        self.assertEqual(code, 0, err)
+        self.assertRegex(out, r"^Added decision \d+\.\n$")
+        return err.splitlines()
+
+    def test_a_holds_up_line_with_no_reference_is_warned_about(self):
+        for line in ("The release waits.", "1688 waits.", f"{PR} waits."):
+            with self.subTest(line):
+                self.assertEqual(self.ask(line), ["workshop: Its `Holds up:` line holds no run. Name each run as `<repo>/<key>`."])
+        self.assertEqual(len(self.listed()), 3)
+
+    def test_an_unknown_reference_is_warned_about_beside_a_known_one(self):
+        self.save("1")
+        self.assertEqual(self.ask("r/1, rr/1 and r/2."), [f"workshop: No run `{ref}`, so nothing holds it. Name each run as `<repo>/<key>`." for ref in ("r/2", "rr/1")])
+
+    def test_known_runs_in_full_get_no_warning(self):
+        self.save("1")
+        self.save("2", stands="finished", reason="")
+        self.assertEqual(self.ask("r/1 and r/2: see " + PR), [])
+
+    def test_a_valid_card_is_added_whatever_its_holds_up_line_names(self):
+        self.save("1")
+        words = ("r/1", "r/9", "1", "and/or", "r/", "/1", "a/b/c", PR, "http://x/r/1", "**", "`", ":", ".", "é", "%s", "{}")
+        pick = random.Random(1688)
+        for turn in range(100):
+            line = "see " + pick.choice((" ", "")).join(pick.choices(words, k=pick.randint(0, 6)))
+            with self.subTest(line):
+                self.ask(line)
+                self.assertEqual(len(asks.read_state(self.store, asks.STATE)["rows"]), turn + 1)
+
     def test_a_faulty_card_adds_nothing(self):
         for text, said in ((CARD, "Holds up"), (PRINCIPAL.replace("Which table holds widgets?", "word " * 16), "16 words"), (PRINCIPAL + PRINCIPAL, "one card")):
             (self.tmp / "card.md").write_text(text, encoding="utf-8")

@@ -172,7 +172,7 @@ class View(Case):
         board.press(27)
         footer = board.footer(200).text
         self.assertIn("/ filter", footer)
-        self.assertNotIn("s list", footer)
+        self.assertNotIn("s as a list", footer)
         board.press(ord("s"))
         self.assertFalse(board.shown)
 
