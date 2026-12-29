@@ -117,9 +117,11 @@ class Words(Typed):
 
     def test_a_message_with_any_other_words_saves_nothing_and_asks_github_nothing(self):
         self.gate()
-        for text in ("yes", "3", "3 yes", "should I queue #7?", "queue #7?", "queue #7 once CI is green", "> queue #7", '"queue #7"', "`queue #7`", "queue 7", "#7 is broken", "#7 is broken\nr/8 is too\nthanks", "src/x.py is broken", "#1?", "start #7", "retry #1", ""):
+        for text in ("yes", "3", "3 yes", "should I queue #7?", "queue #7?", "queue #7 once CI is green", "> queue #7", '"queue #7"', "`queue #7`", "#7 is broken", "#7 is broken\nr/8 is too\nthanks", "src/x.py is broken", "#1?", "start #7", "retry #1", ""):
             with self.subTest(text):
                 self.assertEqual((self.type(text), self.asked, self.files()), ("", [], []))
+        self.assertIn("7 names no open decision", self.type("queue 7"))
+        self.assertEqual((self.asked, self.files()), ([], []))
         for text in ("I said:\nqueue #7", "queue #7 and tell me why", "yes\nqueue #7", "queue #7\n\n#1?", "#1 accept it\nonce r#8 is in"):  # with a go in it, the reply says so
             with self.subTest(text):
                 self.assertIn("the message holds other words too", self.type(text))

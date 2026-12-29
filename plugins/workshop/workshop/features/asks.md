@@ -1,6 +1,6 @@
 ## The list of open decisions
 
-`workshop needs-you` lists each decision that waits for you, each with a number. Each entry is [the short text](question_first.md#the-short-text) of its decision, with its options. `--json` gives the same under `decisions`. A stop with several questions has each one under `questions`. At a gate, `background` holds [what the change does](question_guard.md#the-background-of-a-gate). At a `release` gate it also holds the steps to do by hand.
+`workshop needs-you` lists each decision that waits for you, each with a number and a title. The title has 12 words at most. Each entry is [the short text](question_first.md#the-short-text) of its decision, with its options. `--json` gives the same under `decisions`. A stop with several questions has each one under `questions`. At a gate, `background` holds [what the change does](question_guard.md#the-background-of-a-gate). At a `release` gate it also holds the steps to do by hand.
 
 The list holds these:
 
@@ -32,7 +32,19 @@ A decision holds up these:
 
 A work item whose PR has merged or closed does not count. Nor does one whose run workshop dropped because someone closed the work item.
 
-A number stays while its decision waits. A new stop gets a new number, and so does a push to a PR that is ready to merge. Numbers run to 999, then start at 1 again. With all of them taken, the next goes past 999.
+### When a number changes
+
+A number stands for a decision as it read when it got that number. A new stop gets a new number. So does an open decision when one of these changes:
+
+- The question, a reason, the background or an option.
+- The title of the work item or the PR.
+- The commit of a PR that is ready to merge.
+
+These change no number: the age, the owner, what waits on it or a clash with another PR. A decision with a new number keeps its age, its place and its snooze. `events.jsonl` gets a `renumbered` line with the old number, the new one and what changed.
+
+A number that left the list rests for 24 hours before another decision can get it. Until then, `workshop decide` with the old number sends nothing. Where the decision still waits, the refusal gives its new number and title. Otherwise it says what the old number stood for. Numbers run to 999, then start at 1 again. With none of them free, the next goes past 999.
+
+[What each number means](typed_go.md#what-each-number-means) has the other numbers you can meet.
 
 ## Who settles each one
 

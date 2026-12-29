@@ -16,7 +16,7 @@ from typing import Any, NamedTuple
 
 from .. import followups, short, stops, workstreams
 from ..backlog import SNAPSHOT
-from ..boardview import APPLY, ASK_AGAIN, DONE_HOURS, LISTED, YOUR_MOVE, Row, Standing, ago, change_of, doing, heading, moved_at, name, next_move, number_of, rank, red_advice
+from ..boardview import APPLY, ASK_AGAIN, DONE_HOURS, LISTED, YOUR_MOVE, Row, Standing, ago, change_of, doing, heading, moved_at, name, next_move, number_of, rank, red_advice, title_in
 from ..card import RECOMMENDED, bare, joined, parse, spell
 from ..engine import Engine, Stop
 from ..engine_base import DROPPED, KEY_HELD, MERGED_PRS, MERGES, MERGING, WORK_ITEM_CLOSED, at_gate, listed_prs
@@ -36,6 +36,8 @@ STATE, LOCK = "asks.json", "asks.lock"
 QUEUE_ROW = "queue|"  # what starts the ident of a question on the queue
 SUGGESTION_ROW = "suggestion|"  # and of a sum-up of a comment: features/other_comments.md
 TOP = 999
+RESTS = 24 * 3600  # seconds a number stays out of use once its decision has left it, which is how long a typed go lasts
+TITLE = 12  # the most words of a title beside a number
 YOUR_REVIEW_KEY, MERGE_KEY, ANSWER_KEY = "prefix+shift+u", "M", "a"
 RUN_ANSWERS = ("approve", "send-to", "answer", "retry", "rethink", "override", "drop", "merge-listed", "published", APPLY_EDIT)
 ANSWERING = (*RUN_ANSWERS, "merge", "follow-ups", "finish")  # every command besides `decide` whose answers are logged as `decided`
@@ -62,6 +64,7 @@ SAYS = {  # what a pick does and costs, by the text of an option that has no car
     "Leave it designed": "starts nothing, the plan waits",
 }
 FOLLOW_UP = {"number": int} | dict.fromkeys(("state", "repo", "key", "title"), str)
+CLOSED = {"at": (int, float), "ident": str, "read": dict, "called": str}
 CARD = {"ask": str, "why_now": list, "options": list, "picked": (int, type(None)), "why": str, "holds_up": str}
 
 
@@ -97,6 +100,31 @@ class Found:
     risk: str = ""  # at a gate, the one the run began with
     owner: str = ""  # who settles it, and why: owners.py
     owner_why: str = ""
+    title: str = ""  # of its work item or PR, as anyone wrote it
+
+    @cached_property
+    def read(self) -> dict[str, str]:
+        """What its number stands for, as a mark for each part. A change to one gives it a new number: features/asks.md."""
+        cards = self.cards
+        parts = {
+            "question": [(card.question, card.asked) for card in cards] or (self.kind, self.ask),
+            "reasons": ([card.context for card in cards] or (self.why_now, self.why), self.dropped),
+            "background": (self.background, self.risk),
+            "options": [(card.options, card.says, card.numbers, card.recommended, card.command) for card in cards] or ([row[:3] if self.head else row for row in self.options], self.picked),  # that of a merge ends in the commit, a part of its own
+            "title": self.title,
+            "commit": self.head,
+        }
+        return {part: sha256(repr(text).encode("utf-8", "surrogatepass")).hexdigest()[:12] for part, text in parts.items()}
+
+    @cached_property
+    def short_title(self) -> str:
+        return short.clip(short.cleaned([self.title])[0], TITLE)
+
+    @property
+    def called(self) -> str:
+        """The decision in the words of a reply."""
+        said = self.short_title or ("" if self.ref else short.clip(short.cleaned([self.ask])[0], TITLE))
+        return " ".join(filter(None, (self.ref, json.dumps(said, ensure_ascii=False) if said else "")))
 
     @cached_property
     def shorts(self) -> list[short.Short]:
@@ -124,12 +152,17 @@ class Found:
         """The line that says which decision this is. It holds no word of the short text."""
         return " ".join(filter(None, (self.ref, f"[{self.reference}]", place)))
 
+    def titled(self, place: str = "", numbered: bool = False) -> str:
+        """The same line with the title last, as anyone can write it."""
+        number = f", decision {self.number}" if numbered and self.number else ""
+        return self.label(place) + number + (f": {self.short_title}" if self.short_title else "")
+
     def entry(self) -> dict[str, Any]:
         """The short text and what a session needs beside it. A stop with several questions has each one whole under `questions`."""
         first, several = self.shorts[0], len(self.shorts) > 1
         whole = short.fitted("; ".join(one.ask for one in self.shorts), holds=first.holds) if several else first
         questions = [one.entry() for one in self.shorts] if several else []
-        return {"number": self.number, "kind": self.kind, "ref": self.ref, "reference": self.reference, **whole.entry(), "holds": self.holds, "since": self.since, "choice": self.choice, "your_key": self.your_key, "questions": questions, "owner": self.owner, "owner_why": self.owner_why}
+        return {"number": self.number, "title": self.short_title, "kind": self.kind, "ref": self.ref, "reference": self.reference, **whole.entry(), "holds": self.holds, "since": self.since, "choice": self.choice, "your_key": self.your_key, "questions": questions, "owner": self.owner, "owner_why": self.owner_why}
 
 
 def sound(entry: object, kinds: dict[str, Any]) -> bool:
@@ -174,6 +207,9 @@ def mend(state: dict[str, Any]) -> dict[str, Any]:
     if "merged" in state:
         merged = state["merged"]
         state["merged"] = [url for url in merged if isinstance(url, str)] if isinstance(merged, list) else []
+    if "closed" in state:
+        closed = state["closed"]
+        state["closed"] = {number: entry for number, entry in closed.items() if number.isdecimal() and sound(entry, CLOSED)} if isinstance(closed, dict) else {}
     state["next"] = state["next"] if isinstance(state.get("next"), int) else 1
     return state
 
@@ -192,8 +228,53 @@ def locked_state(engine: Engine, wrote: list[int] | None = None) -> Iterator[dic
                 wrote.append(at)
 
 
-def give_number(state: dict[str, Any]) -> int:
-    used = {row["number"] for row in state["rows"].values()}
+def resting(state: dict[str, Any], at: float) -> dict[str, Any]:
+    """Each number that left the list lately, with what it stood for. One from the future rests too, as a clock can move back."""
+    return {number: entry for number, entry in state.get("closed", {}).items() if at - entry["at"] < RESTS}
+
+
+def close(state: dict[str, Any], ident: str, at: float) -> dict[str, Any] | None:
+    """Takes a decision off the list, and gives its row. Its number then rests."""
+    if row := state["rows"].pop(ident, None):
+        called = row.get("called") or json.dumps(short.clip(short.cleaned([row["card"]["ask"]])[0], TITLE), ensure_ascii=False) if "card" in row else row.get("called", "")
+        state["closed"] = resting(state, at) | {str(row["number"]): {"at": at, "ident": ident, "read": row.get("read", {}), "called": called}}
+    return row
+
+
+def same_decision(ident: str) -> str:
+    """The part of an ident that stays where a stop or a PR changes, so its new number can be tied to the old one."""
+    kind, *rest = ident.split("|")
+    return "|".join([kind, *rest[:1]]) if kind == "pr" else "|".join([kind, *rest[:2]]) if kind == "run" and rest[1:2] and rest[1].isdecimal() else ident
+
+
+def reads_as(row: dict[str, Any], one: Found) -> bool:
+    """Whether the number of a row was given to the decision as it reads now. The card of a question from the Principal never changes."""
+    return "card" in row or row.get("read") == one.read
+
+
+def renumber(engine: Engine, state: dict[str, Any], one: Found, was: str | None, log: bool) -> dict[str, Any]:
+    """Gives a decision its number, and closes the one it had under the ident `was`."""
+    at = engine.clock() if was else None
+    old = close(state, was, at) if was else None
+    row = state["rows"][one.ident] = {"number": give_number(state, at), "since": one.since, "read": one.read, "called": one.called}
+    if old:
+        row |= {key: old[key] for key in ("choice", "your_key") if was == one.ident and key in old}
+        if log:
+            changed = [part for part, mark in one.read.items() if mark != old["read"].get(part)] if old.get("read") else []
+            engine.store.note("workshop", "asks", "renumbered", was=old["number"], decision=row["number"], item=one.ref, changed=changed or ["stop" if old.get("read") else "not known"])
+    return row
+
+
+def number_read(state: dict[str, Any], one: Found) -> int:
+    """The number of this very text, which can be closed by now, or 0 where it never had one."""
+    if (row := state["rows"].get(one.ident)) and reads_as(row, one):
+        return row["number"]
+    closed = sorted(state.get("closed", {}).items(), key=lambda pair: pair[1]["at"], reverse=True)
+    return next((int(number) for number, entry in closed if (entry["ident"], entry["read"]) == (one.ident, one.read)), 0)
+
+
+def give_number(state: dict[str, Any], at: float | None = None) -> int:
+    used = {row["number"] for row in state["rows"].values()} | set(map(int, resting(state, time.time() if at is None else at)))
     ring = ((state["next"] - 1 + step) % TOP + 1 for step in range(TOP))
     number = next(number for number in chain(ring, count(TOP + 1)) if number not in used)
     state["next"] = number % TOP + 1
@@ -212,7 +293,7 @@ class Seen(NamedTuple):
 
 
 def listing(engine: Engine, cfg: dict[str, Any], seen: Seen | None = None, save: bool = True) -> list[Found]:
-    """Every open decision, in the order that unblocks most, each with its number. `seen` is what the board has read already. That can be old, so it takes no number away. Without `save`, it writes nothing and takes no lock."""
+    """Every open decision, in the order that unblocks most, each with its number. `seen` is what the board has read already. That can be old, so it takes no number away, and a text that lost its number is read again from the files. Without `save`, it writes nothing and takes no lock."""
     from .. import owners  # here, as that file loads this one
     from . import gate_pick, merge_clash, other_comments  # here, as those files load this one
 
@@ -222,18 +303,31 @@ def listing(engine: Engine, cfg: dict[str, Any], seen: Seen | None = None, save:
         found = [*gather(engine, cfg, set(state.get("merged", [])), seen), *gate_pick.queue_rows(engine, state, runs, bool(seen)), *asked, *other_comments.rows(engine, runs)]
         merge_clash.mark(engine, found, runs)
         rows = state["rows"]
+        alike = {same_decision(ident): ident for ident in rows}
+        mine = {one.ident: one.ident if one.ident in rows else alike.get(same_decision(one.ident)) for one in found}
         for one in found:
-            one.since = one.since or rows.get(one.ident, {}).get("since") or now()
+            one.since = one.since or rows.get(mine[one.ident], {}).get("since") or now()
         count_held(engine, cfg, found, runs)
         found.sort(key=lambda one: (one.order[0], -len(one.holds), one.order[1], one.since))
         # A suggestion keeps its number while off the list, as it can come back: features/other_comments.md
-        kept = {ident: row for ident, row in rows.items() if ident.startswith(SUGGESTION_ROW)}
-        state["rows"] = rows if seen else kept | {one.ident: rows[one.ident] for one in found if one.ident in rows}
+        for ident in [] if seen else [ident for ident in rows if ident not in mine.values() and not ident.startswith(SUGGESTION_ROW)]:
+            close(state, ident, engine.clock())
+        moved = []
         for place, one in enumerate(found, 1):
             one.place = place
-            row = state["rows"].get(one.ident) or state["rows"].setdefault(one.ident, {"number": give_number(state), "since": one.since})
+            row = rows.get(one.ident)
+            if not (row and reads_as(row, one)):
+                if seen and (mine[one.ident] or number_read(state, one)):
+                    moved.append(one)
+                    continue
+                row = renumber(engine, state, one, mine[one.ident], save)
             one.number = row["number"]
             one.choice, one.your_key = row.get("choice", ""), row.get("your_key", "")
+    if moved:
+        listing(engine, cfg)
+        state = mend(read_state(engine.store, STATE))
+        for one in moved:
+            one.number = number_read(state, one)
     saved = seen.saved if seen and seen.saved else owners.Saved(engine, cfg, owners.principal_live(engine.store), runs, seen.log if seen else None)
     for one in found:
         one.owner, one.owner_why = owners.owner_of(saved, one)
@@ -272,11 +366,16 @@ def question(store: Store, number: str) -> str:
 
 def about(store: Store, number: str) -> list[str]:
     """Each run or PR that the decision with this number is about. Read with no lock, as in `held_up`. A follow-up is about none, as its answer changes no run."""
-    rows = read_state(store, STATE).get("rows")
-    ident, row = next(((ident, row) for ident, row in (rows.items() if isinstance(rows, dict) else ()) if sound_row(row) and str(row["number"]) == number), ("", {}))
+    ident, row = next(((ident, row) for ident, row in mend(read_state(store, STATE))["rows"].items() if str(row["number"]) == number), ("", {}))
     if "card" in row:
         return refs_of(row["card"]["holds_up"])
     return [] if ident.startswith("follow|") else ident.split("|")[1:2]
+
+
+def ident_of(store: Store, number: str) -> str:
+    """The decision that a number stands for, or stood for within the time it rests. Read with no lock."""
+    state = mend(read_state(store, STATE))
+    return next((ident for ident, row in state["rows"].items() if str(row["number"]) == number), "") or state.get("closed", {}).get(number, {}).get("ident", "")
 
 
 def held_up(store: Store) -> set[str]:
@@ -297,6 +396,13 @@ def principal_row(ident: str, row: dict[str, Any]) -> Found:
     card = row["card"]
     named = refs_of(card["holds_up"])
     return Found(ident, "lead", card["ask"], why_now=card["why_now"], options=[(n, text, "", "") for n, text in card["options"]], picked=card["picked"], why=card["why"], holds_up=card["holds_up"], since=row["since"], order=(False, rank("decide")), holds=named)
+
+
+def run_title(engine: Engine, run: Run) -> str:
+    try:
+        return title_in(engine.store.folder(run) / "work-item.md", run.work_item)
+    except (OSError, UnicodeError):  # a run can wait before its work item is saved
+        return ""
 
 
 def holding(engine: Engine, strict: bool, runs: list[Run] | None = None) -> list[Found]:
@@ -405,7 +511,7 @@ def said_holding(waiting: list[str], what: str) -> str:
     return f"{', '.join(waiting)} {'waits' if len(waiting) == 1 else 'wait'} on this." if waiting else f"Only this {what} waits."
 
 
-def to_do(row: Row, runs: list[Run], waits: dict[tuple[str, str], list[str]]) -> Found | None:
+def to_do(row: Row, runs: list[Run], waits: dict[tuple[str, str], list[str]], title: str) -> Found | None:
     """A row that a key or a command clears, and no answer does: a red base, or a PR with no run waiting on you."""
     asked = row.pr and row.pr["move"] == "you" and row.word in TO_DO and not any(heading(run) == "Needs you" for run in row.people)
     if not (row.red or asked):
@@ -416,10 +522,10 @@ def to_do(row: Row, runs: list[Run], waits: dict[tuple[str, str], list[str]]) ->
     order = (row.group != "Needs you", rank(row.word))
     if row.red:
         way = "Press enter on it on the board to read what lifts it."
-        return Found(f"red|{url}|{row.red['commit']}", "red", f"{row.red['branch']} is red since #{number}. Fix it?", ref=url, why_now=[red_advice(row.red)], holds_up=f"Every merge into {row.red['branch']} waits on this.", since=row.since, order=order, holds=starts, repo=row.red["repo"], names=[url], to_do=way)
+        return Found(f"red|{url}|{row.red['commit']}", "red", f"{row.red['branch']} is red since #{number}. Fix it?", ref=url, why_now=[red_advice(row.red)], holds_up=f"Every merge into {row.red['branch']} waits on this.", since=row.since, order=order, holds=starts, repo=row.red["repo"], names=[url], to_do=way, title=title)
     kind, ask, way = TO_DO[row.word]
     way = way.replace("workshop reply", "workshop rerequest" if row.pr["state"] == ASK_AGAIN else "workshop reply").format(url=url)
-    return Found(f"todo|{url}|{kind}", kind, ask.format(number=number, title=row.pr["title"]), ref=url, why_now=[next_move(row.pr, None, "") or way], holds_up=said_holding(waiting, "PR"), since=row.since, order=order, holds=starts, repo=row.pr["repo"], names=[url], to_do=way)
+    return Found(f"todo|{url}|{kind}", kind, ask.format(number=number, title=row.pr["title"]), ref=url, why_now=[next_move(row.pr, None, "") or way], holds_up=said_holding(waiting, "PR"), since=row.since, order=order, holds=starts, repo=row.pr["repo"], names=[url], to_do=way, title=title)
 
 
 def gather(engine: Engine, cfg: dict[str, Any], merged: set[str], seen: Seen | None = None) -> list[Found]:
@@ -441,7 +547,7 @@ def gather(engine: Engine, cfg: dict[str, Any], merged: set[str], seen: Seen | N
     for row in standing.rows:
         if row.group not in LISTED:
             continue
-        if one := to_do(row, runs, waits):
+        if one := to_do(row, runs, waits, prs.get(row.url, {}).get("title", "")):
             found.append(one)
             shown.add(row.url)  # one decision for each PR: features/asks.md
             if row.url in dropped:
@@ -483,7 +589,7 @@ def gather(engine: Engine, cfg: dict[str, Any], merged: set[str], seen: Seen | N
         ident = f"pr|{url}|dropped|{pr.get('head', '')}|{why}" if url in dropped else f"pr|{url}|left|{pr.get('head', '')}|{why}" if url in left else f"pr|{url}|merge|{pr.get('head', '')}"
         advised = bool(head) and not (barred or url in left or url in dropped)
         options = [(1, "Merge it", "merge", head)] if head else []
-        found.append(Found(ident, "merge", ask, ref=url, why_now=[why], options=options, picked=1 if advised else None, why=why if advised else "", holds_up=said_holding(waiting, "PR"), since=pr.get("since") or pr.get("updated", ""), order=(snoozed, rank("merge")), holds=starts, repo=repo, key="merge", url=url, head=head, names=[url]))
+        found.append(Found(ident, "merge", ask, ref=url, why_now=[why], options=options, picked=1 if advised else None, why=why if advised else "", holds_up=said_holding(waiting, "PR"), since=pr.get("since") or pr.get("updated", ""), order=(snoozed, rank("merge")), holds=starts, repo=repo, key="merge", url=url, head=head, names=[url], title=pr.get("title", "")))
     return found
 
 
@@ -508,7 +614,7 @@ def run_row(engine: Engine, run: Run, events: list[dict[str, Any]], runs: list[R
     stopped = [e for e in mine if e.get("held_as") in ("stop", "wait")]
     step = run.current["id"] if run.current else ""
     waiting = behind(runs, run.repo, run.key, waits)
-    one = Found(stops.ident(run, mine), "", "", ref=name(run), holds_up=said_holding(waiting, "run"), order=(snoozed, rank(doing(run), run)), holds=[name(run)], repo=run.repo, key=run.key, run=run, since=moved_at(mine).get((run.repo, run.key), ""))
+    one = Found(stops.ident(run, mine), "", "", ref=name(run), holds_up=said_holding(waiting, "run"), order=(snoozed, rank(doing(run), run)), holds=[name(run)], repo=run.repo, key=run.key, run=run, since=moved_at(mine).get((run.repo, run.key), ""), title=run_title(engine, run))
     if run.your_turn:
         one.kind, one.ask = "talk", f"{run.key} waits for you to talk at {step}."
         one.why_now = [engine.next_action(run)]
@@ -578,7 +684,7 @@ def text_of(one: Found) -> str:
     lines = []
     for n, part in enumerate(one.shorts):
         lines += [f"  {one.number}. {part.ask}" if n == 0 else f"     {part.ask}"]
-        lines += [f"     {line}" for line in (one.label(part.place), *part.below(), *(f"{number}. {text}" for number, text in part.rows()), *part.advice())]
+        lines += [f"     {line}" for line in (one.label(part.place) if n else one.titled(part.place), *part.below(), *(f"{number}. {text}" for number, text in part.rows()), *part.advice())]
     return "\n".join([*lines, *(f"     {line}" for line in advice_of(one, time.time()))])
 
 
@@ -742,18 +848,49 @@ def hold(engine: Engine, one: Found, choice: str, key: str) -> None:
             row |= {"choice": choice, "your_key": key}
 
 
-def gone(number: int | str) -> ToolError:
-    return ToolError(f"Decision {number} is gone. `workshop needs-you` lists what waits now.")
+def gone(number: int | str, engine: Engine | None = None, found: Iterable[Found] = ()) -> ToolError:
+    """Why a number answers nothing. With the list, it says what the number stood for and its new number."""
+    was = mend(read_state(engine.store, STATE)).get("closed", {}).get(str(number)) if engine else None
+    if was and (one := next((one for one in found if same_decision(one.ident) == same_decision(was["ident"])), None)):
+        why = "it changed" if was["read"] else "an older version of workshop saved it without what it read"
+        return ToolError(f"Decision {number} is gone, as {why}. It is decision {one.number} now: {one.called}. Read it again before you answer.")
+    stood = f" It stood for {was['called']}." if was and was["called"] else ""
+    return ToolError(f"Decision {number} is gone.{stood} `workshop needs-you` lists what waits now.")
+
+
+def by_number(engine: Engine, cfg: dict[str, Any]) -> Callable[[str], Found]:
+    """Finds an open decision by a number the person typed. Raises where it isn't the text they can have read. The numbers are read before the list, as the list can give one out."""
+    try:
+        rows = engine.store.read(STATE).get("rows", {})
+        if not all(map(sound_row, rows.values())):
+            raise ValueError("a row has the wrong shape")
+        before = {str(row["number"]) for row in rows.values()}
+        found = listing(engine, cfg)
+    except UNREADABLE as failed:
+        raise ToolError(f"the list of decisions can't be read: {failed}") from failed
+
+    def find(number: str) -> Found:
+        one = next((one for one in found if str(one.number) == number), None)
+        if one and number in before:
+            return one
+        if one:
+            raise ToolError(f"{number} names no open decision that the person can have read, as its number was given out just now. It is {one.called}")
+        if number in mend(read_state(engine.store, STATE)).get("closed", {}):
+            raise gone(number, engine, found)
+        raise ToolError(f"{number} names no open decision. `workshop needs-you` lists what waits now. A work item or a PR takes a `#`, such as `#{number}`")
+
+    return find
 
 
 def decide(engine: Engine, cfg: dict[str, Any], number: str, choice: str) -> int:
-    one = next((found for found in listing(engine, cfg) if str(found.number) == number), None)
+    found = listing(engine, cfg)
+    one = next((one for one in found if str(one.number) == number), None)
     if one is None:
         from . import other_comments  # here, as that file loads this one
 
         other_comments.refuse_ended(engine, question(engine.store, number))
     if one is None or engine.expected not in (None, one.ident):  # its number can go to another question
-        raise gone(number)
+        raise gone(number, engine, found)
     engine.deciding = True  # what this sends is what the person said
     try:
         return decide_one(engine, cfg, number, one, choice.strip())
@@ -877,7 +1014,7 @@ def decide_principal(engine: Engine, one: Found, choice: str) -> int:
     found = option(one, "yes" if plain(choice) == "yes" else spelled(one, choice))
     said = found[1] if found else choice
     with locked_state(engine) as state:
-        if not state["rows"].pop(one.ident, None):
+        if not close(state, one.ident, engine.clock()):
             raise gone(one.number)
         record(engine, one, said, engine.via)
     print(f"{one.ask}\n{said}")
@@ -914,7 +1051,7 @@ def add(engine: Engine, file: str, warned: list[str] | None = None) -> str:
     card = found[0]
     held = {"ask": card.ask, "why_now": list(card.why_now), "options": [list(o) for o in card.options], "picked": card.picked(), "why": card.reason(), "holds_up": holds[1].strip()}
     with locked_state(engine) as state:
-        number = give_number(state)
+        number = give_number(state, engine.clock())
         state["rows"][f"lead|{number}|{now()}"] = {"number": number, "since": now(), "card": held}
         named = refs_of(held["holds_up"])
         engine.store.note("workshop", "asks", "asked", decision=number, runs=named)
@@ -929,7 +1066,7 @@ def drop(engine: Engine, number: str) -> str:
         ident = next((ident for ident, row in state["rows"].items() if "card" in row and str(row["number"]) == number), None)
         if ident is None:
             raise ToolError(f"Decision {number} isn't a question from the Principal.")
-        del state["rows"][ident]
+        close(state, ident, engine.clock())
     return f"Dropped decision {number}."
 
 
@@ -955,6 +1092,11 @@ COMMANDS = {
     "ask": Command("ask <file> | ask drop <number>", 1, ask_command, does="What it does: Puts a question of the Principal on the list of decisions. A stopped run that its `Holds up:` line names is held while the question is open. The tick then doesn't look at, retry or resume it. It also starts no fix of a conflict with the PR below. A finished run isn't held. Such a fix can start there and push. `ask drop` takes a question off.\nNext: The person answers on the board or in the chat. The next tick then looks at a held run again.\nUndo: `workshop ask drop <number>` takes the question off. For a dropped one, ask again."),
 }
 EVENTS = {
+    "renumbered": Event(
+        "2026-12-29",
+        "A decision on `workshop needs-you` changed, so its old number closed and it got a new one.",
+        {"was": Field("the number it had", mark=NUMBER), "decision": Field("its number from here on", mark=NUMBER), "item": Field("its `<repo>/<key>` or the link of its PR"), "changed": Field("what changed: `question`, `reasons`, `background`, `options`, `title` or `commit`. It is `stop` where the same words came with a new step or reason, and `not known` where an older version saved the number")},
+    ),
     "asked": Event(
         "2026-12-28",
         "The Principal or a Lead put a question on `workshop needs-you`.",

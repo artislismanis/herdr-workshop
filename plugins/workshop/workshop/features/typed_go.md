@@ -4,18 +4,41 @@ Type the action and the item in the Principal chat, and that is your go. A hook 
 
 | You type | What it lets the Principal do |
 | --- | --- |
-| `queue #12` | Queue that work item, whatever the `queue` list holds |
-| `approve #12` | Say yes at the gate, where `workshop approve` with no words would |
-| `send back #12: <change>` | Send the gate back with your change, which runs to the end of the message |
-| `#12 waiting on data` | Pick that option of the gate, by [the rules for typed words](../../../../docs/reference/commands.md#how-typed-words-pick-an-option) |
-| `merge #12` | Merge PR 12, or the one open PR of work item 12, by [the rules below](#a-merge-you-type) |
-| `no #12`, `please don't merge #12` or `wait with #12 and #13` | Nothing. [It takes back](#taking-a-go-back) each unused go for those items, a click too |
+| `queue 42` or `queue #12` | Queue that work item, whatever the `queue` list holds |
+| `approve 42` or `approve #12` | Say yes at the gate, where `workshop approve` with no words would |
+| `send back 42: <change>` or `send back #12: <change>` | Send the gate back with your change, which runs to the end of the message |
+| `42 waiting on data` or `#12 waiting on data` | Pick that option of the gate, by [the rules for typed words](../../../../docs/reference/commands.md#how-typed-words-pick-an-option) |
+| `merge 42` or `merge #12` | `merge 42` merges the PR of decision 42. `merge #12` merges PR 12, or the one open PR of work item 12. Both go by [the rules below](#a-merge-you-type) |
+| `no 42`, `please don't merge #12` or `wait with #12 and #13` | Nothing. [It takes back](#taking-a-go-back) each unused go for those items, a click too |
+
+Here `42` is a decision and `#12` is a work item or a PR. [What each number means](#what-each-number-means) has the rest.
 
 - Capitals don't matter. `yes`, `ok`, `please` and `thanks` can stand before a go on the same line. They can follow `queue`, `approve` or `merge` too.
 - One message can hold several goes. Put each on its own line. `queue`, `approve` and `merge` can share one, with a comma or `and` between them.
 - Workshop saves all the goes of a message or none. Each line that isn't blank has to be a go that counts. [Each line has to count](#each-line-has-to-count) has the forms that fail.
 - `yes` alone, a question and `merge #12 once CI is green` save nothing.
 - The hook never stops or changes your message. It calls GitHub only where the message holds a go.
+
+### What each number means
+
+| Number | What it stands for |
+| --- | --- |
+| `42` | An open decision. The board, `workshop needs-you`, `workshop page` and the question box all give it |
+| `#12`, `my-app#12` or `my-app/12` | A work item or a PR, and never a decision |
+| `1.` in front of an option | That option, on that card alone. `workshop decide 42 1` picks it |
+| The number of a follow-up | A drafted work item, for [`workshop follow-ups`](asks.md) alone |
+| `1st` on the Backlog | The place of a work item in the queue. No command takes it |
+| The number of a line on `workshop page` | The place of that line on the page. No command takes it |
+
+### A decision number has to be current
+
+A bare number stands for the decision as it read when it got that number. [A change gives it a new one](asks.md#when-a-number-changes). Workshop saves no go in these cases, and the reply says why:
+
+- No open decision has the number. Where the decision changed, the reply gives its new number and title.
+- The decision is of another kind, such as `merge 42` for a gate. The reply says which words fit, or that no typed go does.
+- GitHub has a newer commit, title, size or risk than the list.
+- The number was given out as your message was read. You can't have seen it yet.
+- Workshop can't read the list, or an older version saved that decision. Type the go with `#` then, such as `approve #12` or `merge #12`.
 
 ### Each line has to count
 
@@ -29,21 +52,22 @@ One line that is no go stops every go in the message. The reply says so where an
 
 A change after `send back` runs to the end. Over several lines, it can have no other go above it or in it.
 
-Plain talk gets no reply, such as `#12 is broken` with no gate on 12.
+Plain talk gets no reply, such as `#12 is broken` with no gate on 12. Nor does `3 runs look stuck` with no gate on decision 3.
 
 ### Taking a go back
 
 Name the item, with one word of refusal or delay anywhere in the message. Workshop then takes back the unused go of each item named. The reply lists them. A go taken back by mistake costs you one more message.
 
 - The words are `no`, `nope`, `not`, `dont`, `never`, `stop`, `wait`, `hold` and `cancel`. So are `pause`, `delay`, `later`, `until`, `skip`, `undo` and any word that ends in `n't`.
-- Name an item as `#12`, `my-app#12`, `my-app/12` or by its link. A bare `stop` takes nothing back, and the hook says nothing.
+- Name an item as `42`, `#12`, `my-app#12`, `my-app/12` or by its link. `no 42` takes back a go given as `approve #12` too, where both are the same gate. It works after the decision got a new number.
+- A number in plain talk counts as a decision number too. With a go waiting on decision 5, `wait 5 minutes` takes it back. `stop` with no item takes nothing back, and the hook says nothing.
 - Words in a marked paste don't count. Nor do words in the change after `send back`, in a link or in a name such as `my-app/no-cache`.
 - An option of a gate can hold such a word, as in `#12 do not split it`. That still picks the option, where the message holds that option alone.
 - A go that was used already stays used, and the reply says so.
 
-### A number has to fit one repo
+### A `#` number has to fit one repo
 
-A bare number fits a repo with an open work item, an open PR or a live run of that number. Where it fits two repos, workshop saves nothing and the reply gives their names. Type `queue my-app#12` or `queue my-app/12` then. It also saves nothing where it can't read one of your repos.
+A number such as `#12` fits a repo with an open work item, an open PR or a live run of that number. Where it fits two repos, workshop saves nothing and the reply gives their names. Type `queue my-app#12` or `queue my-app/12` then. It also saves nothing where it can't read one of your repos.
 
 ### How long a typed go lasts
 

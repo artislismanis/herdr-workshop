@@ -33,7 +33,7 @@ def on_the_card(one: Found) -> str:
 def view(one: Found, about: str, keys: list[tuple[str, int]], rest: list[Line], width: int, unfolded: bool = False, typing: bool = False, placed: list[Line] | None = None) -> list[Line]:
     """The short text, then the rest under a line that opens and folds it. While you are typing that line takes no click, as its key would add a letter."""
     lines: list[Line] = []
-    number = f"{one.number}  "
+    number = f"{one.number or ''}  "
     for n, part in enumerate(one.shorts):
         lines += [plain()] * bool(n) + hung(" " * len(number) if n else number, part.ask, width, "bold")
         lines += wrapped(one.label(part.place), width, "dim")

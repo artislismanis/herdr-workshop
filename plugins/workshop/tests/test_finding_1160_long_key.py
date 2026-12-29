@@ -26,7 +26,7 @@ class LongKey(unittest.TestCase):
                 long, short = [row for row in rows if "app/" in row]
                 for row in (long, short):
                     self.assertLess(columns(row), screen)
-                self.assertRegex(long, r"^ 1  app/retry.*M  medium$")
+                self.assertRegex(long, r"^ 1st  app/retry.*M  medium$")
                 self.assertRegex(short, r"app/x .*A sho.*S  low *$")
 
 
