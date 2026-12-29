@@ -406,7 +406,9 @@ A run that goes on has no word. A hold that ends by itself has none either. A st
 
 An error from a tool gets a `raw-` word where the run stops. Workshop picks it from the code and the text of the error, once. The word holds the code and the group, as in `raw-broken-ci`. It ends in `-yours` where the text holds a phrase in `PERSON`. A `broken` word can end in `-github` instead, for a passing fault of GitHub.
 
-A pipeline of your own can set the text of a stop. Where that text holds a phrase in `PERSON`, the word marks the stop as yours. The id of the step makes no difference.
+A route under `then` can stop a run. Each `stop` route that workshop ships holds its own `word`, and a test checks it. A `build` sent back for red CI borrows the route of `fix-ci`, and its word `ci-call`.
+
+A route [you wrote](../how-to/change-a-pipeline.md#changing-a-pipeline) or an older workshop saved has no `word`. A borrowed route gives none where the stop has another `reason_code` than the table gives that word. A stop with no word goes by its `reason_code` and text.
 
 A `workshop note` can keep the text of a stop. The file of the run then keeps the word too. The `held` event leaves that word out. The figures go by the text of that event. The event also has no word where a denied command hides the text. At a round cap, an event with a word names the step in `cap_step`.
 
@@ -417,8 +419,6 @@ A `workshop note` can keep the text of a stop. The file of the run then keeps th
 | `gate` | `gate` | rejected | none | no |
 | `merge-offer` | `gate` | rejected | none | no |
 | `rejected` | `gate` | rejected | none | yes |
-| `route-gate` | `gate` | rejected | none | no |
-| `route-gate-yours` | `gate` | rejected | none | yes |
 | `question` | `question` | question | none | no |
 | `denied` | `denied` | question | none | no |
 | `waiting` | `question` | question | none | yes |
@@ -429,8 +429,6 @@ A `workshop note` can keep the text of a stop. The file of the run then keeps th
 | `no-tests` | `question` | blocked | none | no |
 | `review-call` | `question` | question | none | yes |
 | `ci-call` | `question` | CI | none | no |
-| `route-question` | `question` | question | none | no |
-| `route-question-yours` | `question` | question | none | yes |
 | `budget` | `budget` | budget | none | no |
 | `fresh-read` | `fresh-read` | fresh read | none | no |
 | `rules-gate` | `rule` | safety | none | yes |
@@ -451,12 +449,11 @@ A `workshop note` can keep the text of a stop. The file of the run then keeps th
 | `step-failed` | `failed` | step failed | none | no |
 | `step-failed-changed` | `failed` | step failed | none | yes |
 | `aim-missed` | `failed` | step failed | none | yes |
-| `after-merge-failed` | `failed` | other | none | no |
+| `after-merge-failed` | `failed` | step failed | none | no |
 | `preflight` | `failed` | login | none | yes |
 | `nothing-changed` | `failed` | nothing to do | none | no |
 | `app-not-run` | `failed` | blocked | none | no |
 | `hidden-test-twice` | `failed` | proof | none | no |
-| `route-failed` | `failed` | other | none | no |
 | `round-cap` | `rounds` | round cap | none | yes |
 | `tries-spent` | `rounds` | round cap | none | yes |
 | `bad-diffs` | `rounds` | round cap | none | yes |
@@ -467,7 +464,6 @@ A `workshop note` can keep the text of a stop. The file of the run then keeps th
 | `merge-open` | `conflict` | conflict | none | no |
 | `base-unmerged` | `conflict` | commit refused | none | yes |
 | `restack-failed` | `conflict` | other | none | yes |
-| `route-conflict` | `conflict` | conflict | none | no |
 | `agent-gone` | `broken` | agent gone | `agent gone` | no |
 | `time-limit` | `broken` | time limit | `time limit` | no |
 | `time-limit-changed` | `broken` | time limit | none | yes |

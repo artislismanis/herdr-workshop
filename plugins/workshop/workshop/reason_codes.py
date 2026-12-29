@@ -156,8 +156,6 @@ WORDS: dict[str, Word] = {
     "gate": Word("gate", "rejected"),
     "merge-offer": Word("gate", "rejected", card=True),
     "rejected": Word("gate", "rejected", person=True),
-    "route-gate": Word("gate", "rejected"),
-    "route-gate-yours": Word("gate", "rejected", person=True),
     "question": Word("question", "question"),
     "denied": Word("denied", "question"),
     "waiting": Word("question", "question", person=True),
@@ -168,8 +166,6 @@ WORDS: dict[str, Word] = {
     "no-tests": Word("question", "blocked"),
     "review-call": Word("question", "question", person=True),
     "ci-call": Word("question", "CI"),
-    "route-question": Word("question", "question"),
-    "route-question-yours": Word("question", "question", person=True),
     "budget": Word("budget", "budget"),
     "fresh-read": Word("fresh-read", "fresh read"),
     "rules-gate": Word("rule", "safety", person=True),
@@ -190,12 +186,11 @@ WORDS: dict[str, Word] = {
     "step-failed": Word("failed", "step failed"),
     "step-failed-changed": Word("failed", "step failed", person=True),
     "aim-missed": Word("failed", "step failed", person=True),
-    "after-merge-failed": Word("failed", "other"),
+    "after-merge-failed": Word("failed", "step failed"),
     "preflight": Word("failed", "login", person=True),
     "nothing-changed": Word("failed", "nothing to do"),
     "app-not-run": Word("failed", "blocked"),
     "hidden-test-twice": Word("failed", "proof"),
-    "route-failed": Word("failed", "other"),
     "round-cap": Word("rounds", "round cap", person=True, cap=True),
     "tries-spent": Word("rounds", "round cap", person=True),
     "bad-diffs": Word("rounds", "round cap", person=True),
@@ -206,7 +201,6 @@ WORDS: dict[str, Word] = {
     "merge-open": Word("conflict", "conflict"),
     "base-unmerged": Word("conflict", "commit refused", person=True),
     "restack-failed": Word("conflict", "other", person=True),
-    "route-conflict": Word("conflict", "conflict"),
     "agent-gone": Word("broken", "agent gone", "agent gone"),
     "time-limit": Word("broken", "time limit", "time limit"),
     "time-limit-changed": Word("broken", "time limit", person=True),
@@ -281,9 +275,9 @@ def error_word(reason: str, code: str) -> str:
 
 
 def word_of(stop: BaseException, reason: str = "") -> str:
-    """The word of a stop that comes up as an error. `reason` is the text the run stops with, where that says more than the error does."""
-    word = getattr(stop, "reason_word", "")
-    return word if word and reason in ("", str(stop)) else error_word(reason or str(stop), code_of(stop))
+    """The word of a stop that comes up as an error, which can be none for a `Stop`. `reason` is the text the run stops with, where that says more than the error does."""
+    word = getattr(stop, "reason_word", None)
+    return word if word is not None and reason in ("", str(stop)) else error_word(reason or str(stop), code_of(stop))
 
 
 def only_a_person(reason: str, word: object) -> bool:

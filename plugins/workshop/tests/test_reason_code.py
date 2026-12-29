@@ -6,6 +6,7 @@ import json
 import random
 import re
 import tempfile
+import tomllib
 import unittest
 from dataclasses import asdict
 from pathlib import Path
@@ -27,7 +28,7 @@ from workshop.events import EVENTS, render, logged_as
 from workshop.features import hold
 from workshop.launch import state_root
 from workshop.leaks import SecretRefused
-from workshop.pipeline import PipelineError
+from workshop.pipeline import RULE_KEYS, STEPS, PipelineError
 from workshop.reason_codes import CODES, ON_HOLD, UNKNOWN, WORDS, code_of
 from workshop.shell import Limited, ToolError
 from workshop.stats import stats_data
@@ -40,9 +41,9 @@ ACTS = {"operator": {"act": ["fix", "resume"]}, "repos": {}}
 BAD = [None, 7, True, ["gate"], {"gate": 1}, "", "Gate", "no-such-code"]
 
 PLACE = {**dict.fromkeys(OWN_CLASSES, 1), "Stop": 1, "_stop_run": 2, "_wait": 2, "_stopped": 3, "ask_again": 2, "hold_back": 1}  # where the code sits among the arguments
-CARRIED = {"code", "code_of(stop)", "gate_code(step)", "route_code(step, verdict)", "found.reason_code", "missing.reason_code", "ON_HOLD"}  # a code found as it runs, which the functions check
+CARRIED = {"code", "code_of(stop)", "gate_code(step)", "found.reason_code", "missing.reason_code", "ON_HOLD"}  # a code found as it runs, which the functions check
 REFUSALS = {("engine.py", "start"), ("engine_interventions.py", "talk"), ("engine_planning.py", "_clear_branch"), ("engine_planning.py", "_onto_new_base"), ("engine_reviews.py", "_catch_up")}  # these refuse a command, so no run stops
-WORDED = {"word", "word_of(stop)", "word_of(missing)", "word_of(found)", "gate_word(step)", "route_word(step, verdict, rule['stop'])", "failed_word(step, stop)", "error_word(str(stop), 'broken')", "word_of(stop, '' if isinstance(stop, Stop) else reason)", "stuck.reason_word", "failed", "ended", "died", "f'{died}-changed'"}  # a word picked as it runs, which `checked_word` holds to its code
+WORDED = {"word", "word_of(stop)", "word_of(missing)", "word_of(found)", "gate_word(step)", "route_word(rule, code)", "failed_word(step, stop)", "error_word(str(stop), 'broken')", "word_of(stop, '' if isinstance(stop, Stop) else reason)", "stuck.reason_word", "failed", "ended", "died", "f'{died}-changed'"}  # a word picked as it runs, which `checked_word` holds to its code
 SETS_CODE = {"_stop_run", "_wait", "stopped_by", "hold_back"}
 HOLDS = ("held", "hold_reason", "waits_on")
 
@@ -87,6 +88,35 @@ def uncoded(name, source):
         by_hand = {"stands", "waits_on"} & stops and not {called(c) for c in ast.walk(f) if isinstance(c, ast.Call)} & SETS_CODE and "reason_word" not in {field for _, field, _ in wrote}
         if "held" in stops or stops and not sets or by_hand:
             yield f"{name}:{f.lineno} {f.name}"
+
+
+def routes(name, source):
+    """Each route in one file that stops a run, as (where, its word, or None where it has none): from the steps file, or a rule the code writes."""
+    if name.endswith(".toml"):
+        yield from ((f"{step}.then.{verdict}", rule.get("word")) for step, table in tomllib.loads(source)["step"].items() for verdict, rule in table.get("then", {}).items() if "stop" in rule)
+        return
+    for node in (n for n in ast.walk(ast.parse(source)) if isinstance(n, ast.Dict)):
+        rule = {getattr(key, "value", None): value for key, value in zip(node.keys, node.values)}
+        if "stop" in rule and rule.keys() <= RULE_KEYS:
+            yield f"{name}:{node.lineno}", getattr(rule.get("word"), "value", None)
+
+
+def unworded(name, source):
+    return [where for where, word in routes(name, source) if word not in WORDS]
+
+
+class EachRoute(unittest.TestCase):
+    def test_each_built_in_route_that_stops_a_run_has_a_word(self):
+        found = [(path.name, path.read_text(encoding="utf-8")) for path in (STEPS, *sources())]
+        self.assertEqual([where for one in found for where in unworded(*one)], [])
+        self.assertGreaterEqual(sum(len(list(routes(*one))) for one in found), 10)  # six in the steps file, a restack's, one after the merge and two for a clash
+
+    def test_a_made_up_one_with_no_word_is_found(self):
+        for word in ("", ', word = "made-up"'):
+            with self.subTest(word):
+                self.assertEqual(unworded("steps.toml", f'[step.new]\nthen.NO = {{ stop = "It stopped."{word} }}\n'), ["new.then.NO"])
+                self.assertEqual(unworded("new.py", 'NEW_STEP = {"then": {"NO": {"stop": "It stopped."' + word.replace(" word =", ' "word":') + "}}}"), ["new.py:1"])
+                self.assertEqual(unworded("new.py", 'rule = {"stop": f"It stopped: {why}."' + word.replace(" word =", ' "word":') + "}"), ["new.py:1"])
 
 
 class EachPlace(unittest.TestCase):

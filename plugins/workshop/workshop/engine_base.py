@@ -16,7 +16,7 @@ from . import app_evidence, learn, record_files, spacing, workstreams
 from .pipeline import EFFORT, contract_text, is_security as _is_security
 from .pr_folds import AFTER_MERGE, faults, misplaced  # noqa: F401  # AFTER_MERGE is imported from here elsewhere
 from .proof import WEAKENING, criteria
-from .reason_codes import CHANGED, COMMITTED_SECRET, ERROR_CODES, MOVED, REFUSED, REVIEW_CALL, RULED, UNKNOWN, UNMERGED, WAITING, WORDS, at_round_cap, checked, checked_word, error_word, only_a_person, word_of  # noqa: F401  # imported from here elsewhere
+from .reason_codes import CHANGED, COMMITTED_SECRET, MOVED, REFUSED, REVIEW_CALL, RULED, UNKNOWN, UNMERGED, WAITING, WORDS, at_round_cap, checked, checked_word, listed_word, word_of  # noqa: F401  # imported from here elsewhere
 from .review import section
 from .said import FROM_PRINCIPAL, PERSON, PRINCIPAL, in_files
 from .shell import ToolError
@@ -420,26 +420,10 @@ def gate_word(step: dict[str, Any]) -> str:
     return "rules-gate" if step.get("rules") else "gate"
 
 
-ROUTE_WORDS = {
-    ("tasks", "BLOCKED"): "needs-clarifying",
-    ("acceptance-tests", "BLOCKED"): "no-tests",
-    ("evidence", "COULD_NOT_RUN"): "app-not-run",
-    ("ai-review", "NEEDS_YOU"): "review-call",
-    ("ci", "NEEDS_YOU"): "ci-call",
-    ("fix-ci", "NEEDS_YOU"): "ci-call",
-    ("fix-conflict", "NEEDS_YOU"): "conflict-call",
-    ("restack", "FAILED"): "restack-failed",
-    ("after-merge", "FAILED"): "after-merge-failed",
-}
-
-
-def route_word(step: dict[str, Any], verdict: str, said: str) -> str:
-    """The word of a verdict that stops its run. A step of your own can have any id, so a route that says only you can clear it is marked as yours."""
-    code = route_code(step, verdict)
-    word = ROUTE_WORDS.get((step["id"], verdict), f"route-{code}")
-    if WORDS[word].person or not only_a_person(said, ""):
-        return word
-    return error_word(said, code) if code in ERROR_CODES else f"route-{code}-yours"
+def route_word(rule: dict[str, Any], code: str) -> str:
+    """The word a route holds beside its `stop`. None where a person wrote the route, an older workshop saved it or its word is for another code, as with a borrowed route."""
+    word = rule.get("word")
+    return word if listed_word(word) and WORDS[word].code == code else ""
 
 
 def no_rule(run: Run, step: dict[str, Any]) -> dict[str, Any]:
@@ -570,12 +554,12 @@ def pr_text(path: Path, key: str, headings: list[str], built: str = "", gaps: li
     return title, body, "\n".join(problems)
 
 
-AFTER_MERGE_STEP = {"id": "after-merge", "stage": "Deploy", "kind": "agent", "prompt": "after-merge.md", "fresh": True, "model": "sonnet", "verdict": ["PASS", "LATER", "PERSON", "FAILED"], "then": {"LATER": {"wait": 6 * 3600, "max": 3}, "PERSON": {"hand": "Only you can do the checks left after the merge. The report says what to check, and when."}, "FAILED": {"stop": "A check after the merge failed."}}}
+AFTER_MERGE_STEP = {"id": "after-merge", "stage": "Deploy", "kind": "agent", "prompt": "after-merge.md", "fresh": True, "model": "sonnet", "verdict": ["PASS", "LATER", "PERSON", "FAILED"], "then": {"LATER": {"wait": 6 * 3600, "max": 3}, "PERSON": {"hand": "Only you can do the checks left after the merge. The report says what to check, and when."}, "FAILED": {"stop": "A check after the merge failed.", "word": "after-merge-failed"}}}
 DAILY = 24 * 3600  # the wait after the merge from the `max`th `LATER` on, as these checks never run out of tries: docs/how-to/deploy.md, Deploy
 FOLLOW_UP = "Follow-up after release"  # heads the stop of a check after the merge that failed
 # Looks whether the data of each `Measure:` step is in: features/release_steps.md.
 MEASURE_STEP = {"id": "measure", "stage": "Deploy", "kind": "agent", "prompt": "measure.md", "fresh": True, "model": "sonnet", "verdict": ["READY", "LATER"], "then": {"LATER": {"wait": 6 * 3600, "max": 3}, "READY": {"ready": True}}}
-RESTACK_STEP = {"id": "restack", "stage": "Build", "kind": "agent", "prompt": "restack.md", "fresh": True, "model": "sonnet", "verdict": ["DONE", "FAILED"], "then": {"FAILED": {"stop": "The branch couldn't move onto the PR below it."}}}
+RESTACK_STEP = {"id": "restack", "stage": "Build", "kind": "agent", "prompt": "restack.md", "fresh": True, "model": "sonnet", "verdict": ["DONE", "FAILED"], "then": {"FAILED": {"stop": "The branch couldn't move onto the PR below it.", "word": "restack-failed"}}}
 STOPPED_HOLDS = 60 * 60  # seconds stopped for the person, after which a run holds no other on shared files
 RESTACKS = 3  # conflicts an agent resolves for one run before it waits on you
 ENVIRONMENTS = {"main": "prod", "master": "prod", "dev": "preprod", "preprod": "preprod"}  # a repo can name its own

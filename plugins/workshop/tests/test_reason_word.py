@@ -12,19 +12,21 @@ from dataclasses import asdict
 from pathlib import Path
 from unittest import mock
 
+import test_engine_keeping
 import test_note
 import test_operator
 from fakes import Case
 from test_events import sources
 from test_run_outcome import figures, log
-from test_stop_kinds import DYNAMIC, constants, sample, stop_reasons
+from test_stop_kinds import DYNAMIC, constants, sample
 from workshop import operator, rules, tick
-from workshop.engine_base import AFTER_MERGE_STEP, RESTACK_STEP, ROUTE_WORDS, Stop, failed_word, route_code, route_word
+from workshop.engine import Engine
+from workshop.engine_base import AFTER_MERGE_STEP, RESTACK_STEP, Stop, failed_word
 from workshop.events import EVENTS, logged_as
 from workshop.features import hold, trial
 from workshop.launch import state_root
-from workshop.pipeline import load
-from workshop.reason_codes import BY_CODE, CODES, ERROR_CODES, KINDS, MOVED, ON_HOLD, PERSON, RETRIES, REVIEW_CALL, UNKNOWN, WORDS, at_round_cap, caps, checked_word, error_word, is_cap, kind_of, wait_in_stops, wait_in_trial, waiting
+from workshop.pipeline import blocks, expand, load, validate
+from workshop.reason_codes import BY_CODE, CODES, ERROR_CODES, KINDS, MOVED, ON_HOLD, PERSON, RETRIES, REVIEW_CALL, UNKNOWN, WORDS, at_round_cap, caps, error_word, is_cap, kind_of, wait_in_stops, wait_in_trial, waiting, word_of
 from workshop.shell import ToolError
 from workshop.stats import stats_data
 from workshop.store import Run, Store
@@ -40,6 +42,8 @@ STEPS = ["build", "tasks", "qa", "ci", "ai-review", "fix-conflict", "mine"]
 FILLS = [*STEPS, "ws-fd420d-de-1", "7", "/w/x", "a.py", "origin/main", "DE-1"]
 CHANGED = "changed files, which would land in the PR"
 ASK = "Ask: Which one?"
+VERDICTS = ("REJECTED", "NEEDS_YOU", "FAILED", "COULD_NOT_RUN", "BLOCKED")
+ODD = (None, 7, ["ci-call"], {"ci-call": 1}, "", "no-such-word")
 # The text of a place that builds it somewhere else.
 TEXTS = {
     "gate": ["build needs your approval.", "The report needs your go: r.md"],
@@ -121,7 +125,6 @@ def written():
                 ones = [TEXTS[word]] if word in TEXTS else [one for key, one in DYNAMIC.items() if shown.startswith(key)]
                 text = sample(texts.get(test, texts.get("", reason)), known)
                 said = ones[0] if ones else [] if text is None else [text]
-                said = [f"{one} 1" for one in stop_reasons()] if "rule['stop']" in shown else said
                 code = value(codes.get(test, codes.get("")))
                 if not said or code is None:
                     lost.append(f"{path.name}:{call.lineno} {word}")
@@ -129,16 +132,36 @@ def written():
     return found, lost
 
 
-def routed():
-    """Each stop a pipeline's routes make, as (code, word, text)."""
-    import tomllib
+def followed(step, verdict, rule, found=""):
+    """The stop the engine makes of a route, as (code, word, text). `found` is what the report of a check after the merge says."""
+    try:
+        Engine._follow(mock.Mock(_from_report=mock.Mock(return_value=found)), None, {"id": step}, rule, verdict, "See r.md.")
+    except Stop as stop:
+        return stop.reason_code, stop.reason_word, str(stop)
+    raise AssertionError(f"{step} {verdict} stopped nothing")
 
-    steps = tomllib.loads((PLUGIN / "steps.toml").read_text(encoding="utf-8"))["step"]
-    rows = [({"id": name, **step}, verdict, rule["stop"]) for name, step in steps.items() for verdict, rule in step.get("then", {}).items() if "stop" in rule]
-    rows += [(step, verdict, rule["stop"]) for step in (RESTACK_STEP, AFTER_MERGE_STEP) for verdict, rule in step["then"].items() if "stop" in rule]
-    rows += [({"id": "mine"}, verdict, "It stopped.") for verdict in ("REJECTED", "NEEDS_YOU", "FAILED")] + [({"id": "fix-conflict"}, "BLOCKED", "It stopped.")]  # a route of your own pipeline
-    rows += [({"id": name}, verdict, "A conflict needs your call: a.py.") for name in ("mine", "ci", "fix-conflict") for verdict in ("REJECTED", "NEEDS_YOU", "FAILED", "BLOCKED")] + [({"id": "mine"}, "NEEDS_YOU", f"{REVIEW_CALL}.")]
-    return [(route_code(step, verdict), route_word(step, verdict, text), f"{text} See r.md.") for step, verdict, text in rows]
+
+def built_in():
+    """Each route of workshop's that stops a run, as (step, verdict, rule)."""
+    steps = {**blocks(), "restack": RESTACK_STEP, "after-merge": AFTER_MERGE_STEP}
+    return [(name, verdict, rule) for name, step in steps.items() for verdict, rule in step.get("then", {}).items() if "stop" in rule]
+
+
+def borrowed():
+    """The two routes another step can take, on steps of workshop's and of a person's."""
+    red, clash = blocks()["fix-ci"]["then"]["NEEDS_YOU"], blocks()["fix-conflict"]["then"]["NEEDS_YOU"]
+    named = clash | {"stop": "A conflict needs your call: a.py."}
+    return [(name, "NEEDS_YOU", red) for name in ("build", "mine", "fix-conflict")] + [(name, "NEEDS_YOU", rule) for name in ("fix-conflict", "merge-base") for rule in (clash, named)]
+
+
+def written_by_a_person():
+    texts = ("It stopped.", "A conflict needs your call: a.py.", f"{REVIEW_CALL}.", "CI needs something.")
+    return [(name, verdict, {"stop": text}) for name in ("mine", "ci", "fix-conflict") for verdict in VERDICTS for text in texts]
+
+
+def routed():
+    """Each stop a pipeline's routes make, as (code, word, text), with the text the run stops with."""
+    return [followed(*row) for row in built_in() + borrowed() + written_by_a_person()] + [followed(*row, found="The page is down.") for row in built_in() if row[0] == "after-merge"]
 
 
 def raised():
@@ -239,13 +262,38 @@ class EveryStop(unittest.TestCase):
                     self.assertEqual(operator.stopped(a_run(word.code, name, text)), "")
 
     def test_a_route_that_says_only_you_can_clear_it_is_yours_whatever_its_step(self):
-        for name in ("mine", *dict.fromkeys(step for step, _ in ROUTE_WORDS)):
-            for verdict in ("REJECTED", "NEEDS_YOU", "FAILED", "COULD_NOT_RUN", "BLOCKED"):
+        for name in ("mine", *dict.fromkeys(step for step, _, _ in built_in())):
+            for verdict in VERDICTS:
                 for phrase in PERSON:
                     with self.subTest(name, verdict=verdict, phrase=phrase):
-                        code, word = route_code({"id": name}, verdict), route_word({"id": name}, verdict, f"{phrase}.")
-                        self.assertEqual((checked_word(word, code), WORDS[word].person, WORDS[word].rule), (word, True, ""))
-                        self.assertEqual(operator.stopped(a_run(code, word, SAID)), "")
+                        code, word, text = followed(name, verdict, {"stop": f"{phrase}."})
+                        self.assertEqual((word, rules.match(text, code, word), operator.stopped(a_run(code, word, text))), ("", None, ""))
+
+    def test_each_built_in_route_stops_with_its_own_word(self):
+        for name, verdict, rule in built_in():
+            with self.subTest(name, verdict=verdict):
+                self.assertEqual(followed(name, verdict, rule)[1], rule["word"])
+
+    def test_the_word_of_a_route_goes_by_no_step_and_no_verdict(self):
+        """Over seeded made-up routes: the word is the one the route holds, or none where the stop has another code."""
+        pick = random.Random(1279)
+        names = ["mine", *(name for name, _, _ in built_in())]
+        for turn in range(1000):
+            held_word = pick.choice([*WORDS, *ODD])
+            rule = {"stop": pick.choice(["It stopped.", f"{pick.choice(PERSON)}."])} | ({"word": held_word} if pick.random() < 0.9 else {})
+            name, verdict = pick.choice(names), pick.choice(VERDICTS)
+            with self.subTest(turn=turn, step=name, verdict=verdict, rule=rule):
+                code, word, text = followed(name, verdict, rule)
+                fits = isinstance(rule.get("word"), str) and rule["word"] in WORDS and WORDS[rule["word"]].code == code
+                self.assertEqual(word, rule["word"] if fits else "")
+                self.assertIn(rule["stop"], text)
+
+    def test_a_stop_keeps_that_it_has_no_word_and_an_error_gets_one(self):
+        for code in CODES:
+            with self.subTest(code):
+                self.assertEqual(word_of(Stop("It stopped.", code)), "")
+        self.assertEqual(word_of(ToolError("open-pr failed: gh pr failed: HTTP 502")), "raw-broken-tool-error-github")
+        self.assertEqual(word_of(Stop("It broke.", "broken", word="agent-gone")), "agent-gone")
 
     def test_each_word_has_a_code_and_a_group_and_a_rule_there_are(self):
         groups = {kind for kind, _ in KINDS} | {group for group, _ in BY_CODE.values()} | {"other"}
@@ -335,11 +383,11 @@ class Words(Case):
             "preflight failed": ("failed", "preflight", "login: preflight failed, so qa didn't run. See r."),
             "preflight didn't finish": ("failed", "preflight", "login: preflight didn't finish, so qa didn't run. See r."),
         }
-        for phrase, found in real.items():
-            code, word, text = found or made[phrase]
-            with self.subTest(phrase, word=word):
+        self.assertEqual([phrase for phrase, found in real.items() if not WORDS[(found or made[phrase])[1]].person], [])
+        own = [followed("mine", "NEEDS_YOU", {"stop": f"{phrase}."}) for phrase in PERSON]
+        for code, word, text in [found or made[phrase] for phrase, found in real.items()] + own:
+            with self.subTest(text, word=word):
                 self.setUp()
-                self.assertTrue(WORDS[word].person, word)
                 run = self.start()
                 self.engine._stopped(run, run.current, text, code, word=word)
                 self.engine.save(run)
@@ -349,23 +397,61 @@ class Words(Case):
                 self.assertEqual((self.saved(run).stands, self.saved(run).reason, self.calls), ("stop", text, []))
                 self.assertFalse({"ruled", "operator_acted", "retried"} & {e["type"] for e in self.engine.store.history()})
 
+    def clashed(self, own, files):
+        """A run that stops at the first step of `own`, a pipeline for a conflict."""
+        self.setUp()
+        run, step = self.to_verify(), own["steps"][0]["id"]
+        with mock.patch("workshop.engine_keeping.load", return_value=own), mock.patch.object(self.tools, "merge_in", side_effect=Conflict("x"), create=True):
+            self.engine._add_clash_fix(run, Path(run.worktree), "newbase", files)
+        run = self.engine.advance(run)
+        self.assertEqual(run.current["id"], step)
+        return self.finish_agent(run, run.step_agent, step, "VERDICT: NEEDS_YOU\n")
+
     def test_a_conflict_left_to_you_stays_yours_under_a_step_id_of_your_own(self):
+        for step, word in (("merge-base", ""), ("fix-conflict", "conflict-call")):
+            for files in (["a.py"], []):  # with none named, git refused the merge
+                with self.subTest(step, files=files):
+                    own = load("fix-conflict")
+                    own["steps"][0]["id"] = step
+                    run = self.clashed(own, files)
+                    self.assertTrue(run.reason.startswith("A conflict needs your call"), run.reason)
+                    state_root().mkdir(parents=True, exist_ok=True)
+                    tick.tick(self.engine, ACTS)
+                    tick.ask_operator(self.engine, ACTS)
+                    self.assertEqual((self.saved(run).stands, self.saved(run).reason_word, self.calls), ("stop", word, []))
+
+    def test_a_conflict_route_of_your_own_stays_as_you_wrote_it(self):
         own = load("fix-conflict")
-        own["steps"][0]["id"] = "merge-base"
-        for files in (["a.py"], []):  # with none named, git refused the merge
-            with self.subTest(files=files):
+        own["steps"][0]["then"] = {"NEEDS_YOU": {"stop": "Ring me."}}
+        run = self.clashed(own, [])
+        self.assertTrue(run.reason.startswith("Ring me."), run.reason)
+        self.assertEqual((run.reason_code, run.reason_word), ("conflict", ""))
+        del own["steps"][0]["then"]  # with none of yours, workshop writes one
+        self.assertEqual(self.clashed(own, []).reason_word, "conflict-call")
+
+    def stopped_at(self, pipeline, step, verdict):
+        run = self.engine.start("repo", "DE-1", self.root, "main", pipeline, self.source)
+        run = self.finish_agent(run, run.step_agent or run.agent, step, f"VERDICT: {verdict}\n")
+        return run, self.last(run, "stop")
+
+    def test_a_route_of_your_own_stops_with_no_word_for_each_code(self):
+        for step, verdict, code in (("mine", "NEEDS_YOU", "question"), ("mine", "FAILED", "failed"), ("mine", "COULD_NOT_RUN", "failed"), ("mine", "REJECTED", "gate"), ("fix-conflict", "NEEDS_YOU", "conflict")):
+            with self.subTest(step, verdict=verdict):
                 self.setUp()
-                run = self.to_verify()
-                with mock.patch("workshop.engine_keeping.load", return_value=own), mock.patch.object(self.tools, "merge_in", side_effect=Conflict("x"), create=True):
-                    self.engine._add_clash_fix(run, Path(run.worktree), "newbase", files)
-                run = self.engine.advance(run)
-                self.assertEqual(run.current["id"], "merge-base")
-                run = self.finish_agent(run, run.step_agent, "merge-base", "VERDICT: NEEDS_YOU\n")
-                self.assertTrue(run.reason.startswith("A conflict needs your call"), run.reason)
-                state_root().mkdir(parents=True, exist_ok=True)
-                tick.tick(self.engine, ACTS)
-                tick.ask_operator(self.engine, ACTS)
-                self.assertEqual((self.saved(run).stands, self.saved(run).reason_word, self.calls), ("stop", "route-question-yours", []))
+                table = {"prompt": "build.md", "verdict": ["DONE", verdict], "then": {verdict: {"stop": "It stopped."}}}
+                run, event = self.stopped_at(validate(expand({"steps": [step], "step": {step: table}}, "own")), step, verdict)
+                self.assertTrue(run.reason.startswith("It stopped. See "), run.reason)
+                self.assertEqual((run.stands, self.saved(run).reason_code, self.saved(run).reason_word, event["reason_word"]), ("stop", code, "", ""))
+
+    def test_a_route_saved_with_no_word_or_an_odd_one_stops_with_none(self):
+        for rule in ({}, *({"word": odd} for odd in ODD), {"word": "agent-gone"}):
+            with self.subTest(rule):
+                self.setUp()
+                saved = load("delivery")
+                saved["steps"][0]["then"]["BLOCKED"] = {"stop": "The work item needs clarifying before it can be built."} | rule
+                run, event = self.stopped_at(saved, "tasks", "BLOCKED")
+                self.assertEqual((run.stands, self.saved(run).reason_word), ("stop", ""), run.reason)
+                self.assertEqual(kind_of(event["reason"], event["reason_code"], event["round_cap"], event["reason_word"]), "question")
 
     def test_a_note_on_any_stop_or_wait_counts_as_its_text_does(self):
         run = self.start()
@@ -427,6 +513,16 @@ class Words(Case):
         self.engine._stop_run(run, "ai-review still says NEEDS_WORK after 3 rounds.", "rounds", word="round-cap")
         event = self.last(run, "stop")
         self.assertEqual((event["cap_step"], event["round_cap"]), ("ai-review", True))
+
+
+class RedCi(Case):
+    RED, start, at_ci, later, red_then_fixed = (getattr(test_engine_keeping.WorkItemCi, name) for name in ("RED", "start", "at_ci", "later", "red_then_fixed"))
+
+    def test_a_build_that_borrows_the_route_of_red_ci_takes_its_word(self):
+        run = self.red_then_fixed(self.at_ci(), "VERDICT: NEEDS_YOU\n")
+        event = [e for e in self.engine.store.events(run) if e.get("held_as") == "stop"][-1]
+        self.assertEqual((run.stands, run.current["id"], run.reason_code, run.reason_word), ("stop", "build", "question", "ci-call"), run.reason)
+        self.assertEqual(list(stats_data([event])["stops"]), ["CI"])
 
 
 class Notes(test_note.Noted):

@@ -474,10 +474,11 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
             self._tidy(run)
             return
         if "stop" in rule:
+            code = route_code(step, verdict)
             if after_merge:  # the row of the board starts with this line
                 found, failed = self._from_report(run, step, "FOUND", otherwise_first=True), rule["stop"]
-                raise Stop(f"{FOLLOW_UP}: {found.rstrip('.')}. {failed} {where}" if found else f"{FOLLOW_UP}. {failed} {where}", route_code(step, verdict), word=route_word(step, verdict, rule["stop"]))
-            raise Stop(f"{rule['stop']} {where}", route_code(step, verdict), word=route_word(step, verdict, rule["stop"]))
+                raise Stop(f"{FOLLOW_UP}: {found.rstrip('.')}. {failed} {where}" if found else f"{FOLLOW_UP}. {failed} {where}", code, word=route_word(rule, code))
+            raise Stop(f"{rule['stop']} {where}", code, word=route_word(rule, code))
         if "hand" in rule:  # no agent can do what is left, so it waits on your list
             run.pipeline["steps"].append({"id": f"{step['id']}-by-hand", "stage": step["stage"], "kind": "gate", "report": step["id"], "go": "They hold", "change": "Say what failed", "ask": rule["hand"]})
             run.step, run.phase = len(run.pipeline["steps"]) - 1, ""

@@ -40,6 +40,8 @@ then.CHANGES_NEEDED = { goto = "build", max = 2 }
 
 A rule under `then` replaces workshop's for that verdict, and a step given new verdicts drops workshop's rules. A rule with `last` ends its route on that step, and the steps after it don't run: `{ goto = "qa", max = 1, last = "qa" }` jumps to `qa` and stops after it, and `{ last = "reply" }` alone ends the run there. A pipeline of another name is a new one, such as `steps = ["build", "qa", "open-pr"]` for small fixes.
 
+A `stop` route of your own takes no [`word`](../reference/run-files.md#the-word-of-a-stop), as workshop reads its text. Each `stop` route in `steps.toml` has one. Take it out of a route you copy, or workshop refuses the pipeline.
+
 Don't call a delivery pipeline of your own `small`, `medium` or `large`. Those three [prepare a work item](../reference/pipelines.md#pipelines).
 
 A step that isn't one of workshop's is an agent step whose prompt only says what to do, in a `prompts/` folder above. Workshop adds the rest from the step's settings: where the work item and earlier steps' reports are, its report file (`licences.md`, or `output`), the verdict line, that a read-only step edits nothing, what it may commit and push, and that it posts nothing. A `goto` back to an earlier step tells it which step sent the work back and where its report is, unless the rule names its own `prompt`. On the board the step sits under its `stage`, with its report and earlier rounds. A prompt that's in none of the folders stops the run before it starts, and `workshop doctor` names it.
