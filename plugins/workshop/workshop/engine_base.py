@@ -7,11 +7,12 @@ import secrets
 import shutil
 from bisect import bisect_right
 from collections.abc import Callable, Iterable, Iterator
+from contextlib import suppress
 from itertools import count, product, takewhile
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from . import app_evidence, learn, spacing, workstreams
+from . import app_evidence, learn, record_files, spacing, workstreams
 from .pipeline import EFFORT, contract_text, is_security as _is_security
 from .pr_folds import AFTER_MERGE, faults, misplaced  # noqa: F401  # AFTER_MERGE is imported from here elsewhere
 from .proof import WEAKENING, criteria
@@ -19,7 +20,7 @@ from .reason_codes import CHANGED, COMMITTED_SECRET, MOVED, REFUSED, REVIEW_CALL
 from .review import section
 from .said import FROM_PRINCIPAL, PERSON, PRINCIPAL, in_files
 from .shell import ToolError
-from .store import LABELS, Run, Store, read_state
+from .store import LABELS, Run, Store, Unreadable, read_state
 from .tools import FAILED_CHECKS
 
 
@@ -95,14 +96,25 @@ def end_go(store: Any, url: str, why: str) -> dict[str, Any] | None:
         return None
     store.write(MERGING, {other: held for other, held in store.read(MERGING).items() if other != url})
     if entry["run"]:
-        try:
-            folder = store.files(store.find(entry["run"]))
-        except KeyError:  # the run is gone, so there's nothing for it to merge
-            return entry
-        if url in listed_prs(folder, store.all()):
-            heads = merge_heads(folder)
-            (folder / MERGE_HEADS).write_text(json.dumps(heads | {"held": heads.get("held", {}) | {url: why}}, indent=2), encoding="utf-8")
+        with suppress(KeyError):  # the run is gone, so there's nothing for it to merge
+            hold_listed(store, entry["run"], url, why)
     return entry
+
+
+def hold_listed(store: Any, ref: str, url: str, why: str) -> bool:
+    """Whether the run lists this PR. With why, its list then says why the PR isn't merged. The folder is known by the file name, so a run file that can't be read loses no refusal."""
+    unread = False
+    try:
+        folder = store.files(store.find(ref))
+    except Unreadable as failed:
+        folder, unread = failed.path.with_suffix(""), True
+    if url not in listed_prs(folder, store.all()):
+        return False
+    if why:
+        heads = merge_heads(folder)
+        heads |= {"held": heads.get("held", {}) | {url: why}} | ({"unheard": True} if unread else {})  # merge_listed() has the run hear it first
+        (folder / MERGE_HEADS).write_text(json.dumps(heads, indent=2), encoding="utf-8")
+    return True
 
 
 CANCELLED = "cancelled.json"  # by PR URL: why the tick holds a PR whose merge you cancelled, until a new go. features/land.md
@@ -172,9 +184,10 @@ def step_prompt(run: Run, step: dict[str, Any], method: str, fills: dict[str, st
     """The text of a step's prompt, for the engine and the evals. `after` goes in once the marks are filled, so it keeps its own."""
     text = asked = method.replace("{weakening}", WEAKENING)
     folder = fills.get("{run}", "")
+    records = fills.get("{records}", folder)  # the evals and a panel reviewer have them in the folder with the rest
     for said, principals, plain in SENDER_WORDING if run.sender_who != PERSON else ():
         text = text.replace(said, principals if run.sender_who == PRINCIPAL else plain)
-    mixed = text != asked or run.sender_who == PRINCIPAL or holds_principal_words(folder, "feedback.md")  # not every note there is a person's
+    mixed = text != asked or run.sender_who == PRINCIPAL or holds_principal_words(records, "feedback.md")  # not every note there is a person's
     for said, true in NOTES_WORDING if mixed else ():
         text = text.replace(said, true)
     if "rubric" in step:
@@ -202,8 +215,10 @@ def step_prompt(run: Run, step: dict[str, Any], method: str, fills: dict[str, st
     if run.heed_note and "feedback.md" not in text:
         sent = {PERSON: MIXED_SENT if mixed else PERSON_SENT, PRINCIPAL: PRINCIPAL_SENT}
         text += f"\n\n{sent.get(run.sender_who, PLAIN_SENT)}"
-    if holds_principal_words(folder):
+    if holds_principal_words(records):
         text += f"\n\n{PRINCIPAL_ENTRIES}"
+    if records:  # none yet, where the engine only looks for what the text asks
+        text = record_files.placed(text, records)
     for mark, value in fills.items():
         text = text.replace(mark, value)
     return text + after
@@ -350,12 +365,22 @@ OWN_TESTS = (
 )
 
 
+WHOLE_REPO = (
+    "Before you end a turn in which you changed files, also run the command below from the repo root. "
+    "Its tests read the whole repo, so a change anywhere can break them. It is no full suite, so run it as written, with no wrapper. "
+    "It can outlast the time limit of one Bash call. So run it in the background and wait for it to end."
+)
+
+
 def own_tests(commands: dict[str, Any]) -> str:
-    """The builder's limit on tests, with the repo's `touched` commands as the config has them."""
-    if not (touched := commands.get("touched")):
-        return OWN_TESTS
-    listed = "\n".join(f"- `{pattern}`: `{command}`" for pattern, command in touched.items())
-    return f"{OWN_TESTS}\n\nRun them with these commands, from the repo root. Change only `{{files}}`: put the test files of this set there. Give each command those that match its pattern:\n\n{listed}"
+    """The builder's limit on tests, with the repo's `touched` and `whole_repo` commands as the config has them."""
+    said = OWN_TESTS
+    if touched := commands.get("touched"):
+        listed = "\n".join(f"- `{pattern}`: `{command}`" for pattern, command in touched.items())
+        said += f"\n\nRun them with these commands, from the repo root. Change only `{{files}}`: put the test files of this set there. Give each command those that match its pattern:\n\n{listed}"
+    if whole_repo := commands.get("whole_repo"):
+        said += f"\n\n{WHOLE_REPO}\n\n- `{whole_repo}`"
+    return said
 
 
 def commit_rules(run: Run, step: dict[str, Any]) -> str:

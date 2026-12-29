@@ -144,7 +144,7 @@ class NewWording(unittest.TestCase):
 
     def test_the_learn_sweep_groups_a_stop_by_its_code(self):
         with tempfile.TemporaryDirectory() as empty:
-            store = mock.Mock(**{"files.return_value": Path(empty)})
+            store = mock.Mock(**{"files.return_value": Path(empty), "records.return_value": Path(empty) / "records"})
             found = learn._of_run(store, mock.Mock(reviewing=False), [event("stop", "Said another way.", "rounds")], 0)
         self.assertEqual([one.name for one in found], ["stopped, round cap"])
 

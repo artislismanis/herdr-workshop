@@ -290,6 +290,7 @@ class World(unittest.TestCase):
             self.assertTrue(any(re.search(kind, label, re.I) for label in labels), f"no choice like {kind}: {labels}")
         wanted = next((n for n, label in enumerate(labels) if re.search(choice, label, re.I)), None)
         self.assertIsNotNone(wanted, f"no choice matches {choice}: {labels}")
+        board.press(curses.KEY_DOWN, WIDTH)
         while board.choice > wanted:
             board.press(curses.KEY_UP, WIDTH)
         while board.choice < wanted:

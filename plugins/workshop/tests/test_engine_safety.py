@@ -121,7 +121,7 @@ class Budget(Priced):
         run = self.engine.accept(run, "Worth it")
         self.assertEqual((run.stands, run.current["id"], run.over_budget, run.spend_stopped), ("working", "build", False, True))
         self.assertEqual(self.source.moves[-1], "working")
-        self.assertIn("A: Worth it", (self.kept() / "answers.md").read_text(encoding="utf-8"))
+        self.assertIn("A: Worth it", (self.records() / "answers.md").read_text(encoding="utf-8"))
         self.assertEqual((self.events(run, "overridden"), self.events(run, "budget")[-1]["passed"]), ([], True))
         self.assertEqual(self.finish_agent(run, run.step_agent, "build").stands, "working")
 
@@ -152,7 +152,7 @@ class Budget(Priced):
                 self.assertIn(f"[ai] Retrying tasks. {note}".strip(), self.source.reports)
                 self.assertFalse([r for r in self.source.reports if "No longer needed" in r])  # a budget stop is no question
                 if note:
-                    self.assertIn("A: Be brief", (self.kept() / "answers.md").read_text(encoding="utf-8"))
+                    self.assertIn("A: Be brief", (self.records() / "answers.md").read_text(encoding="utf-8"))
 
     def test_drop_ends_it(self):
         run = self.engine.drop(self.stopped())

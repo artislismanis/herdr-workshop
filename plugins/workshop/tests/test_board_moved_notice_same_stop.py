@@ -23,6 +23,7 @@ class SameStop(unittest.TestCase):
         self.saved()
         self.opened()
         self.board.press(curses.KEY_DOWN)
+        self.board.press(curses.KEY_DOWN)
         self.assertIn("Waiting on data", self.board.asking.options[self.board.choice][0])
         self.enter()
         self.tools.workshop.side_effect = lambda *args: self.saved(on_data=True)

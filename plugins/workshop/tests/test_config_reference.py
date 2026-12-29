@@ -12,7 +12,7 @@ from pathlib import Path
 from test_config_examples import REFERENCE, known_keys
 
 from workshop import gh_login, pipeline, profiles, publishers, scoring, throttle
-from workshop.features import focus, without_me
+from workshop.features import focus, known_settings, without_me
 
 PLUGIN = Path(__file__).resolve().parents[1]
 PAGE = (PLUGIN.parents[1] / "docs/reference/config.md").read_text(encoding="utf-8")
@@ -297,6 +297,8 @@ class Scan:
                 self._read(node, {path for path in self._paths(node.comparators[0], at) if self._table(path)}, node.left, at)
             case ast.Subscript():
                 return self._read(node, every([node.value]), node.slice, at)
+            case ast.Call(func=ast.Name(id="role_settings"), args=[cfg, table]):  # its own `cfg.get(table)` can't say which table
+                return self._read(node, self._paths(cfg, at), table, at)
             case ast.Call(func=ast.Attribute(attr="get" | "pop" | "setdefault")) if node.args and (paths := every([node.func.value])):
                 return self._read(node, paths, node.args[0], at) | every(node.args[1:])
             case ast.Call(func=ast.Attribute(attr="items" | "values")):
@@ -425,6 +427,27 @@ def faults(page, wanted):
 @functools.cache
 def scanned():
     return Scan(CODE)
+
+
+def unlisted(scan):
+    """The keys the code reads at a level of `known_settings.KNOWN` that the list there lacks. A `check_settings` table counts as read."""
+    read = needed("", scan) - OTHER_TABLE | {(Path(file).stem,) for file, _, _ in scan.defs["check_settings"]}
+    return sorted(".".join(path) for path in read if path[:-1] in known_settings.KNOWN and path[-1] not in known_settings.KNOWN[path[:-1]])
+
+
+class Known(unittest.TestCase):
+    def test_the_known_list_has_every_key_the_code_reads(self):
+        self.assertEqual(unlisted(scanned()), [])
+
+    def test_a_key_the_known_list_lacks_is_named(self):
+        code = """
+def check(cfg):
+    for name, repo in cfg["repos"].items():
+        print(repo.get("made_up"), repo["path"])
+    return cfg.get("brand_new"), role_settings(cfg, "operator").get("shiny")
+"""
+        check = "def check_settings(table):\n    return ''\n"
+        self.assertEqual(unlisted(Scan({"new.py": code, "features/odd_table.py": check})), ["brand_new", "odd_table", "operator.shiny", "repos.*.made_up"])
 
 
 class Page(unittest.TestCase):

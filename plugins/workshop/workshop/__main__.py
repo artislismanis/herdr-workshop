@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import acting, acting_guard, answers, autoapprove, causes, effects, events, features, followups, gh_login, label_check, line, old_names, operator, outcomes, reconcile, risk, session_token, shell, sizing, spacing, stops, tools, updates, workstream_lead
+from . import acting, acting_guard, answers, autoapprove, causes, command_list, effects, events,features, followups, gh_login, label_check, line, old_names, operator, outcomes, reconcile, risk, session_token, shell, sizing, spacing, stops, tools, updates, workstream_lead
 from .backlog import SNAPSHOT, github_repo, poll
 from .board import show
 from .boardview import DONE_HOURS, LISTED, Standing, Work, heading, red_advice, red_merges
@@ -101,7 +101,7 @@ from .said import PRINCIPAL
 from .schedule import schedule
 from .shell import ToolError, run, run_json
 from .sources import CLAIMS, CiSource, MarkdownSource, PrepareSource, PullRequestSource, ReplySource, Source, SweepSource, failures, make_source, together
-from .store import FORMAT, SIZING, Run, Store, UnknownFormat, read_state, run_fields
+from .store import FORMAT, SIZING, Run, Store, UnknownFormat, Waits, read_state, run_fields
 from .system import Meter, agents_open
 from .throttle import Throttle, usage_path
 from .tick import APPROVALS_AFTER, WATCH_CALLS, Batch, Look, advance_all, advance_talks, ask_operator, check_approvals, check_chat, check_outcomes, check_work_items, consult_operator, end_watches, hear_comments, hold_thread, look_after, look_again, look_outcomes, name_check, rerequest, restack_all, start_ready, start_sweeps, tick, timed_tick, warm_work_items, warm_watched, watch_facts, watch_prs, watched_runs
@@ -114,6 +114,7 @@ from .without_me import by_person, off_list, start_check
 JSON_COMMANDS = {"needs-you", "explain", "list", "follow-ups"}
 WORDED_COMMANDS = {"approve", "note", "override", "answer", "retry", "rethink", "send-to"}
 SETS_GOING = {"resume", "start", "merge-listed"}  # these hold no words, yet clear a stop all the same
+ACROSS = {"start", "pr", "reply", "fix-ci", "fix-conflict", "prepare", "sweep", "merge", "merge-listed"}  # refused while a run file can't be read: docs/reference/run-files.md
 SIZE_FLAGS = {"--small": "S", "--medium": "M", "--large": "L"}
 RISK_FLAGS = {f"--{level}-risk": level for level in RISKS}
 # Each command and how many arguments it needs.
@@ -229,7 +230,7 @@ def size_work_item(engine: Engine, cfg: dict[str, Any], asked: str, root: Path) 
 def suggest_cause(engine: Engine, root: Path, run: Run) -> str:
     """A cheap read of your latest note, to suggest why the work came back. With no suggestion you still choose."""
     files = engine.store.files(run)
-    notes = [path for path in (files / "feedback.md", files / "rework-plan.md") if path.exists()]
+    notes = [path for path in (engine.store.record(run, "feedback.md"), files / "rework-plan.md") if path.exists()]
     if not notes:
         raise ToolError(f"{run.key} has no note from you to read.")
     try:
@@ -410,6 +411,8 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
     command = argv[0] if argv else ""
     via = os.environ.pop("WORKSHOP_VIA", "")  # popped, so nothing this run starts inherits it
     expected = os.environ.pop(tools.STOP_ENV, None)
+    if command in ("--help", "-h"):
+        command, argv = "help", ["help", *argv[1:]]
     if argv[1:2] in (["--help"], ["-h"]):  # ahead of everything a command does, the hooks and the config included
         try:
             said = help_text(command)
@@ -460,12 +463,15 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
     if as_json:
         argv = [argv[0], *(word for word in argv[1:] if word != "--json")]
     needs = COMMANDS | {name: one.needs for name, one in added.items()}
-    usage = full_usage(added)
+    each_form = forms(full_usage(added))
+    if not command:
+        print(command_list.listed(each_form), file=sys.stderr)
+        return 2
     if command not in needs or len(argv) <= needs[command]:
-        print(usage, file=sys.stderr)
+        print(help_text(command) or command_list.unknown(command, each_form), file=sys.stderr)
         return 2
     if command == "help":
-        print(usage)
+        print(command_list.listed(each_form))
         return 0
     if command == "events":
         print(events.render(), end="")
@@ -527,7 +533,12 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
     what = f"{command} {argv[1]}" if named and len(argv) > 1 else command
 
     def waited(root: Path, work: Callable[[], None]) -> None:
-        take_turn(root, lambda: (engine.store.all(), still(), unmoved(), work()), what=what)  # one run file in an unknown format stops it: docs/reference/run-files.md
+        take_turn(root, lambda: (readable(), still(), unmoved(), work()), what=what)
+
+    def readable() -> None:
+        engine.store.all()  # one run file in an unknown format stops it: docs/reference/run-files.md
+        if command in ACROSS and (why := engine.store.across_held()):
+            raise Waits(why)
 
     def unmoved() -> None:
         if expected is None or engine.stop_mark(argv[1]) == expected:
@@ -599,7 +610,7 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
         return run
 
     def begun(key: str) -> None:
-        engine.store.all()
+        readable()
         if engine.store.exists(argv[1], key):
             yours(engine.store.load(argv[1], key))
         print(start_one(engine, cfg, argv[1], key, "--over-cap" in argv, "--restart" in argv))
@@ -660,7 +671,7 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
                     engine.log_go(url)
                     print(merge(engine, cfg, url, shas[url], **bound))
 
-                code = each(root, "merge", list(shas), lambda url: (engine.store.all(), typed_go.merges(engine, cfg, url, partial(go, url))))
+                code = each(root, "merge", list(shas), lambda url: (readable(), typed_go.merges(engine, cfg, url, partial(go, url))))
                 land_soon.after_merge(engine, cfg)
                 return code
             case "reply":
@@ -693,6 +704,7 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
             case "update":
                 run_update(engine, root)
             case "sweep":
+                readable()
                 if no_room(engine, cfg):
                     raise Stop("Not now: every slot is busy, or the limits are holding new work.")
                 waited(root, lambda: print(engine.explain(begin_sweep(engine, cfg, argv[1], argv[2]))))
@@ -787,7 +799,7 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
                 engine.tools.open_board()
             case "workstream":
                 if argv[1] not in ("on", "off", "open") or len(argv) > 4:
-                    print(usage, file=sys.stderr)
+                    print(help_text(command), file=sys.stderr)
                     return 2
                 try:
                     cap = float(argv[3]) if len(argv) > 3 else None
@@ -798,7 +810,7 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
                 from .features import principal_wait  # here, so a feature that won't import stops no other command
 
                 if sorted(argv[1:]) not in ([], ["--fresh"], ["--fresh", "--now"]):
-                    print(usage, file=sys.stderr)
+                    print(help_text(command), file=sys.stderr)
                     return 2
                 if argv[1:] == ["--fresh"] and (why := principal_wait.keep_chat(engine, engine.store.state_path("principal"))):
                     raise ToolError(f"The Principal stays open, as {why}. Where the person asks for a restart anyway, run `workshop lead --fresh --now`.")

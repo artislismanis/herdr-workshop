@@ -157,8 +157,8 @@ def old_in_folders(root: Path) -> Iterator[str]:
 
 
 def broken(root: Path) -> Iterator[str]:
-    """Each run or state file that is empty, cut off or can't be read. It goes on past each one."""
-    for path in [*sorted((root / "runs").glob("*.json")), *sorted(root.glob("*.json")), *sorted(root.glob("workstreams/*/record.json"))]:
+    """Each state file that is empty, cut off or can't be read. It goes on past each one. Run files are `doctor.bad_runs`."""
+    for path in [*sorted(root.glob("*.json")), *sorted(root.glob("workstreams/*/record.json"))]:
         try:
             if not isinstance(json.loads(path.read_bytes()), dict):
                 raise ValueError("it holds no table")

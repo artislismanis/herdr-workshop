@@ -50,7 +50,7 @@ class Hidden(Case):
         return self.build(self.to_build(**kwargs))
 
     def ran(self, run, side, code, output="ran"):
-        log, finished = (hidden.command_file(self.kept(), f"proof-{side}", suffix) for suffix in ("log", "exit"))
+        log, finished = hidden.command_file(self.kept(), f"proof-{side}", "log"), self.records() / f"proof-{side}.exit"
         log.write_text(f"{output}\n", encoding="utf-8")
         finished.write_text(f"{code}\n", encoding="utf-8")
         return self.engine.advance(run)
@@ -62,7 +62,7 @@ class Hidden(Case):
         return self.tools.work / "tests" / name
 
     def file(self, name):
-        return (self.kept() / name).read_text(encoding="utf-8")
+        return self.engine.store.file(self.engine.store.load("repo", "DE-1"), name).read_text(encoding="utf-8")
 
 
 class Proved(Hidden):

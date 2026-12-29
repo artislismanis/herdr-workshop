@@ -170,7 +170,7 @@ class Saved(Case):
         run = self.at_qa({"qa": "x", "preflight": "login"})
         first = (run.command_pid, run.command_started)
         self.assertEqual((run.preflighting, run.command_started), (True, transcripts.started(run.command_pid)))
-        (self.engine.store.files(run) / "qa.preflight").write_text("0\n", encoding="utf-8")
+        self.engine.store.record(run, "qa.preflight").write_text("0\n", encoding="utf-8")
         self.engine.advance(run)
         run = self.load()
         self.assertFalse(run.preflighting)

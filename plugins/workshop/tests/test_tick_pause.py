@@ -399,13 +399,80 @@ class TimedTick(Ticks):
         self.runs("1", "2")
         self.walk()
         said = self.timed()
-        self.assertEqual(said, ["Held the lock for 22.0s, after a wait of 0.0s for it. Longest hold: 11.0s. Pauses: 1"])
+        self.assertEqual(len(said), 1)
+        self.assertRegex(said[0], r"^Held the lock for 22\.0s, after a wait of 0\.0s for it\. Longest hold: 11\.0s \(advance_all 11\.0s, .*wrap_up 0\.0s\)\. Pauses: 1$")
         self.assertIn("good", self.store.read(TICK_HEALTH))
+
+    def parts(self, said):
+        return said[0].partition(" (")[2].partition(").")[0].split(", ")
+
+    def takes(self, owner, name, seconds):
+        real = getattr(owner, name)
+
+        def slow(*a, **k):
+            self.at += seconds
+            return real(*a, **k)
+
+        self.patch(mock.patch.object(owner, name, slow))
+
+    def held_events(self):
+        return [(e["repo"], e["key"], e["seconds"], list(e["parts"].items())) for e in self.store.history() if e["type"] == "lock_held"]
+
+    def test_a_hold_over_several_parts_lists_them_the_longest_first_with_the_first_and_last(self):
+        self.takes(tick.looks, "taken", 2)
+        self.takes(tick.workstream_lead, "collect", 3)
+        self.phase("resume_answers", seconds=1, asks=False)
+        self.phase("restack_all", seconds=5, asks=False)
+        said = self.timed()
+        self.assertEqual(self.parts(said)[:4], ["restack_all 5.0s", "wrap_up 3.0s", "setup 2.0s", "resume_answers 1.0s"])
+        self.assertIn("Longest hold: 11.0s", said[0])
+        self.assertIn("forget_updates 0.0s", self.parts(said))
+
+    def test_a_part_split_by_a_pause_counts_only_the_seconds_of_that_hold(self):
+        self.runs("1", "2")
+
+        def turn(run):
+            self.slow(f"walk {run.key}", 11 if run.key == "1" else 20, lambda: self.command() if run.key == "1" else None)
+            return run
+
+        self.patch(mock.patch.object(self.engine, "end_if_merged", turn))
+        said = self.timed()
+        self.assertEqual(self.parts(said)[0], "advance_all 20.0s")
+        self.assertIn("Held the lock for 31.0s", said[0])
+        self.assertNotIn("retry_writes", said[0])
+
+    def test_the_wait_for_checks_in_a_merge_splits_its_part(self):
+        self.merges("a")
+
+        def finish(engine, cfg, url, pending):
+            self.at += 4
+            with launch.unlocked():
+                self.at += 100
+            self.at += 30
+
+        self.patch(mock.patch.object(merging, "_finish_or_end", finish))
+        said = self.timed()
+        self.assertEqual(self.parts(said)[0], "finish_merges 30.0s")
+        self.assertIn("Longest hold: 30.0s", said[0])
+
+    def test_a_hold_of_50_seconds_logs_its_parts_once(self):
+        self.phase("check_approvals", seconds=40, asks=False)
+        self.phase("restack_all", seconds=10, asks=False)
+        self.timed()
+        [(repo, key, seconds, parts)] = self.held_events()
+        self.assertEqual((repo, key, seconds, parts[:2]), ("workshop", "lock", 50.0, [("check_approvals", 40.0), ("restack_all", 10.0)]))
+
+    def test_a_shorter_hold_logs_no_event(self):
+        self.phase("check_approvals", seconds=49.9, asks=False)
+        self.timed()
+        self.assertEqual(self.held_events(), [])
 
     def test_one_that_ends_in_a_pause_counts_as_one_with_no_lock(self):
         self.phase("check_approvals", act=lambda: setattr(self, "code", "new"))
         said = self.timed()
-        self.assertEqual(said, ["Held the lock for 11.0s, after a wait of 0.0s for it. Longest hold: 11.0s. Pauses: 1"])
+        self.assertEqual(len(said), 1)
+        self.assertRegex(said[0], r"Longest hold: 11\.0s \(check_approvals 11\.0s, [^)]*\)\. Pauses: 1$")
+        self.assertNotIn("finish_merges", said[0])
         self.assertEqual(self.store.read(TICK_HEALTH), {})
         for name, ran in (self.outside | self.after).items():
             self.assertEqual(ran.call_count, 1, name)
@@ -539,6 +606,22 @@ class AnyOrder(Ticks):
         turn, through = super().tick()
         self.paused += turn.pauses
         return turn, through
+
+    def test_the_parts_add_up_to_the_longest_hold(self):
+        for seed in self.seeds():
+            self.scenario(seed, lambda: None)
+            self.patch(mock.patch.object(tick, "start_ready"))
+
+            def finish(engine, cfg, url, pending):
+                self.at += self.random.uniform(0, 40)
+                with launch.unlocked():
+                    self.at += self.random.uniform(0, 40)
+                self.at += self.random.uniform(0, 40)
+
+            self.patch(mock.patch.object(merging, "_finish_or_end", finish))
+            turn, _ = self.tick()
+            self.assertAlmostEqual(sum(seconds for _, seconds in turn.parts), turn.longest)
+            self.assertEqual(turn.parts, sorted(turn.parts, key=lambda one: -one[1]))
 
     def test_no_pause_comes_while_the_tick_has_the_landing_lock(self):
         for seed in self.seeds():

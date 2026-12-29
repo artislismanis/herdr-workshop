@@ -255,7 +255,7 @@ class Clock(Home):
             cli.timed_tick(engine, {"repos": {}}, self.root)
         held = [line for line in out.getvalue().splitlines() if line.startswith("Held the lock for")]
         self.assertEqual(len(held), 1)
-        self.assertRegex(held[0], r"^Held the lock for 10\.0s, after a wait of 60\.\ds for it\. Longest hold: 7\.0s\. Pauses: 1$")
+        self.assertRegex(held[0], r"^Held the lock for 10\.0s, after a wait of 60\.\ds for it\. Longest hold: 7\.0s \(setup 7\.0s\)\. Pauses: 1$")
 
 
 class AnyOrder(unittest.TestCase):

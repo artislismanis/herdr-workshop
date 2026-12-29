@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 from urllib.parse import quote
 
-from . import cost, etags, features, gh_login, hidden, leaks, livecheck, pack, prs, pushes, scanners, spacing, system, transcripts, workstreams
+from . import cost, etags, features, gh_login, hidden, leaks, livecheck, pack, prs, pushes, record_files, scanners, spacing, system, transcripts, workstreams
 from .acting import parents
 from .commit_check import added_lines, leaked_lines, lines_at, unquoted
 from .gh_login import TOKEN_KEYS, token_env
@@ -720,6 +720,7 @@ class RunFolder(NamedTuple):
     path: Path
     checker: bool = False
     check: str = ""  # the folder name of this run's own second check
+    records: Path | None = None  # the folder of the files workshop decides from, which it may read
 
 
 def _checks_over(state: Path) -> set[str]:
@@ -773,9 +774,9 @@ def _check_rules(states: list[Path], mine: RunFolder | None) -> list[str]:
     return [rule for folder in others for rule in _folder_rules(folder, own)]
 
 
-def _widest(paths: list[Path]) -> list[Path]:
-    """The paths less each one that another takes in with a *, as in a Bash rule, where a * crosses /."""
-    return [path for path in paths if not any(wide != path and _glob(str(wide), str(path)) for wide in paths)]
+def _widest(paths: list[Path], in_name: bool = False) -> list[Path]:
+    """The paths less each one that another takes in with a *. In a Bash rule a * crosses /. In an Edit rule it stays in one name, as `in_name` asks."""
+    return [path for path in paths if not any(wide != path and (path.match(str(wide)) if in_name else _glob(str(wide), str(path))) for wide in paths)]
 
 
 def _state_bash(path: Path, folder: bool, checks: Path | None) -> list[str]:
@@ -794,7 +795,7 @@ def own_folder_rules(work: Path | None = None, whole_state: bool = False, run_fo
 
     outer = os.environ.get(livecheck.OUTER_CONFIG), os.environ.get(livecheck.OUTER_STATE)
     homes = [(config_path(), state_root())] + ([(Path(outer[0]), Path(outer[1]))] if all(outer) else [])
-    folders, files, states, moves, checks = [suite.line_root()], [], [], [], None
+    folders, files, states, moves, records, checks = [suite.line_root()], [], [], [], [], None
     for seen, (config, state) in enumerate(homes):
         state = Path(os.path.abspath(state))
         keep = [state, Path.home(), *([work] if work else [])]
@@ -805,6 +806,7 @@ def own_folder_rules(work: Path | None = None, whole_state: bool = False, run_fo
             elif not number:  # config.toml sits in a folder that holds more than your settings
                 files.append(Path(os.path.abspath(config)))
         folders += [state / "agent-settings", state / "principal", state / workstreams.FOLDER]
+        records.append(state / record_files.FOLDER)
         files.append(state / "events.jsonl")
         if not seen:
             folders.append(state / "live-checks")
@@ -814,6 +816,7 @@ def own_folder_rules(work: Path | None = None, whole_state: bool = False, run_fo
             files += [here / name for name in livecheck.GUARDED] + [state / "live-checks" / "*" / name for name in livecheck.GUARDED]
             other = state / "live-checks" / "*" / "state" / "workshop"  # the state of every check, which a check beside this one must not edit
             folders += [other / "agent-settings", other / "principal", other / workstreams.FOLDER]
+            records.append(other / record_files.FOLDER)
             files += [other / "events.jsonl", other / "lock"]
             states.append(other)
             moves += [state / "live-checks", state / "live-checks" / "*"]  # a check folder moved out is under no deny, so it can't be moved or removed
@@ -821,14 +824,15 @@ def own_folder_rules(work: Path | None = None, whole_state: bool = False, run_fo
         folders += [state] if whole_state else []
     folders = [f for f in dict.fromkeys(folders) if not any(f != other and f.is_relative_to(other) for other in folders)]
     return list(dict.fromkeys([
-        *(f"Edit(/{folder}/**)" for folder in folders),
-        *(f"Edit(/{file})" for file in files),
+        *(f"Edit(/{folder}/**)" for folder in _widest([*folders, *records], in_name=True)),
+        *(f"Edit(/{file})" for file in files if file.name == "check.json" or file in _widest(files, in_name=True)),
         # Edit only, as a Bash rule's * crosses /, so these would take in the run folders.
         *(f"Edit(/{state}/{name})" for state in states for name in ("*.json", "*.jsonl", "lock", "runs/*.json", f"{etags.FOLDER}/**", f"runs/*/{work_item_copy.FILE}")),
         # Any command that names a saved answer or a copy of a work item, however the path starts. Short, as auto mode limits the size of the rules.
         *(f"Bash(*workshop/{name})" for name in (f"{etags.FOLDER}/*", etags.FOLDER, f"{etags.FOLDER} *", f"runs/*/{work_item_copy.FILE}*")),
         *(f"Read(/{state}/runs/*/{work_item_copy.FILE})" for state in states),
         *_check_bash("workshop/audit.json"),  # the decision log and its record in one, and few for the same reason
+        *_check_bash(f"workshop/{record_files.FOLDER}"),
         *(rule for folder in _widest(folders) for rule in _state_bash(folder, True, checks)),
         *(rule for file in _widest(files) for rule in _state_bash(file, False, checks)),
         *(f"Bash({verb} *{spelled}{end})" for state in _widest([*states, *moves]) for spelled in _spellings(state) for verb in ("rm", "mv") for end in ("", "/", " *", "/ *")),
@@ -1032,7 +1036,13 @@ def agent_settings(work: Path | None = None, servers: list[str] | None = None, b
     gh = [*DENY, *GH_GROUPED, *(ISSUE_WRITES if issues else ())]
     rules = [*gh, *gh_wrapped(gh), *(KILLS if kills else ()), *pushes, *edits, *resets, *(acting_rules(grant) if acting else ()), *(read_only_rules() if changes_nothing else ()), *own_folder_rules(work, changes_nothing, run_folder, principal)]
     deny = behind_suite(uncovered(unlifted(rules, AGENT_ALLOW))) + token_file_rules() + ([] if servers else ["mcp__*"])
-    return {"permissions": {"deny": deny}, "hooks": hide_hooks(), "allowedMcpServers": [{"serverUrl" if "://" in s else "serverName": s} for s in servers or []]}
+    allow = {"allow": [read_rule(run_folder.records)]} if run_folder and run_folder.records else {}
+    return {"permissions": {"deny": deny} | allow,"hooks": hide_hooks(), "allowedMcpServers": [{"serverUrl" if "://" in s else "serverName": s} for s in servers or []]}
+
+
+def read_rule(folder: Path) -> str:
+    """Lets an agent read all under a folder outside its checkout, with no `--add-dir` and so no trust question."""
+    return f"Read(/{folder}/**)"
 
 
 def token_file_rules() -> list[str]:
@@ -1257,7 +1267,10 @@ def keep_on_resume(work: Path, model: str, advisor: str, before: str | None = No
     named = _folder_rules(run_folder.path, Path()) if run_folder else []  # as an agent with a mark in its own folder name was refused it
     spared = {*own_folder_rules(work), *named} - set(own_folder_rules(work, run_folder=run_folder))
     kept = [rule for rule in kept if rule not in acting | spared]
-    rules["deny"] = list(dict.fromkeys([*kept, *agent_settings(work, servers, base, acting=False, run_folder=run_folder)["permissions"]["deny"]]))
+    made = agent_settings(work, servers, base, acting=False, run_folder=run_folder)["permissions"]
+    rules["deny"] = list(dict.fromkeys([*kept, *made["deny"]]))
+    if "allow" in made:
+        rules["allow"] = list(dict.fromkeys([*rules.get("allow", []), *made["allow"]]))
     found["allowedMcpServers"] = []
     found = with_session_hook(with_token(with_launch(found, launch), env or {}, new_session), hook)
     found.get("env", {}).pop(system.MARK, None)  # for the agent as started only: here it would reach the worktree's other agents
@@ -1297,6 +1310,12 @@ def _herdr_code(done: subprocess.CompletedProcess[str]) -> str:
 def about_one(code: str) -> bool:
     """Whether herdr's error code is an answer about one agent or pane, as `agent_target_ambiguous` is, and not a sign that herdr as a whole can't answer."""
     return code.startswith(("agent_", "pane_"))
+
+
+def _hunk_in_front(found: dict[str, Any]) -> int:
+    """The pid of a `hunk` that leads the front of a pane, or 0. What it started has another pid."""
+    front = found["foreground_process_group_id"]
+    return next((p["pid"] for p in found["foreground_processes"] if p["pid"] == front and p["name"] == "hunk"), 0)
 
 
 SCRATCHPAD = re.compile(r"claude-(\d+)/s/[^/]+")
@@ -2239,15 +2258,44 @@ class Tools:
         # No --force: wt refuses a dirty worktree and keeps an unmerged branch, the same as the key.
         run("wt", "remove", "--foreground", "--yes", "-C", str(repo), *(["--no-delete-branch"] if keep_branch else []), str(work), timeout=LONG_LIMIT, plain_io=True)
 
-    def processes_in(self, work: Path, panes: Sequence[str] = ()) -> list[str]:
-        """What runs in a folder, less the shell of each pane and the idle Claude agent in front of it. What those started counts. This command and what launched it don't."""
-        spared = {os.getpid(), *(pid for pid, _ in parents())}
+    def processes_in(self, work: Path, panes: Sequence[str] = (), reviews: Sequence[str] = ()) -> list[str]:
+        """What runs in a folder, less the shell of each pane and the idle Claude agent in front of it. A review pane loses its shell, the `hunk` in front and the daemon it started. What those started counts. In a review pane it counts whatever its folder, as it closes with the pane. This command and what launched it don't."""
+        spared, shells = {os.getpid(), *(pid for pid, _ in parents())}, []
         for pane in panes:
             if self.pane_exists(pane):
-                found = run_json("herdr", "pane", "process-info", "--pane", pane)["result"]["process_info"]
+                found = self._process_info(pane)
                 front = found["foreground_process_group_id"]
                 spared |= {found["shell_pid"], *(p["pid"] for p in found["foreground_processes"] if p["pid"] == front and p["name"] == "claude" and not self.pane_agent_active(pane))}
-        return system.working_in(work, spared)
+        for pane in reviews:
+            if self.pane_exists(pane):
+                found = self._process_info(pane)
+                shells.append(found["shell_pid"])
+                spared |= {found["shell_pid"], _hunk_in_front(found)}
+        return [*system.working_in(work, spared, daemons=reviews), *(one for shell in shells for one in system.in_session(shell, spared))]
+
+    def review_panes(self, pane: str, work: Path, branch: str, saved: Sequence[str]) -> list[str]:
+        """The review panes of a run, in the workspace of `pane`: features/leftovers.md. Each saved one, there or gone. Where none is saved, each that runs what `open_review` types."""
+        if not pane:
+            return []
+        if saved:
+            return sorted({one for one in saved if one.split(":")[0] == pane.split(":")[0]})
+        return sorted(one for one in self._panes_in(pane) if self._shows_review(one, work, branch))
+
+    def _shows_review(self, pane: str, work: Path, branch: str) -> bool:
+        found = self._process_info(pane)
+        shell, hunk = found["shell_pid"], _hunk_in_front(found)
+        if not hunk or hunk == shell:
+            return False
+        try:
+            args = Path(f"/proc/{hunk}/cmdline").read_bytes().decode(errors="replace").split("\0")[1:-1]
+            folder = Path(os.readlink(f"/proc/{shell}/cwd"))
+        except (FileNotFoundError, ProcessLookupError):  # it ended while we looked
+            return False
+        against = args[1] if len(args) == 2 and args[0] == "diff" else ""
+        return bool(against == f"origin/{branch}" or re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", against)) and folder.is_relative_to(work.resolve())
+
+    def _process_info(self, pane: str) -> dict[str, Any]:
+        return run_json("herdr", "pane", "process-info", "--pane", pane)["result"]["process_info"]
 
     def back_to_board(self, pane: str) -> None:
         """Closing the workspace you're in would drop you on whichever is next. Anywhere else, you stay put."""
@@ -2266,14 +2314,18 @@ class Tools:
                 raise
 
     def panes_beside(self, panes: Sequence[str]) -> bool:
-        """Whether their workspace holds any other pane. One that's gone holds none."""
+        """Whether their workspace holds any other pane."""
+        return any(one not in panes for one in self._panes_in(panes[0]))
+
+    def _panes_in(self, pane: str) -> list[str]:
+        """Each pane of the workspace this one is in. A workspace that's gone holds none."""
         try:
-            found = run_json("herdr", "pane", "list", "--workspace", panes[0].split(":")[0])["result"]["panes"]
+            found = run_json("herdr", "pane", "list", "--workspace", pane.split(":")[0])["result"]["panes"]
         except ToolError as failed:
             if "workspace_not_found" in str(failed):
-                return False
+                return []
             raise
-        return any(pane["pane_id"] not in panes for pane in found)
+        return [one["pane_id"] for one in found]
 
     def pane_alive(self, pane: str) -> bool:
         return herdr_run(["herdr", "pane", "get", pane], capture_output=True).returncode == 0
@@ -2293,12 +2345,14 @@ class Tools:
     def close_pane(self, pane: str) -> None:
         herdr_run(["herdr", "pane", "close", pane], capture_output=True)
 
-    def open_review(self, pane: str, work: Path, against: str, reload: bool = False) -> list[dict[str, Any]]:
-        """Opens hunk beside the agent, or reuses a review already open, and returns its files."""
+    def open_review(self, pane: str, work: Path, against: str, reload: bool = False, made: Callable[[str], None] = lambda new: None) -> list[dict[str, Any]]:
+        """Opens hunk beside the agent, or reuses a review already open, and returns its files. `made` gets the id of a pane this splits."""
         if reload and self.review_open(work):
             run("hunk", "session", "reload", "--repo", str(work), "--", "diff", against)
         if not self.review_open(work):
-            run("herdr", "pane", "run", self.split(pane, work), f"hunk diff {against}")
+            new = self.split(pane, work)
+            made(new)  # ahead of hunk, as the pane stays where hunk fails
+            run("herdr", "pane", "run", new, f"hunk diff {shlex.quote(against)}")
             for _ in range(REVIEW_WAIT):
                 if self.review_open(work):
                     break
@@ -2595,7 +2649,7 @@ class Tools:
         path.rename(aside)
         return subprocess.Popen(["rm", "-rf", "--", str(aside)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
 
-    def talk(self, pane: str, files: Path, text: str, local: dict[str, Any] | None = None) -> None:
+    def talk(self, pane: str, files: Path, text: str, records: Path | None = None, local: dict[str, Any] | None = None) -> None:
         """A plain Claude session for you to talk to, not a step agent, so the run never waits on it."""
         # The prompt first: --add-dir takes several folders, and would take the prompt for one.
         # Flags only: this can run in your main checkout, whose settings are yours.
@@ -2605,6 +2659,8 @@ class Tools:
         if local is not None:  # lists from all settings add up, so a flag can't take back what the local file leaves out
             settings, extra = laid_over(local, settings), f"{extra} --setting-sources user,project"
         settings = with_guard(settings, flag)
+        if records:
+            settings["permissions"]["allow"] = list(dict.fromkeys([*settings["permissions"].get("allow", []), read_rule(records)]))
         run("herdr", "pane", "run", pane, f"claude {shlex.quote(text)} --add-dir {shlex.quote(str(files))} --settings {settings_file(flag, settings)}{extra}", env=clean_env())
 
     def _clear_offer(self, name: str) -> None:

@@ -1,6 +1,7 @@
 """A pick that settles a design leaves the queue to a question of its own: features/gate_pick.md."""
 
 import isolation  # noqa: F401
+import curses
 import sys
 import unittest
 from pathlib import Path
@@ -314,6 +315,7 @@ class Answers(Planning):
         board.begin_note(board.principal_ask(row))
         self.assertEqual([label for label, _, _ in board.asking.options], ["Queue it", "Leave it designed"])
         board.send = lambda *args, **more: sent.append((args, more["stop"]))
+        board.press(curses.KEY_DOWN)
         board.press(10)
         [(args, stop)] = sent
         number = str(self.questions()[0].number)
