@@ -12,7 +12,8 @@ LINES = ("Reached by", "Costs", "Caused by")
 ALWAYS = ("done line", "security", "data", "empty test")
 # The line of a prompt that says it asks for these. A prompt sent before it did must turn nothing into a note.
 ASKED = "This holds for each finding that this prompt calls `blocking`. Workshop reads these lines, and turns a finding that lacks them into a `note`."
-SAID = re.compile(rf"^[-*+\s]*[*_`]*({'|'.join(LINES)}|Always blocks)[*_`]*:[*_`]*\s*(.*[^\W_].*)$", re.IGNORECASE)
+MARKS = r"^((?:[-*+>\s]|\d+[.)](?=\s))*)"  # what can stand before a name: bullets, numbers and quote marks
+SAID = re.compile(rf"{MARKS}[*_`]*({'|'.join(LINES)}|Always blocks)[*_`]*:[*_`]*\s*(.*[^\W_].*)$", re.IGNORECASE)
 VALUE = re.compile(rf"(?<![^\W_])({'|'.join(ALWAYS)})(?![^\W_])", re.IGNORECASE)
 SECURITY = re.compile(r"[\W_]*security(?![^\W_])", re.IGNORECASE)
 
@@ -39,7 +40,8 @@ def lacking(text: str) -> dict[str, str]:
 def _said(block: str) -> list[tuple[str, str]]:
     lines = block.splitlines()
     code = fenced(lines)
-    return [(match[1].lower(), match[2]) for number, line in enumerate(lines) if number not in code and (match := SAID.match(line))]
+    marked = fenced(["" if number in code else re.sub(MARKS, "", line) for number, line in enumerate(lines)])  # a code block that opens behind a quote or number mark
+    return [(match[2].lower(), match[3]) for number, line in enumerate(lines) if number not in code and (match := SAID.match(line)) and not (number in marked and re.search(r"[>\d]", match[1]))]
 
 
 EVENTS = {

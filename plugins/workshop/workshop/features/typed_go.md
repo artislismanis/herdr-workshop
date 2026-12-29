@@ -1,0 +1,91 @@
+## A go you type in the Principal chat
+
+Type the action and the item in the Principal chat, and that is your go. A hook reads each message before the model does. It matches the fixed words below and saves the go. Then it gives the Principal the one command to run.
+
+| You type | What it lets the Principal do |
+| --- | --- |
+| `queue #12` | Queue that work item, whatever the `queue` list holds |
+| `approve #12` | Say yes at the gate, where `workshop approve` with no words would |
+| `send back #12: <change>` | Send the gate back with your change, which runs to the end of the message |
+| `#12 waiting on data` | Pick that option of the gate, by [the rules for typed words](../../../../docs/reference/commands.md#how-typed-words-pick-an-option) |
+| `merge #12` | Merge PR 12, or the one open PR of work item 12, by [the rules below](#a-merge-you-type) |
+| `no #12`, `please don't merge #12` or `wait with #12 and #13` | Nothing. [It takes back](#taking-a-go-back) each unused go for those items, a click too |
+
+- Capitals don't matter. `yes`, `ok`, `please` and `thanks` can stand before a go on the same line. They can follow `queue`, `approve` or `merge` too.
+- One message can hold several goes. Put each on its own line. `queue`, `approve` and `merge` can share one, with a comma or `and` between them.
+- Workshop saves all the goes of a message or none. Each line that isn't blank has to be a go that counts. [Each line has to count](#each-line-has-to-count) has the forms that fail.
+- `yes` alone, a question and `merge #12 once CI is green` save nothing.
+- The hook never stops or changes your message. It calls GitHub only where the message holds a go.
+
+### Each line has to count
+
+One line that is no go stops every go in the message. The reply says so where another line is one. `merge #12` with `#13 has to go in first` under it merges nothing. Workshop checks each line before it saves anything. Type the goes again in a message of their own. Each of these stops them all:
+
+- Other words, on any line and about any item. A line of `yes` or `thanks` alone counts as other words.
+- An option that the gate doesn't have, or an item with no gate.
+- An item that workshop can't find, or one that is closed.
+- Two goes for one gate, such as `approve #12` with `send back #12: split it`.
+- A go with [a word of refusal or delay](#taking-a-go-back) beside it.
+
+A change after `send back` runs to the end. Over several lines, it can have no other go above it or in it.
+
+Plain talk gets no reply, such as `#12 is broken` with no gate on 12.
+
+### Taking a go back
+
+Name the item, with one word of refusal or delay anywhere in the message. Workshop then takes back the unused go of each item named. The reply lists them. A go taken back by mistake costs you one more message.
+
+- The words are `no`, `nope`, `not`, `dont`, `never`, `stop`, `wait`, `hold` and `cancel`. So are `pause`, `delay`, `later`, `until`, `skip`, `undo` and any word that ends in `n't`.
+- Name an item as `#12`, `my-app#12`, `my-app/12` or by its link. A bare `stop` takes nothing back, and the hook says nothing.
+- Words in a marked paste don't count. Nor do words in the change after `send back`, in a link or in a name such as `my-app/no-cache`.
+- An option of a gate can hold such a word, as in `#12 do not split it`. That still picks the option, where the message holds that option alone.
+- A go that was used already stays used, and the reply says so.
+
+### A number has to fit one repo
+
+A bare number fits a repo with an open work item, an open PR or a live run of that number. Where it fits two repos, workshop saves nothing and the reply gives their names. Type `queue my-app#12` or `queue my-app/12` then. It also saves nothing where it can't read one of your repos.
+
+### How long a typed go lasts
+
+- It counts once, within 24 hours. It counts again only where its command failed.
+- A new question, option, title, size or risk ends it. That holds for a merge that waits for its checks too. Type the go again, in the same turn if you like.
+- A command that dies halfway has used its go. Type it again.
+- It counts for what it says alone. Changed hooks, a committed secret and an edit to a protected file still wait for the board or your terminal.
+
+### A merge you type
+
+`merge #12` stands in for the `merge` list of [the table](without_me.md) and for `merge` in `[operator] act`. It merges a high-risk PR, one with no rating and one that changes a [key file](key_files.md) or CI.
+
+The number of a work item needs exactly one open PR. A run must have opened that PR. If not, its author must have a part in the repo, as anyone can write "closes #12". Where one of these fails, workshop saves nothing and says why. Type the number of the PR then, which works for any open PR.
+
+The go lifts the rating and the key files alone. It can tighten a merge that already waits. The holds below then apply, even if you started that merge with `M`. Each of these stops it. Workshop looks when the command runs and again after the checks:
+
+- A failed or missing check, or [a second check](second_check.md) that didn't pass.
+- Requested changes, a missing approval, an open thread or a run that hasn't finished.
+- An open decision that names the PR, or a `security` step passed by hand.
+
+The go is for the PR you name. In a stack, each layer below needs its own go or has to pass the table. A waiting merge higher up can leave out your go for a lower layer. The command then fails and names that go. It still counts, so the Principal can run its command.
+
+A new commit ends the go, a conflict fix by workshop too. An update that workshop made from the base doesn't, where its files are those of a clean merge. A new typed go lifts an earlier `workshop merge-cancel`. To end a merge that waits for its checks, use `merge-cancel`, as `no #12` takes back an unused go alone.
+
+### What proves you typed it
+
+Claude Code marks each message in the transcript of the chat with who sent it. The command reads what came after the hook ran. It needs the same words there, in a message with the mark of a person. A scheduled prompt, a task notice, a helper or another session has another mark or none. Where the proof is missing, the command refuses. For a queue or a gate, it says to open the question box. For a merge, type the go again or press `M`.
+
+Claude Code puts tags round a paste of four lines or more. It does the same from about 800 letters. Workshop saves nothing from a message with those tags. A shorter paste has no mark, so it counts if every word of the message is part of a go.
+
+A message you type while the Principal works counts too. Claude Code can join two waiting messages into one. The transcript then doesn't say who sent each part. A go in a joined message doesn't count. The reply asks you to type it again by itself.
+
+The Principal is refused writes to the saved go and to the transcript. It is refused `workshop typed-go` too, which is the command of the hook. [Limits of the guard](without_me.md#limits-of-the-guard) says what gets past that.
+
+### Which chats have it
+
+The Principal chat alone has the hook. A chat keeps the hooks it opened with. After an update, open a fresh one with `workshop lead --fresh`. Your other sessions need [a click](without_me.md#settling-a-gate-on-your-click). `start`, `retry`, `override`, `drop` and `decide` take no typed go.
+
+### The log of each go
+
+Workshop writes a `go_ended` line to `events.jsonl` for each go it used or took back. The line has the command, your words and `typed` or `click`. Workshop hides tokens in your words, and the line stays on this machine. At a gate, `typed` is also the source in [the decision log](audit.md#who-gave-the-answer) and in `answers.jsonl`. This counts the goes by source:
+
+```bash
+jq -rs 'map(select(.type == "go_ended")) | group_by([.how, .source]) | .[] | "\(.[0].how) \(.[0].source) \(length)"' ~/.local/state/workshop/events.jsonl
+```

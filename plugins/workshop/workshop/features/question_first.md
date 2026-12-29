@@ -8,6 +8,7 @@ It has these parts, in this order:
 
 - [The short text](#the-short-text) of the decision.
 - A line with the rows that only the card on `a` has, such as `Drop it`. Then the work item.
+- Why workshop can't tell whose the row is, so it is yours.
 - The keys.
 - A line marked `Steps, log and cost`. The rest of the detail is folded under it.
 
@@ -72,7 +73,7 @@ That run can have no question. You then see its state without options, and the l
 - The run is at work. No keys show.
 - The run is a fix, and you gave your go on the PRs it lists. `a` still opens its card. The keys show at the top.
 
-Other runs on the PR can wait for you too. `workshop needs-you` lists their questions.
+In both cases one other run can still wait for you. `workshop needs-you` lists its question. Where two or more runs wait, [each has its own row](../../../../docs/reference/board.md#a-row-for-each-decision).
 
 A drafted reply has a question and no keys. A red base is the one exception. Its row has the question on the base. A run that waits on the PR doesn't change that.
 

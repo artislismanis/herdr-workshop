@@ -34,7 +34,7 @@ BOTH = {"merge": ["S-low", "M-low"], "admin": ["S-low"]}
 WAITS = {"approved": "a1", "from": "a1", "base": "b1", "branch": "main", "checks": ["ci"], "since": 0.0, "rounds": 0, "run": "", "ready": True}
 
 
-class Merges(Case):
+class Landing(Case):
     """A run's PR, green and not approved, in a repo with `merge = "admin"`. Its work item started as S-low and has those labels."""
 
     def setUp(self):
@@ -75,6 +75,8 @@ class Merges(Case):
             self.go(table, **how)
         self.assertEqual(self.merged, [])
 
+
+class Merges(Landing):
     def test_a_repo_with_no_table_merges_for_a_person_alone(self):
         self.refuses("waits for you: repos.repo.without_me allows no merge", None)
         self.go(None, person=True)

@@ -19,7 +19,7 @@ Four faults always block and need none of the three. The body then has the line 
 
 The second check has one exception. Where a done line goes against [your answer to the run](second_check.md#the-answers-a-check-reads), a miss of that line is a `note`. The other three still block, unless your answer settles that same point.
 
-The prompts ask for the value alone. Workshop also takes it with other words, as in `Always blocks: security (path traversal)`. An `Always blocks:` line with none of these values counts for nothing. A line can be bold or a bullet. One in a code block doesn't count.
+The prompts ask for the value alone. Workshop also takes it with other words, as in `Always blocks: security (path traversal)`. An `Always blocks:` line with none of these values counts for nothing. Each of the four lines can be bold, a bullet, a numbered item or a quote. It can be more than one of these, as in `> 1. Always blocks: security`. It doesn't count with other words first, or in a code block.
 
 ### A finding that shows no reason becomes a note
 
