@@ -147,14 +147,34 @@ class ShortStart(unittest.TestCase):
         self.assertEqual(self.slept.call_args_list, [mock.call(3)] * 6)
 
     def test_plugin_skills_take_turns_at_each_new_chat_and_never_at_a_summary_or_resume(self):
+        """Claude Code reads plugins once, as a chat starts. So the tab sets them ahead of that, and no start hook changes them."""
         out = dict.fromkeys(["docs@m", "notes@m"], False)
         seen = []
-        for source, session in (("startup", "s1"), ("compact", "s1"), ("resume", "s1"), ("clear", "s2"), ("startup", "s3"), ("startup", "s3"), ("startup", "s4")):
+        rows = ((0, "startup", "s1"), (0, "compact", "s1"), (0, "resume", "s1"), (0, "clear", "s2"), (1, "startup", "s3"), (0, "compact", "s3"), (0, "resume", "s3"), (2, "startup", "s4"), (0, "startup", "s5"), (1, "startup", "s6"))
+        for opens, source, session in rows:  # the tab of s4 is opened twice, and s5 starts by hand with no tab
+            for _ in range(opens):
+                self.open()
+            before = self.local().get("enabledPlugins")
             self.stretch(source, session)
-            seen.append(self.local().get("enabledPlugins"))
-        self.assertEqual(seen, [out, out, out, out, None, None, out])
-        self.start("compact", "s4")
-        self.assertEqual([one["plugins_out"] for one in self.logged()], [False, False, False, True, True, False])
+            self.assertEqual(self.local().get("enabledPlugins"), before, (source, session))
+            seen.append(before)
+        self.assertEqual(seen, [None, None, None, None, out, out, out, None, None, out])
+        self.start("compact", "s6")
+        self.assertEqual([one["plugins_out"] for one in self.logged()], [False, False, False, True, True, False, False, True])
+
+    def test_a_tab_that_takes_up_the_last_chat_keeps_its_plugins(self):
+        for session, plugins in (("s1", None), ("s2", {"docs@m": False, "notes@m": False})):
+            with self.subTest(session):
+                self.stretch("startup", session)
+                self.assertEqual(self.local().get("enabledPlugins"), plugins)
+                with mock.patch.object(first_use_trial.transcripts, "transcripts", return_value=self.home):
+                    self.open(talked=True)
+                self.assertEqual(self.local().get("enabledPlugins"), plugins)
+                self.start("resume", session)
+                self.assertEqual(self.local().get("enabledPlugins"), plugins)
+                for path in (self.claude / "projects").glob("*/*.jsonl"):
+                    path.unlink()
+                self.open()
 
     def test_the_hook_runs_no_program(self):
         with mock.patch.object(subprocess, "Popen", side_effect=AssertionError("ran")), mock.patch.object(os, "system", side_effect=AssertionError("ran")):
@@ -172,9 +192,7 @@ class ShortStart(unittest.TestCase):
                     self.open(tag)
                     opening = (self.brief(), (self.principal / ".claude" / "settings.local.json").read_bytes(), self.skills())
                     self.start()
-                    now = self.local()
-                    now.pop("enabledPlugins", None)  # the turn of the next new chat
-                    found.append((opening, self.brief(), (json.dumps(now, indent=2) + "\n").encode()))
+                    found.append((opening, self.brief(), (self.principal / ".claude" / "settings.local.json").read_bytes()))
                 self.assertEqual(found[0], found[1])
 
     def test_off_a_tab_writes_as_the_old_code_did(self):
@@ -463,6 +481,7 @@ class ShortStart(unittest.TestCase):
     def test_the_plugin_of_the_prose_skill_stays_on(self):
         (self.home / "config.toml").write_text('prose_skill = "docs:use"\n[principal]\nshort_start_trial = true\n[repos]\n', encoding="utf-8")
         self.stretch("startup")
+        self.open()
         self.assertEqual(self.local()["enabledPlugins"], {"notes@m": False})
 
     def test_the_setting_takes_true_or_false(self):

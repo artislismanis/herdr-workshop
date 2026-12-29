@@ -104,9 +104,8 @@ def _turn(cfg: Mapping[str, Any], event: Mapping[str, Any]) -> bool:
         version = after(_last(store), (first, short))
         mine: dict[str, Any] = {}
         if short:
-            out = store.read(short_start.STATE).get("out", False) if new_chat else had.get("out", False)
-            turn = not out if new_chat else None  # the plugins take turns at each new chat, for the one after it
-            expect = short_start.apply(store, cfg, home, _shorter(version), turn, [path, *(Path(chat["transcript"]) for chat in ended)], turn)
+            out = short_start.plugins_out(store) if new_chat else had.get("out", False)
+            expect = short_start.apply(store, cfg, home, _shorter(version), chats=[path, *(Path(chat["transcript"]) for chat in ended)])
             if _shorter(version) and not expect["shorter"]:
                 version = f"{_version(version)}+today"
             mine = {"expect": expect, "out": out, "first_use_off": not first}
@@ -127,8 +126,7 @@ def opened(brief: str, goes_on: bool) -> None:
             short_start.drop(store, home)
             return
         with _held(store):
-            record = store.read(short_start.STATE) | {"brief": brief}
-            store.write(short_start.STATE, record)
+            store.write(short_start.STATE, store.read(short_start.STATE) | {"brief": brief})
             chats = store.read(STATE)
             talks = sorted(transcripts.transcripts(home).glob("*.jsonl"), key=lambda path: path.stat().st_mtime)[-1:]
             if goes_on:
@@ -136,7 +134,8 @@ def opened(brief: str, goes_on: bool) -> None:
                 shorter, out = _shorter(chat.get("version", "")), chat.get("out", False)
             else:  # the turn its start hook will take, once it has logged the open stretch
                 last = next((chat["version"] for chat in chats.values() if chat["open"] and _event(store, cfg, chat)), _last(store))
-                shorter, out = _shorter(after(last, (_on(cfg), True))), record.get("out", False)
+                newest = next(reversed(chats.values()), {})
+                shorter, out = _shorter(after(last, (_on(cfg), True))), not newest.get("out", True)
             short_start.apply(store, cfg, home, shorter, out, talks)
     except FAULTS as failed:
         print(f"workshop: the shorter start trial failed, so the Principal may start as today: {failed}", file=sys.stderr)

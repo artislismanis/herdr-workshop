@@ -30,9 +30,11 @@ Workshop learns skill names from `~/.claude/skills` and from chats of the Princi
 
 ## Plugin skills
 
-For every other new chat, workshop turns off each plugin of skills alone. It never turns off a plugin with hooks, as a hook can be a guard. It keeps on a plugin with agents, commands or servers. It keeps on the plugin of your `prose_skill` too.
+Plugins take turns at each new chat the Principal tab opens. Every other one has each plugin of skills alone turned off. It never turns off a plugin with hooks, as a hook can be a guard. It keeps on a plugin with agents, commands or servers. It keeps on the plugin of your `prose_skill` too.
 
-This turn is apart from `today` and `shorter`. A `today` stretch can hold the setting that turns plugins off. It takes effect at the next new chat.
+This turn is apart from `today` and `shorter`. A `today` stretch can run in a chat with plugins off.
+
+With the trial on, the start hook leaves the plugin settings alone. A resumed chat keeps the plugins it had. A new chat you start by hand has the plugins of the chat before it.
 
 ## The skills of the brief
 

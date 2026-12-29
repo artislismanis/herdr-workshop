@@ -13,7 +13,7 @@ from .. import transcripts
 from ..pipeline import PROSE_SKILL, role_settings
 from ..store import Store, write_whole
 
-STATE = "short-start.json"  # the full brief, what the trial added to the settings, the skill names seen and the plugin turn
+STATE = "short-start.json"  # the full brief, what the trial added to the settings and the skill names seen
 KEPT = ("use-workshop", "workflow-authoring")  # hiding the second adds more to the tools than the whole list saves: short_start.md
 SKILLS = ".claude/skills"
 PARTS = ("hooks", "agents", "commands", "output-styles", "monitors", "themes", "bin", ".mcp.json", ".lsp.json", "settings.json")
@@ -129,7 +129,7 @@ def _settings(path: Path) -> dict[str, Any] | None:
         return None
 
 
-def apply(store: Store, cfg: Mapping[str, Any], home: Path, shorter: bool, plugins_out: bool | None = None, chats: Iterable[Path] = (), next_out: bool | None = None) -> dict[str, Any]:
+def apply(store: Store, cfg: Mapping[str, Any], home: Path, shorter: bool, plugins_out: bool | None = None, chats: Iterable[Path] = ()) -> dict[str, Any]:
     """Writes the brief, skills and local settings of one version, and gives what should then load. With no `plugins_out`, the plugins stay as they are. The trial changes only the entries it added."""
     from ..tools import LOCAL_SETTINGS, full_paths  # here, as tools.py imports the features
 
@@ -177,8 +177,13 @@ def apply(store: Store, cfg: Mapping[str, Any], home: Path, shorter: bool, plugi
             shutil.rmtree(home / SKILLS / name)
     if new != settings:
         write_whole(path, json.dumps(new, indent=2) + "\n")
-    store.write(STATE, record | {"added": added} | ({} if next_out is None else {"out": next_out}))
+    store.write(STATE, record | {"added": added})
     return {"shorter": shorter, "brief": _digest(text), "hidden": hide, "files": files, "plugins": alone}
+
+
+def plugins_out(store: Store) -> bool:
+    """Whether the settings that a new chat started with turn plugins off."""
+    return bool(store.read(STATE).get("added", {}).get("enabledPlugins"))
 
 
 def end(store: Store, cfg: Mapping[str, Any], home: Path) -> bool:
