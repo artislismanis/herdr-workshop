@@ -128,7 +128,7 @@ Workshop can't check these:
 
 ## A finding that becomes blocking
 
-Next `sonnet` checks it against the code, as for any new `blocking` finding. It can drop it. A [light review](trial.md) keeps it `blocking` without [the three lines](blocking_lines.md).
+It sends work back as any new `blocking` finding does. A [light review](trial.md) keeps it `blocking` without [the three lines](blocking_lines.md).
 
 A verdict of `PASS` is then wrong. Workshop asks the reviewer once to correct it and the notes file. If the verdict stays `PASS`, workshop writes `CHANGES_NEEDED` itself.
 

@@ -370,7 +370,7 @@
     {
       "id": 3,
       "title": "Where does the time go?",
-      "description": "The three slowest steps in minutes for each merged work item. The steps qa, proof and ci log no minutes, so they are left out. If it is worse than the week before: file a fix for the first.",
+      "description": "The three slowest steps in minutes for each merged work item. The steps qa, proof and ci log no minutes, so they are left out. So is your-review. Its minutes are time a draft waits for you. If it is worse than the week before: file a fix for the first.",
       "type": "table",
       "datasource": {
         "type": "loki",

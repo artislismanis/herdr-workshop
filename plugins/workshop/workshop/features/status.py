@@ -19,17 +19,10 @@ from . import Command, asks, leftovers
 
 def _counts(engine: Engine, cfg: dict[str, Any]) -> tuple[dict[str, int], str]:
     """The decisions of the person and of the Principal, or what to check where they can't be read."""
-    file = engine.store.state_path(asks.STATE)
-    try:
-        if file.is_symlink():
-            file.stat()  # a broken link reads as no list, and so would count nothing: status.md
-        asks.open_question(engine.store)
-    except asks.UNREADABLE:
-        return {}, str(file)
-    try:
-        found = Counter(one.owner for one in asks.listing(engine, cfg, save=False))
-    except asks.UNREADABLE:
-        return {}, "workshop needs-you"
+    listed, check = asks.checked(engine, cfg)
+    if check:
+        return {}, check
+    found = Counter(one.owner for one in listed)
     return {owner: found[owner] for owner in (owners.PERSON, owners.PRINCIPAL)}, ""
 
 

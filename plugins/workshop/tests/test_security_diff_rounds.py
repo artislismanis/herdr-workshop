@@ -33,7 +33,6 @@ class SecurityDiffRounds(unittest.TestCase):
         self.run = self.engine.advance(self.run)
 
     def test_a_second_security_round_reads_from_the_tree_the_first_security_round_saw(self):
-        self.tools.replies = ["F1 | KEEP | real"]
         self.finish("build", "Done\n")
         self.finish("ai-review", "## Findings\n\nVERDICT: PASS\n")
         self.assertEqual(self.run.current["id"], "security")

@@ -27,6 +27,7 @@ from .operator import asked_of, left, question, suggestion
 from .engine import APPROVALS, CI_LIVE, STOPS, SWEEP_EVERY, SWEEPS, Engine
 from .card import RECOMMENDED, joined, spell
 from .engine_base import BASES, BESIDE, CANCELLED, DROPPED, LANDING, MERGED_PRS, MERGING, PR_BODY, VERDICTS, at_gate, usual
+from .engine_interventions import NOTES_CLOSED
 from .merging import saved_landing
 from .pipeline import RISKS
 from .pr_folds import SENT
@@ -35,7 +36,7 @@ from .review import read_agent_file
 from .prs import FAILING
 from . import settle
 from .settle import SETTLED, SNOOZED, Hold
-from .stopcards import ACCEPTS_HOOKS, ANSWERS, APPLY_EDIT, BRIEF, CARRY_ON, DROP_IT, GO_ON, KEEPS_SECRET, MERGE_ROW, PROPOSAL_LINES, SEND_BACK, TALK, TALK_ROW, WEIGHED, Ask, named, numbered, weighed, with_talk  # noqa: F401  # tests import some from here
+from .stopcards import ACCEPTS_HOOKS, ANSWERS, APPLY_EDIT, BRIEF, CARRY_ON, CLASH, DROP_IT, GO_ON, KEEPS_SECRET, MERGE_ROW, PROPOSAL_LINES, SEND_BACK, TALK, TALK_ROW, WEIGHED, Ask, named, numbered, weighed, with_talk  # noqa: F401  # tests import some from here
 from .shell import ToolError
 from .stops import SAID_MOVED, mark, meant
 from .tools import HANDED_STOP
@@ -263,7 +264,7 @@ class Board:
         self.checks: dict[tuple[str, ...], tuple[tuple[str, ...], tuple[Callable[[], None], ...], tuple[str, ...], tuple[str, Ask | None] | None]] = {}  # a command's stop, logs, your words, and what follows it
         self.sizing: list[str] = []  # what you've asked to prepare, until each one's size is asked
         self.rating: dict[str, Any] = {}  # what was found for the work item whose size is being asked
-        self.moved: tuple[str, str] | None = None  # a PR whose merge was refused, and its head now, to ask about again
+        self.moved: dict[str, str] = {}  # each PR whose merge was refused, with its head now, until it's asked about again
         self.reasked: set[str] = set()  # asked about again since you last pressed M on it
         self.series = False  # several decisions, answered one card at a time
         self.walking: Any = None  # the walk that `D` began
@@ -870,6 +871,7 @@ class Board:
             url, why = self.mergeable(lines)
             if url:
                 self.reasked.discard(url)
+                self.moved.pop(url, None)  # this card asks it
                 self.begin_note(self.merge_ask(url, self.saved_pr(url)["head"]))  # type: ignore[index]
             elif why:
                 self.say(why)
@@ -1077,10 +1079,11 @@ class Board:
         question = f"#{number} changed since you approved it. Merge it at {head[:7]}{admin}?" if again else f"Merge #{number} at {head[:7]}{admin}?"
         pr, made = self.saved_pr(url) or {}, next((r for r in self.runs if r.pr == url and not r.on_a_pr), None)
         what = f"{named(made)}: {self.title(made) or pr.get('title', '')}" if made else pr.get("title", "")
-        from .features import second_check  # here, as `workshop update` loads no feature file
+        from .features import merge_clash, second_check  # here, as `workshop update` loads no feature file
 
         why = second_check.said_of(self.engine, made.repo if made else "", url)
-        return Ask(url, question + leaves, tuple(filter(None, (what, f"Note: {why}." if why else ""))), (("Merge it", "merge", head),), "", "merge")
+        clashes = merge_clash.card_lines(self.engine, url, self.runs)
+        return Ask(url, question + leaves, tuple(filter(None, (what, *clashes, f"Note: {why}." if why else ""))), (("Merge it", "merge", head),), "", "merge")
 
     def listed_heads(self, run: Run) -> tuple[str, ...]:
         return stopcards.listed_heads(self.engine, run)
@@ -1268,12 +1271,7 @@ class Board:
 
     def carry_on(self) -> None:
         """An answer doesn't end the conversation: the same run's next question opens by itself. When it's done, you're told, and left on what needs you next, but never answering for another run on a stray enter."""
-        if self.moved:
-            (url, head), self.moved = self.moved, None
-            if not self.asking:  # never over a question you're answering
-                self.reasked.add(url)
-                self.begin_note(self.merge_ask(url, head, again=True))
-                self.hold_enter()
+        self.ask_moved()
         if self.refreshing:
             return
         if self.asking and self.asking.counted and self.asking.key in self.refused and self.asking.stop == self.stop_now(self.asking.key):  # its new card is already up
@@ -1283,6 +1281,23 @@ class Board:
         self.follow_up()
         if self.sizing and not self.asking and not (self.failed and self.message):  # never over a question, and an unread message would drop it
             self.ask_size(self.sizing.pop(0))
+
+    def ask_moved(self) -> None:
+        """The second question of one refused merge, never over an open card. The rest wait their turn."""
+        while self.moved and not self.asking:
+            url = next(iter(self.moved))
+            head = self.moved.pop(url)
+            if not self.ended(url):
+                self.reasked.add(url)
+                self.begin_note(self.merge_ask(url, head, again=True))
+                self.hold_enter()
+
+    def ended(self, url: str) -> bool:
+        """Whether the PR has merged or closed, as far as the files say. A closed PR drops out of the list of PRs."""
+        from .features import asks  # here, as `workshop update` loads no feature file
+
+        gone = bool(self.snapshot.get("prs", {}).get("polled_at")) and not self.saved_pr(url)
+        return gone or url in asks.ended_prs(self.store) or any(run.pr == url and not run.on_a_pr and (run.how in ("merged", "closed") or run.merged_by) for run in self.runs)
 
     def follow_up(self) -> None:
         """Carries on with the runs whose answers were sent, one at a time and never over an open card."""
@@ -1668,6 +1683,9 @@ class Board:
                     HANDED_STOP.reset(handed)
                 for log in logs:
                     log()
+                if (closed := str(said).partition(NOTES_CLOSED))[1]:  # before `follow`, so no status line takes its place: features/note.md
+                    self.say(f"{closed[1]}{closed[2]} Each one but a suggestion you took is also in `answers.md` in the run folder.")
+                    self.failed = True
                 if then:
                     key, offer = then
                     if stop:  # the keep offer has none. Set before `follow`, which the screen's thread reads
@@ -1691,7 +1709,7 @@ class Board:
                     self.sizing = [one for one in self.sizing if one != args[-1]]
                 if args[0] == "merge" and (found := HeadMoved.SAID.search(str(failed))):
                     if args[1] not in self.reasked:
-                        self.moved = args[1], found[1]
+                        self.moved[args[1]] = found[1]
                     self.catch_up()  # the row still shows the old head
             self.finished(args)
 
@@ -1824,7 +1842,8 @@ class Board:
         uncut = part.uncut if part else ""  # the last line of `context`, where there is one
         for line in context:
             if not line.startswith(ANSWERS):
-                ranked += [(0 if line == uncut else (2 if i else 0) if keep else 6, plain(f" {part.text}")) for i, part in enumerate(wrapped(line, room)[: None if keep or uncut else BRIEF_ROWS])]
+                clash = asking.command == "merge" and line.startswith(CLASH)  # whole, and kept longer than the rest
+                ranked += [(0 if line == uncut else (2 if i else 0) if keep else 2 if clash else 6, plain(f" {part.text}")) for i, part in enumerate(wrapped(line, room)[: None if keep or uncut or clash else BRIEF_ROWS])]
         end = len(ranked) - 1
         ranked.append((6, plain()))
         texts = dict(part.options) if part else {}
@@ -2179,7 +2198,7 @@ class Board:
         while True:
             self.look()
             self.carry_on()
-            wait = 100 if self.aside or (self.follow or self.sizing or self.checks or self.refused) and not self.asking else 1000  # neither a read that ends nor the next question should wait for the redraw
+            wait = 100 if self.aside or (self.follow or self.sizing or self.checks or self.refused or self.moved) and not self.asking else 1000  # neither a read that ends nor the next question should wait for the redraw
             started = time.perf_counter()
             self.before = self.frame if self.before is None else Frame()  # two redraws behind, nobody can say which one a click was on
             self.draw(screen, styles)

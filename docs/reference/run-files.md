@@ -15,7 +15,7 @@ Workshop renames it and its line notes `stale-<n>.<name>` when the review runs a
 
 A half report gets no round number. The next reviewer takes the highest round for the last review. That way it checks the faults in the last whole report.
 
-An agent can leave a report that workshop can't open, such as a broken symlink. Workshop still counts it as a round. The next review then skips [the check of new findings](pipelines.md).
+An agent can leave a report that workshop can't open, such as a broken symlink. Workshop still counts it as a round.
 
 `work-item.json` is the copy of the work item that steps work from. It also holds what the work items before it agreed. An edit to the work item reaches the steps once workshop replaces the copy. A plain retry keeps it. A [second AI review](workflow.md) reads the copy of the run it reviews. So does a second check. Where there is no sound copy, workshop asks the source once and saves the answer. If someone who doesn't steer has edited the work item since the run began, a new copy needs [a new yes](safety.md#safety). The copy stays off the board. [Deny rules](safety.md) keep agents from writing to it, but a script can get past them.
 
@@ -209,7 +209,9 @@ The old agent steps `requirements`, `design`, `grill-plan` and `draft-plan` get 
 
 A log in format 2 can hold a step name from format 1. The event gets the new name too. Where a run in format 2 has a step of yours under such a name, its events keep it.
 
-After a move, `workshop stats` gives the same figures, with one exception. On the line `without a design note`, both counts can drop. The older version counted a send-back to `requirements`, `design`, `grill-plan` or `draft-plan` there. Under the new name, it doesn't count.
+After a move, `workshop stats` gives the same figures, with three exceptions. On the line `without a design note`, both counts can drop. The older version counted a send-back to `requirements`, `design`, `grill-plan` or `draft-plan` there. Under the new name, it doesn't count.
+
+The older version counted each wait on the line `Median wait on you`. That line leaves out waits with no working time. [Cost and trust](cost-and-trust.md#cost) defines it. In `stats --json`, the `time` rows of `week_figures` leave out `your-review`.
 
 `audit.jsonl` and `audit.json` stay as they are. Each entry holds the hash of the one before. A change would look like tampering.
 
