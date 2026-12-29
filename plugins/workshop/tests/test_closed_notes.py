@@ -105,14 +105,24 @@ class ForwardOrder(Closed):
         self.assertEqual((self.at(), self.read(), self.events()), (("stop", "build"), [False], []))
 
     def test_a_pass_at_a_budget_stop_closes_none(self):
+        self.to_review(REVIEWS)
+        self.leave()
+        self.engine.budget_for = lambda run: 0.1  # the steps so far cost more than twice this
+        run = self.finish(PASS)
+        self.assertEqual((self.at(), run.over_budget), (("wait", "ai-review"), True))
+        self.engine.accept(run)
+        self.assertEqual(self.at(), ("working", "security"))
+        self.assertEqual((self.read(), self.events()), ([False], []))
+
+    def test_a_pass_of_a_step_that_failed_past_the_budget_closes_the_note(self):
         self.to_review()
         self.leave()
-        self.stop_it()
-        run = self.load()
-        run.over_budget = True
-        self.engine.save(run)
-        self.engine.accept(run)
-        self.assertEqual((self.read(), self.events()), ([False], []))
+        self.engine.budget_for = lambda run: 0.1
+        self.finish("No verdict.\n")  # workshop asks once more, then stops the run
+        run = self.finish("No verdict.\n")
+        self.assertEqual((self.at(), run.over_budget), (("stop", "ai-review"), True))
+        self.order("override", "DE-1")
+        self.assertEqual((self.at(), self.read()), (("working", "pr-text"), [True]))
 
 
 class Output(Closed):
