@@ -209,6 +209,9 @@ def mend(state: dict[str, Any]) -> dict[str, Any]:
     if "closed" in state:
         closed = state["closed"]
         state["closed"] = {number: entry for number, entry in closed.items() if number.isdecimal() and sound(entry, CLOSED)} if isinstance(closed, dict) else {}
+    for entry in (*state["rows"].values(), *state.get("closed", {}).values()):
+        if "had" in entry:
+            entry["had"] = [number for number in entry["had"] if isinstance(number, int)] if isinstance(entry["had"], list) else []
     state["next"] = state["next"] if isinstance(state.get("next"), int) else 1
     return state
 
@@ -230,7 +233,7 @@ def locked_state(engine: Engine, wrote: list[int] | None = None) -> Iterator[dic
 def entry_of(ident: str, row: dict[str, Any]) -> dict[str, Any]:
     """What the number of a row stands for, as its entry says once it is closed."""
     called = row.get("called") or json.dumps(short.clip(short.cleaned([row["card"]["ask"]])[0], TITLE), ensure_ascii=False) if "card" in row else row.get("called", "")
-    return {"ident": ident, "read": row.get("read", {}), "called": called}
+    return {"ident": ident, "read": row.get("read", {}), "called": called, "had": row.get("had", [])}
 
 
 def stood_for(state: dict[str, Any], number: str) -> dict[str, Any] | None:
@@ -259,10 +262,13 @@ def reads_as(row: dict[str, Any], one: Found) -> bool:
 
 
 def renumber(engine: Engine, state: dict[str, Any], one: Found, was: str | None, log: bool) -> dict[str, Any]:
-    """Gives a decision its number, and closes the one it had under the ident `was`. A change gives it no number it had before."""
+    """Gives a decision its number, and closes the one it had under the ident `was`. It gets no number that its run or PR had before. The row keeps those, as the entry of a closed number goes with the number."""
     old = close(state, was) if was else None
-    had = {int(number) for number, entry in state["closed"].items() if same_decision(entry["ident"]) == same_decision(one.ident)} if old else set()
+    entries = [(int(number), entry) for number, entry in state.get("closed", {}).items() if entry["ident"].split("|")[1:2] == one.ident.split("|")[1:2]]
+    had = {number for last, entry in entries for number in (last, *entry.get("had", []))}
     row = state["rows"][one.ident] = {"number": give_number(state, had), "since": one.since, "read": one.read, "called": one.called}
+    if had:
+        row["had"] = sorted(had)
     if old:
         row |= {key: old[key] for key in ("choice", "your_key") if was == one.ident and key in old}
         if log:

@@ -48,7 +48,7 @@ Where the decision still waits, the refusal gives its new number and title. A nu
 
 Numbers run to 999, then start at 1 again. Workshop first gives out the free numbers that never closed. After those, it picks the one closed longest ago.
 
-A changed decision never gets back a number it had. Numbers go past 999 only when none is free.
+A changed decision never gets back a number it had. With no other free, its new number goes past 999. A run or a PR that comes back skips its old numbers too. That ends once another decision gets its last one.
 
 [What each number means](typed_go.md#what-each-number-means) has the other numbers you can meet.
 

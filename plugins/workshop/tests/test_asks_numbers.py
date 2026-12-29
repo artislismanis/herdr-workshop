@@ -254,6 +254,91 @@ class Numbers(unittest.TestCase):
         self.assertEqual(self.run_main("ask", "drop", "7")[0], 0)
         self.assertEqual(self.ask(), 7)
 
+    def fill(self):
+        """Opens a question on every other number up to 999, and gives the number of the one decision on the list."""
+        self.listed()
+        state = json.loads(self.saved())
+        [held] = [row["number"] for row in state["rows"].values()]
+        self.write_rows(**state | {"rows": {f"lead|{n}|x": card(n) for n in range(1, 1000) if n != held} | state["rows"]})
+        return held
+
+    def number_of(self, ref):
+        return next(one["number"] for one in self.listed() if one["ref"] == ref)
+
+    def test_a_change_gets_no_number_back_that_another_decision_had_since(self):
+        self.stop("1")
+        held = self.fill()
+        self.titled("1", "Drop it")
+        self.assertEqual(self.number_of("r/1"), 1000)
+        self.assertEqual(self.ask(), held)
+        self.assertEqual(self.run_main("ask", "drop", str(held))[0], 0)
+        self.titled("1", "Keep it")
+        self.assertEqual(self.number_of("r/1"), 1001)
+        self.assertEqual(self.ask(), held)
+
+    def test_a_run_that_comes_back_changed_gets_no_number_it_had(self):
+        for left in ({"stands": "working", "reason": ""}, {"stands": "working", "your_turn": True, "reason": ""}):
+            with self.subTest(left=left):
+                shutil.rmtree(self.store.root, ignore_errors=True)
+                self.store = Store(cli.state_root())
+                self.stop("1")
+                held = self.fill()
+                self.save("1", **left)
+                talk = [one["number"] for one in self.listed() if one["ref"] == "r/1"]
+                self.assertEqual(talk, [1000] if "your_turn" in left else [])
+                self.stop("1", reason="The build step failed.")
+                self.assertEqual(self.number_of("r/1"), 1001 if talk else 1000)
+                self.assertEqual(self.ask(), held)
+
+    def test_a_pr_that_changes_kind_gets_no_number_it_had(self):
+        self.pr()
+        held = self.fill()
+        self.pr(state="checks failing", checks="FAILURE", threads=0, reviews={}, beaten=[])
+        self.assertEqual(self.number_of(base.PR), 1000)
+        self.pr(head="def5678")
+        self.assertEqual(self.number_of(base.PR), 1001)
+        self.assertEqual(self.ask(), held)
+
+    def test_a_decision_never_gets_a_number_twice(self):
+        """A rule that always holds, over changes on a short count while questions come and go."""
+        for seed in range(6):
+            draw = random.Random(seed)
+            shutil.rmtree(self.store.root, ignore_errors=True)
+            self.store = Store(cli.state_root())
+            with self.subTest(seed=seed), mock.patch.object(asks, "TOP", 4):
+                asked, last, had = [], {}, {"r/1": [], "r/2": []}
+                self.stop("1")
+                self.stop("2")
+                for step in range(25):
+                    move = draw.choice(["change", "change", "ask", "drop", "read"])
+                    if move == "change":
+                        self.titled(draw.choice("12"), f"Plan {step}")
+                    elif move == "ask":
+                        asked.append(self.ask())
+                    elif move == "drop" and asked:
+                        self.assertEqual(self.run_main("ask", "drop", str(asked.pop(draw.randrange(len(asked)))))[0], 0)
+                    found = self.listed()
+                    self.assertEqual(len({one["number"] for one in found}), len(found))
+                    for one in found:
+                        if one["ref"] in had and last.get(one["ref"]) != one["number"]:
+                            self.assertNotIn(one["number"], had[one["ref"]])
+                            had[one["ref"]].append(one["number"])
+                            last[one["ref"]] = one["number"]
+
+    def test_old_numbers_of_the_wrong_shape_are_left_out(self):
+        self.stop("1")
+        self.listed()
+        for had in (5, None, [[1], "2", {}, 3]):
+            with self.subTest(had=had):
+                state = json.loads(self.saved())
+                [row] = state["rows"].values()
+                row["had"] = had
+                self.write_rows(**state)
+                self.titled("1", f"Plan {had}")
+                self.listed()
+                [after] = json.loads(self.saved())["rows"].values()
+                self.assertIn(row["number"], after["had"])
+
     def test_a_board_with_older_files_moves_no_number_back(self):
         self.stop("1")
         self.titled("1", "Fix it")
