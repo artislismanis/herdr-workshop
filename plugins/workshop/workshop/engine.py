@@ -164,6 +164,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
                 run.worktree, run.pane, run.agent = "", "", ""
             run.talk_pane, run.agent_kind = old.talk_pane, old.agent_kind  # the pane is still open, and the agent still holds its token
             run.step_pane, run.step_agent = old.step_pane, old.step_agent  # still open if nothing was posted, for the next fresh step to let go of
+            run.review_panes = old.review_panes
             run.loops = {step: used for step, used in old.loops.items() if step.endswith("#")}
             if run.fixing:  # a new red or a new conflict, so nothing said or found about the last one counts
                 for name in ("answers.md", "feedback.md", "qa.md", "ci.md"):

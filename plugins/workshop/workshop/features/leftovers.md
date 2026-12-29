@@ -44,8 +44,25 @@ These don't count:
 
 - The shell of each pane of the run.
 - The idle agent in that pane, though what it started does. A working or waiting agent counts.
+- In a [review pane](#review-panes): its shell, `hunk` in front and `hunk daemon serve` started there. Anything else there counts, such as a background job.
 - The `workshop` command that removes the worktree, and what launched it.
 - The `systemd` manager of your login, which hides its folder on every machine.
+
+## Review panes
+
+Workshop opens a review pane and types `hunk diff` in it. It saves the id of that pane on the run. The pane closes with the worktree, and stays where another run uses it.
+
+Workshop also reads each pane with no saved id in the workspace of the run. It takes one for a review pane where both of these hold:
+
+- The folder of its shell is in the worktree.
+- It runs `hunk diff` with a full commit id or `origin/<branch of the run>`.
+
+That takes in a pane where you typed such a command yourself.
+
+These keep the worktree:
+
+- A `hunk` you opened with a key, even where workshop found it open and used it.
+- A shell in a pane with no saved id, once you quit `hunk`.
 
 ## Which commits are safe
 

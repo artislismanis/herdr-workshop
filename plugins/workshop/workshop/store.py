@@ -65,6 +65,7 @@ class Run:
     talk_pane: str = ""  # a talk in the worktree, which a resume would give the local settings' token
     step_pane: str = ""
     step_agent: str = ""
+    review_panes: list[str] = field(default_factory=list)  # each pane workshop split for a review: features/leftovers.md
     command_pid: int = 0
     command_started: str = ""  # when command_pid began, as /proc says, which tells it from a later process with its number
     preflighting: bool = False  # the command running is preflight, which goes before qa

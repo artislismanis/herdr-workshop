@@ -1299,6 +1299,12 @@ def about_one(code: str) -> bool:
     return code.startswith(("agent_", "pane_"))
 
 
+def _hunk_in_front(found: dict[str, Any]) -> int:
+    """The pid of a `hunk` that leads the front of a pane, or 0. What it started has another pid."""
+    front = found["foreground_process_group_id"]
+    return next((p["pid"] for p in found["foreground_processes"] if p["pid"] == front and p["name"] == "hunk"), 0)
+
+
 SCRATCHPAD = re.compile(r"claude-(\d+)/s/[^/]+")
 
 
@@ -2239,15 +2245,42 @@ class Tools:
         # No --force: wt refuses a dirty worktree and keeps an unmerged branch, the same as the key.
         run("wt", "remove", "--foreground", "--yes", "-C", str(repo), *(["--no-delete-branch"] if keep_branch else []), str(work), timeout=LONG_LIMIT, plain_io=True)
 
-    def processes_in(self, work: Path, panes: Sequence[str] = ()) -> list[str]:
-        """What runs in a folder, less the shell of each pane and the idle Claude agent in front of it. What those started counts. This command and what launched it don't."""
+    def processes_in(self, work: Path, panes: Sequence[str] = (), reviews: Sequence[str] = ()) -> list[str]:
+        """What runs in a folder, less the shell of each pane and the idle Claude agent in front of it. A review pane loses its shell, the `hunk` in front and the daemon it started. What those started counts. This command and what launched it don't."""
         spared = {os.getpid(), *(pid for pid, _ in parents())}
         for pane in panes:
             if self.pane_exists(pane):
-                found = run_json("herdr", "pane", "process-info", "--pane", pane)["result"]["process_info"]
+                found = self._process_info(pane)
                 front = found["foreground_process_group_id"]
                 spared |= {found["shell_pid"], *(p["pid"] for p in found["foreground_processes"] if p["pid"] == front and p["name"] == "claude" and not self.pane_agent_active(pane))}
-        return system.working_in(work, spared)
+        for pane in reviews:
+            if self.pane_exists(pane):
+                found = self._process_info(pane)
+                spared |= {found["shell_pid"], _hunk_in_front(found)}
+        return system.working_in(work, spared, daemons=reviews)
+
+    def review_panes(self, pane: str, work: Path, branch: str, saved: Sequence[str]) -> list[str]:
+        """The review panes of a run, in the workspace of `pane`: features/leftovers.md. Each saved one, there or gone, and each that runs what `open_review` types."""
+        if not pane:
+            return []
+        mine = {one for one in saved if one.split(":")[0] == pane.split(":")[0]}
+        return sorted(mine | {one for one in self._panes_in(pane) if one not in mine and self._shows_review(one, work, branch)})
+
+    def _shows_review(self, pane: str, work: Path, branch: str) -> bool:
+        found = self._process_info(pane)
+        shell, hunk = found["shell_pid"], _hunk_in_front(found)
+        if not hunk or hunk == shell:
+            return False
+        try:
+            args = Path(f"/proc/{hunk}/cmdline").read_bytes().decode(errors="replace").split("\0")[1:-1]
+            folder = Path(os.readlink(f"/proc/{shell}/cwd"))
+        except (FileNotFoundError, ProcessLookupError):  # it ended while we looked
+            return False
+        against = args[1] if len(args) == 2 and args[0] == "diff" else ""
+        return bool(against == f"origin/{branch}" or re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", against)) and folder.is_relative_to(work.resolve())
+
+    def _process_info(self, pane: str) -> dict[str, Any]:
+        return run_json("herdr", "pane", "process-info", "--pane", pane)["result"]["process_info"]
 
     def back_to_board(self, pane: str) -> None:
         """Closing the workspace you're in would drop you on whichever is next. Anywhere else, you stay put."""
@@ -2266,14 +2299,18 @@ class Tools:
                 raise
 
     def panes_beside(self, panes: Sequence[str]) -> bool:
-        """Whether their workspace holds any other pane. One that's gone holds none."""
+        """Whether their workspace holds any other pane."""
+        return any(one not in panes for one in self._panes_in(panes[0]))
+
+    def _panes_in(self, pane: str) -> list[str]:
+        """Each pane of the workspace this one is in. A workspace that's gone holds none."""
         try:
-            found = run_json("herdr", "pane", "list", "--workspace", panes[0].split(":")[0])["result"]["panes"]
+            found = run_json("herdr", "pane", "list", "--workspace", pane.split(":")[0])["result"]["panes"]
         except ToolError as failed:
             if "workspace_not_found" in str(failed):
-                return False
+                return []
             raise
-        return any(pane["pane_id"] not in panes for pane in found)
+        return [one["pane_id"] for one in found]
 
     def pane_alive(self, pane: str) -> bool:
         return herdr_run(["herdr", "pane", "get", pane], capture_output=True).returncode == 0
@@ -2293,12 +2330,14 @@ class Tools:
     def close_pane(self, pane: str) -> None:
         herdr_run(["herdr", "pane", "close", pane], capture_output=True)
 
-    def open_review(self, pane: str, work: Path, against: str, reload: bool = False) -> list[dict[str, Any]]:
-        """Opens hunk beside the agent, or reuses a review already open, and returns its files."""
+    def open_review(self, pane: str, work: Path, against: str, reload: bool = False, made: Callable[[str], None] = lambda new: None) -> list[dict[str, Any]]:
+        """Opens hunk beside the agent, or reuses a review already open, and returns its files. `made` gets the id of a pane this splits."""
         if reload and self.review_open(work):
             run("hunk", "session", "reload", "--repo", str(work), "--", "diff", against)
         if not self.review_open(work):
-            run("herdr", "pane", "run", self.split(pane, work), f"hunk diff {against}")
+            new = self.split(pane, work)
+            made(new)  # ahead of hunk, as the pane stays where hunk fails
+            run("herdr", "pane", "run", new, f"hunk diff {against}")
             for _ in range(REVIEW_WAIT):
                 if self.review_open(work):
                     break

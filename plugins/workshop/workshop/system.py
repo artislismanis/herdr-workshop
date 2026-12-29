@@ -2,7 +2,7 @@
 
 import os
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from pathlib import Path
 from typing import Any
 
@@ -37,14 +37,14 @@ def marked(mark: str, proc: Path = Path("/proc")) -> list[str]:
     return sorted(found)
 
 
-def working_in(folder: Path, spared: set[int], proc: Path = Path("/proc")) -> list[str]:
-    """Each running process whose working folder is this one or below it, as `pid name`, less the spared. One of ours that hides its folder counts too, as it can be in there. One of another user is left out."""
+def working_in(folder: Path, spared: set[int], proc: Path = Path("/proc"), daemons: Collection[str] = ()) -> list[str]:
+    """Each running process whose working folder is this one or below it, as `pid name`, less the spared. One of ours that hides its folder counts too, as it can be in there. One of another user is left out, as is the daemon of `hunk` that one of the panes in `daemons` started."""
     if not (proc / "self").exists():
         raise ToolError(f"{proc} can't be read, so nobody knows what runs in {folder}")
     found, real = [], folder.resolve()
     for one in proc.glob("[0-9]*"):
         try:
-            if int(one.name) not in spared and Path(os.readlink(one / "cwd")).is_relative_to(real):
+            if int(one.name) not in spared and Path(os.readlink(one / "cwd")).is_relative_to(real) and not _daemon_of(one, daemons):
                 found.append(f"{one.name} {(one / 'comm').read_text(encoding='utf-8', errors='replace').strip()}")
         except PermissionError:
             if name := _hidden(one):
@@ -52,6 +52,17 @@ def working_in(folder: Path, spared: set[int], proc: Path = Path("/proc")) -> li
         except (FileNotFoundError, ProcessLookupError):
             continue  # it ended while we looked
     return sorted(found)
+
+
+def _daemon_of(one: Path, panes: Collection[str]) -> bool:
+    """Whether this is `hunk daemon serve`, started from one of these panes, as its environment says."""
+    if not panes:
+        return False
+    name, *rest = (one / "cmdline").read_bytes().split(b"\0")
+    if os.path.basename(name) != b"hunk" or rest != [b"daemon", b"serve", b""]:
+        return False
+    environ = (one / "environ").read_bytes().split(b"\0")
+    return any(f"HERDR_PANE_ID={pane}".encode() in environ for pane in panes)
 
 
 def _hidden(one: Path) -> str:

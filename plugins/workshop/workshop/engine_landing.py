@@ -5,6 +5,7 @@ import json
 import os
 import re
 import shutil
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -574,7 +575,8 @@ class Landing:
             self._check_unseen(run)
             if lone := self.tools.lone_commit(work, run.pr, pr.get("headRefOid", "")):
                 raise ToolError(f"it has {lone[:12]}, a commit found nowhere else")
-            self._check_unused(run, work)
+            reviews = self._check_unused(run, work)
+            panes += reviews
             beside = bool(panes) and self.tools.panes_beside(panes)
             unmerged, tree = self._unmerged(run), run.checking or run.reviewed or self.tools.snapshot(work)
             if not self.source_for(run).closed(run.key):  # read before the lock, and opened again since
@@ -587,7 +589,7 @@ class Landing:
         if stopped:
             run.checking = tree  # the drop files the findings by it, and has no worktree to take it from
             self._drop(run, WORK_ITEM_CLOSED, person=False, clear=False)
-        self._forget_checkout(run, beside)
+        self._forget_checkout(run, beside, reviews)
 
     def _dropped(self, run: Run) -> bool:
         """Whether you dropped it since it last started. One dropped after its merge never says so in `how`."""
@@ -636,10 +638,12 @@ class Landing:
         said = next((e["reason"] for e in reversed(self.store.events(run)) if e["type"] == "kept_worktree"), "")
         return said or ("dropped before workshop recorded why" if run.how == "dropped" else "")
 
-    def _check_unused(self, run: Run, work: Path) -> None:
-        """Raises where a program runs in the checkout, or where workshop can't check."""
-        if held := self.tools.processes_in(work, [pane for pane in (run.pane, run.step_pane, run.talk_pane) if pane]):
+    def _check_unused(self, run: Run, work: Path) -> list[str]:
+        """Raises where a program runs in the checkout, or where workshop can't check. Gives the review panes of the run, which close with the checkout."""
+        reviews = self.tools.review_panes(run.pane, work, run.branch, run.review_panes)
+        if held := self.tools.processes_in(work, [pane for pane in (run.pane, run.step_pane, run.talk_pane) if pane], reviews):
             raise ToolError(f"a process still runs in it: {held[0]}")
+        return reviews
 
     def _say_kept(self, run: Run, why: str) -> None:
         """Logs why the checkout stays, once. A line from before the last stop or claim is old."""
@@ -682,10 +686,10 @@ class Landing:
             one = run.set_aside.pop()
             run.worktree, run.branch, run.pane, run.step_pane, run.unremoved = one["worktree"], one["branch"], one["pane"], one["step_pane"], True
 
-    def _forget_checkout(self, run: Run, beside: bool = False) -> None:
+    def _forget_checkout(self, run: Run, beside: bool = False, reviews: Sequence[str] = ()) -> None:
         """Forgets a checkout that has gone, and closes its workspace. Where another pane is `beside` those of the run, only those close."""
         self._forget_settings(run.worktree)
-        pane, panes = run.pane, [pane for pane in (run.step_pane, run.pane) if pane]
+        pane, panes = run.pane, [pane for pane in dict.fromkeys((run.step_pane, *reviews, run.pane)) if pane]
         run.tidied_from, run.worktree, run.pane, run.agent, run.step_pane, run.step_agent = run.worktree, "", "", "", "", ""
         self.store.event(run, "tidied", path=run.tidied_from)
         self._bring_back(run)
