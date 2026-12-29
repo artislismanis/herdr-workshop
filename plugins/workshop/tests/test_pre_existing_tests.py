@@ -141,7 +141,7 @@ class Asked(Old):
                     self.assertNotIn(words, bullet)
                 for words in (
                     "turn the finding into `blocking`",
-                    "An old security fault gets no work item where the repo is public or workshop can't tell. Its label stays, and a delivery run drafts a follow-up after the merge.",
+                    "An old security fault gets no work item where the repo is public or workshop can't tell. If its label stays, a delivery run drafts a follow-up after the merge.",
                     "lacks a single `Breaks: none` line",
                     "keeps its label if it has a work item from an earlier round",
                     "passes at the base but fails on the branch",

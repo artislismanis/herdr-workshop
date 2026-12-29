@@ -78,11 +78,11 @@ Workshop looks for the fault in all open work items, claimed ones too. A `comman
 
 ## An old security fault in a public repo gets a draft
 
-Workshop files no work item for it, as anyone could read that. The rules and their order stay the same. A fault that keeps its label gets a line under its heading. The line says that workshop drafts [a follow-up](../../../../docs/reference/operator.md#follow-up-work-items) after the merge. You choose whether to file it.
+The rules above decide if such a fault blocks. Workshop files no work item for it. A fault that keeps its label gets a line under its heading. The line says that workshop drafts [a follow-up](../../../../docs/reference/operator.md#follow-up-work-items) after the merge. You choose whether to file it. The PR text and the reports can describe the fault.
 
 Each finding of `security` is a security fault. A finding of `ai-review` is one if its summary starts with `Security:`. A repo that won't say if it is public counts as public. A finding can have a work item from when the repo was private. It keeps that one and gets no draft.
 
-A run on an open PR gets no drafts, and the line says that. Words about the fault can reach the PR text and the reports.
+A run on an open PR gets no drafts, and the line says that.
 
 ## Which lines git blame checks
 
@@ -90,7 +90,7 @@ Workshop reads the lines from the heading of the finding, as in `### F1 (a.py:3-
 
 A finding can give the end of a path, such as `a.py` for `pkg/a.py`. Workshop takes it where one file in the worktree matches.
 
-It compares those lines with the commit where the branch left its base. A fix on an open PR uses the PR branch on `origin`. There, a fault the PR added reads as `old`. For a security fault in a public repo, it uses where the branch left its base. One the PR added then blocks. Edits with no commit count too.
+It compares those lines with the commit where the branch left its base. A fix on an open PR uses the PR branch on `origin`. There, a fault the PR added reads as `old`. A security fault in a public repo is different. Workshop compares it with the commit where the branch left its base. One the PR added then blocks. Edits with no commit count too.
 
 ## A number workshop did not read makes the finding unchecked
 
