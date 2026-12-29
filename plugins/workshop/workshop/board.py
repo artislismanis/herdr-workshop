@@ -20,7 +20,7 @@ from . import followups, hidden, record_files, stopcards, work_item_copy
 from .backlog import SNAPSHOT
 from .blocking import Queue, queue_of
 from .boardlog import OWN, Record
-from .boardview import APPLY, ASK_AGAIN, DONE_HOURS, FOLD, HELD, MERGES_ITSELF, OPERATE_HOURS, PERSON, RESPOND, SIGNS, TICKS_STOPPED, WITH_PRINCIPAL, Landing, Line, Row, Span, Standing, Work, ago, backlog, by_ref, log_figures, moved_at, cell, checks_hold, clean, columns, deliveries, document, drill, files_name, full_pile, latest_name, merging_line, number_of, pulse, now_view, only, operations, plain, pr_rows, pull, pull_story, pulls, refs, rule, run_for, title_in, work_item_view, timeline, usage_line, usage_view, watch_notes, wrapped
+from .boardview import APPLY, ASK_AGAIN, DONE_HOURS, FOLD, HELD, MERGES_ITSELF, OPERATE_HOURS, PERSON, RESPOND, SIGNS, TICKS_STOPPED, WITH_PRINCIPAL, Landing, Line, Row, Span, Standing, Work, ago, backlog, by_ref, log_figures, moved_at, cell, checks_hold, clean, columns, deliveries, document, drill, files_name, full_pile, latest_name, merging_line, number_of, pulse, now_view, only, operations, plain, pr_rows, pull, pull_story, pulls, refs, rule, run_for, title_in, work_item_view, timeline, usage_line, usage_view, watch_notes, width_of, wrapped
 from .transcripts import transcripts
 from .launch import load_held
 from .operator import asked_of, left, question, suggestion
@@ -1852,7 +1852,7 @@ class Board:
             return [*message_rows(self.message, width), plain(" any key clears this", "dim")]
         if self.asking is None:
             line = self.footer(width)
-            return message_rows(line.text, width) if self.message and line.text == self.message else fold(line, width)  # a message is one span, which `fold` can't break
+            return message_rows(line.text, width) if self.message and line.text == self.message else fold(line, width)  # a message skips `fold`, which breaks a command or a URL: docs/reference/board.md, "Rows"
         asking, room = self.asking, max(width - 4, 20)
         typing = self.choice == len(asking.options)
         keep = asking.command == "keep"
@@ -2174,12 +2174,14 @@ class Board:
         status = fold(self.status(), width - 1)
         if self.unreadable:
             status.append(plain(cell(clean(self.unreadable), width - 1).rstrip(), "yellow"))
-        room = rows - TOP - 4 - len(status)
+        status = status[: max(rows - TOP - 5, 1)]  # a short window keeps a row for the keys and one for the list
+        spare = max(rows - TOP - 3 - len(status), 0)  # the rows the list and the keys share
+        room = max(spare - 1, min(spare, 1))
         if self.asking and self.looking and (self.viewing or self.open):
             room //= 2  # what you opened from the card has to be readable above it
         cols = screen.getmaxyx()[1]  # a row longer than the screen wraps onto the ones left blank for it
-        foot = [row for line in self.note(width - 1, room) for row in (line, *[plain()] * ((columns(line.text) - 1) // cols))][-room:]
-        height = rows - TOP - 3 - len(status) - len(foot)  # the status line takes the bottom rows, with a gap above it
+        foot = [row for line in self.note(width - 1, room) for row in (line, *[plain()] * ((columns(line.text) - 1) // cols))][-room:] if room else []
+        height = spare - len(foot)  # the status line takes the bottom rows, with a gap above it
         panelled = self.panelled(width - 1)
         edge = self.list_width(width - 1) + 1 if panelled else width
         self.edge = edge if panelled else 0
@@ -2276,8 +2278,33 @@ def message_rows(text: str, width: int) -> list[Line]:
     return [plain(row, "yellow") for row in rows]
 
 
+def words(part: list[Span], width: int) -> list[list[Span]]:
+    """A part as words, each with the spaces after it. A word wider than `width` is cut by columns, and a key button stays whole."""
+    found: list[list[Span]] = [[]]
+    used, ended = 0, False
+    for span in part:
+        button = isinstance(span.action, str) and span.action.startswith("key:")
+        for text in [span.text] if button else re.findall(r"\s+|\S+", span.text):
+            blank = not text.strip()
+            if found[-1] and not blank and (ended or button):
+                found.append([])
+                used = 0
+            start = 0
+            for i, letter in enumerate("" if blank or button else text):
+                wide = width_of(letter)
+                if wide and used and used + wide > width:
+                    if i > start:
+                        found[-1].append(span._replace(text=text[start:i]))
+                    found.append([])
+                    start, used = i, 0
+                used += wide
+            found[-1].append(span._replace(text=text[start:]))
+            ended = blank or button
+    return found
+
+
 def fold(line: Line, width: int) -> list[Line]:
-    """A row of keys or the status line onto as many rows as it needs, breaking only between parts."""
+    """Fold a row of keys or the status line to `width` columns. It breaks between parts, and inside a part that is too wide. No empty row goes under text."""
     parts: list[list[Span]] = [[]]
     for span in line.spans:
         parts[-1].append(span)
@@ -2285,13 +2312,15 @@ def fold(line: Line, width: int) -> list[Line]:
             parts.append([])
     rows, row, used = [], [], 0
     for part in filter(None, parts):
-        size = columns("".join(span.text for span in part).rstrip())
-        if row and used + size > width:
-            rows.append(row)
-            row, used = [], 0
-        row += part
-        used += columns("".join(span.text for span in part))
-    return [Line(trim(row)) for row in [*rows, row]]
+        wide = columns("".join(span.text for span in part).rstrip()) > width
+        for i, piece in enumerate(words(part, width) if wide else [part]):
+            text = "".join(span.text for span in piece)
+            if row and (wide and not i or used + columns(text.rstrip()) > width):
+                rows.append(row)
+                row, used = [], 0
+            row += piece
+            used += columns(text)
+    return [Line(spans) for spans in map(trim, [*rows, row]) if spans] or [Line()]
 
 
 def trim(spans: list[Span]) -> list[Span]:
