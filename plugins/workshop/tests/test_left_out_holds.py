@@ -298,6 +298,7 @@ class Commands(test_run_format.Case):
         return files, [event for event in self.store.history() if not event["type"].startswith("lock")]
 
     def test_each_command_that_acts_across_runs_is_refused_before_it_does_anything(self):
+        self.rewrite("1")
         path = self.rewrite("2").rename(self.store.path("else", "2"))
         path.write_text("{", encoding="utf-8")
         self.assertIn(f"left out  {path} can't be read, see workshop doctor", self.main("status")[1])
