@@ -63,7 +63,7 @@ READ_ONLY = "is read-only but changed files"  # a step that was to change nothin
 UNMERGED = "it has commits that aren't merged"  # also on a branch that kept them once its worktree went: features/leftovers.md
 SHADOWS = "which git reads in place of the branch on origin"
 # Stops only a person can clear, and loops that ran out of rounds: a retry would hand those a fresh set.
-PERSON = ("Rejected at", "trust prompt", WAITING, MOVED, UNMERGED, "is checked out in", "changed tracked files", "still says", "bad diffs for protected files", "failed twice on one premise", "CI still fails", "Copilot left", "Copilot threads still open", "couldn't move onto the PR below", "hit a conflict again", "nothing to sit on", "A conflict needs your call", REVIEW_CALL, "isn't merged into this branch", "watch: three pushes", "which run outside the deny list", "looks like a secret", RULED, "preflight failed", "preflight didn't finish", "preflight process died", CHANGED, READ_ONLY, SHADOWS, "an aim was missed")
+PERSON = ("Rejected at", "trust prompt", WAITING, MOVED, UNMERGED, "is checked out in", "changed tracked files", "still says", "bad diffs for protected files", "failed twice on one premise", "CI still fails", "Copilot left", "Copilot threads still open", "couldn't move onto the PR below", "hit a conflict again", "nothing to sit on", "A conflict needs your call", REVIEW_CALL, "isn't merged into this branch", "watch: three pushes", "which run outside the deny list", "looks like a secret", RULED, "preflight failed", "preflight didn't finish", CHANGED, READ_ONLY, SHADOWS, "an aim was missed")
 # By the name of a rule in rules.py, the code of the stop it clears and the words that stop starts with.
 RETRIES = {
     "agent gone": ("broken", r"Agent \S+ has gone, so "),
@@ -73,7 +73,8 @@ RETRIES = {
     "GitHub": ("broken", r"(?si)\S+ failed: gh \S+ failed: .*(HTTP 50[234]\b|connection (timed out|reset)|i/o timeout|TLS handshake timeout)"),
     "quiet": ("broken", r"Agent \S+ showed nothing new for "),
     "API error": ("report", r"\S+ (finished without writing \S+, as its last turn ended on a passing API error: |was cut off by a passing API error with its report begun, so )"),
-    "process died": ("broken", r"qa process died without an exit code\. "),  # the full stop keeps it off a qa that changed files
+    # Each ends where a clean death does, which keeps it off one that changed files or lost edits.
+    "process died": ("broken", r"qa process died without an exit code\. |preflight process died without an exit code, so qa never ran\. |The proof's (base|head|hidden-[0-9]+) run ended without a readable exit code, as after a restart of the machine, so it says nothing about the test\. Retry to run it again\.(\Z|\n\nEach of these done lines )"),
     "no report": ("report", r"\S+ finished without writing \S+\.\Z"),  # nothing after it, as an API error that won't pass needs you
 }
 # The group of a stop, read from the words it starts with, as the rest can quote an agent, a person, a screen or a tool.
@@ -207,7 +208,7 @@ WORDS: dict[str, Word] = {
     "qa-died": Word("broken", "command died", "process died"),
     "command-died": Word("broken", "command died"),
     "command-died-changed": Word("broken", "command died", person=True),
-    "preflight-died": Word("broken", "command died", person=True),
+    "preflight-died": Word("broken", "command died", "process died"),
     "quiet": Word("broken", "quiet", "quiet"),
     "deadline": Word("broken", "deadline"),
     "ci-pending": Word("broken", "CI", "CI pending"),
@@ -223,6 +224,7 @@ WORDS: dict[str, Word] = {
     "files-not-restored": Word("broken", "setup"),
     "edit-stuck": Word("broken", "setup"),
     "proof-lost": Word("broken", "proof"),
+    "proof-died": Word("broken", "proof", "process died"),
     "never-opens": Word("broken", "nothing to do"),
     "records-uncopied": Word("broken", "other"),
     "check-lost": Word("broken", "other"),

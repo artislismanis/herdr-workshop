@@ -470,7 +470,7 @@ A `workshop note` can keep the text of a stop. The file of the run then keeps th
 | `qa-died` | `broken` | command died | `process died` | no |
 | `command-died` | `broken` | command died | none | no |
 | `command-died-changed` | `broken` | command died | none | yes |
-| `preflight-died` | `broken` | command died | none | yes |
+| `preflight-died` | `broken` | command died | `process died` | no |
 | `quiet` | `broken` | quiet | `quiet` | no |
 | `deadline` | `broken` | deadline | none | no |
 | `ci-pending` | `broken` | CI | `CI pending` | no |
@@ -486,6 +486,7 @@ A `workshop note` can keep the text of a stop. The file of the run then keeps th
 | `files-not-restored` | `broken` | setup | none | no |
 | `edit-stuck` | `broken` | setup | none | no |
 | `proof-lost` | `broken` | proof | none | no |
+| `proof-died` | `broken` | proof | `process died` | no |
 | `never-opens` | `broken` | nothing to do | none | no |
 | `records-uncopied` | `broken` | other | none | no |
 | `check-lost` | `broken` | other | none | no |
