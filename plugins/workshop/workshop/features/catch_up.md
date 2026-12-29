@@ -22,7 +22,7 @@ With no typed message to count from, it covers the last 24 hours. It says so.
 | Still stuck | Each run stopped for you or held on shared files, however old. It gives why and since when |
 | Waiting for data | Each run that [waits for data](../../../../docs/reference/board.md#what-waits-but-not-for-you), with what it waits for, how far it is and when the next look is |
 | Queued on your go | Each work item the Principal queued on your click or typed go |
-| Stopped merges | Each PR whose go to merge ended with no merge. It gives the link and the last reason. A PR that has merged since is left off |
+| Stopped merges | Each PR whose merge stopped, whether you or workshop started it. It gives the link and the last reason. A PR that has merged since is left off |
 | Open questions | Each question from `workshop ask` with no answer yet, however old. It gives the number, the words and when it was asked |
 
 The last three are left out of the text where they are empty.
@@ -37,10 +37,11 @@ One act can log more than one event:
 
 - A retry by the Operator logs up to four, and they make one entry.
 - A retry you sent as your answer is under Answered alone.
-- A pass by hand comes once, even where it passes several steps. A pass that workshop turns down is not listed as one. Where you sent it with `workshop decide`, your answer still shows under Answered.
-- The run, its helpers and the tick can each log a merge. It comes once, at the first of those.
+- A pass by hand comes once, even where it passes several steps. A pass that workshop turns down is not listed as one. Where you sent it with `workshop decide`, your answer still shows under Answered.- The run, its helpers and the tick can each log a merge. It comes once, at the first of those.
 
 A retry or an answer takes in events for under a minute. Later events make a new entry. Say you approve a merge, and its checks run for an hour. Your approval is one entry. The answer workshop sends the run after the merge is another.
+
+A pass by hand is the exception, as its command can run for minutes. An answer logged under 10 minutes after the pass replaces the pass line. A later command on the run stops this.
 
 ## JSON output
 

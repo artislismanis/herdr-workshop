@@ -240,6 +240,31 @@ class Caught(unittest.TestCase):
         self.log("stop", "1", reason="A secret is in the branch.")
         self.assertEqual(self.caught()["answered"], [])
 
+    def test_a_slow_pass_of_each_kind_is_one_line(self):
+        self.log("intervened", "1", what="override", step="plan")  # a budget stop
+        self.log("budget", "1", step="plan", passed=True, note="", by="person")
+        self.log("files_held", "2", when=at(0, "01"), reason="Waits for r/9.")
+        self.log("intervened", "2", what="override", step="build", source="terminal")
+        self.log("intervened", "3", what="override", step="plan")  # sent on past two steps
+        self.log("overridden", "3", step="plan", note="", by="person", passed_by="person")
+        self.log("overridden", "3", when=at(3), step="build", note="", by="person", passed_by="person")
+        for key in "123":
+            self.log("step", key, when=at(4), step="qa", state="running")
+            self.log("decided", key, when=at(5), ask="Carry on?", choice="override", via="chat")
+        self.assertEqual([(one["ref"], one["via"]) for one in self.caught()["answered"]], [("r/1", "chat"), ("r/2", "chat"), ("r/3", "chat")])
+
+    def test_a_later_decided_leaves_a_pass_line(self):
+        for key in "12":
+            self.log("intervened", key, what="override", step="plan")
+            self.log("overridden", key, step="plan", note="", by="person", passed_by="person")
+        self.log("decided", "1", when=at(12), ask="Merge it?", choice="merge", via="card")
+        self.log("intervened", "2", when=at(3), what="approve", step="approve")  # the next command
+        self.log("decided", "2", when=at(4), ask="Approve it?", choice="approve", via="card")
+        self.assertEqual(
+            [(one["ref"], one["choice"]) for one in self.caught()["answered"]],
+            [("r/1", "pass plan"), ("r/2", "pass plan"), ("r/2", "approve"), ("r/1", "merge")],
+        )
+
     def test_each_work_item_queued_on_your_go_comes_once(self):
         self.log("queued_by_go", "1", when=at(0, "01"), words="Queue it?")
         self.log("queued_by_go", "2", when=at(1), words="Queue it?")
@@ -256,7 +281,7 @@ class Caught(unittest.TestCase):
         self.log("merge_held", "merge", when=at(3), pr=other, why='It said "no".\nTwice.')
         self.assertEqual(
             self.caught()["stopped_merges"],
-            [{"ref": "r/1", "at": at(2), "pr": PR, "why": "The head of the PR had moved past the commit you approved."}, {"ref": "r/merge", "at": at(3), "pr": other, "why": 'It said "no".\nTwice.'}],
+            [{"ref": "r/1", "at": at(2), "pr": PR, "why": "The head of the PR had moved past the commit that was to merge."}, {"ref": "r/merge", "at": at(3), "pr": other, "why": 'It said "no".\nTwice.'}],
         )
         self.assertIn(f'Stopped merges:\n  r/1 at {at(2)}: {PR} "The head', self.run_main("catch-up"))
         self.assertIn(f'{other} "It said \\"no\\". Twice."', self.run_main("catch-up"))

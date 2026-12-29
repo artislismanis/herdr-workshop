@@ -22,6 +22,7 @@ from .principal_wait import quoted
 
 WITHOUT_A_MESSAGE = 24 * 60 * 60
 SAME_ACT = 60  # seconds: catch_up.md, "Each act is one entry"
+SLOW_PASS = 10 * 60  # seconds: catch_up.md, "Each act is one entry"
 BY_OPERATOR, BY_RULE, BY_HAND, UNKNOWN = "Operator", "rule", "person or Principal", "unknown"
 OPERATOR_NOTE = "The Operator: "
 NAMES_PR = ("finished", "merged_by_tick", "merged_early", "merge_held", "merge_refused", "second_ai_review", "independent_reply")
@@ -38,7 +39,6 @@ class Open:
     takes: bool = False  # a `decided` makes it an answer
     by_hand: bool = False  # a command of yours began it, so it can stop again before its `decided`
     stopped: bool = False  # the run has stopped again since
-    passed: bool = False  # a pass by hand, which can log one event for each step it passes
     awaited: bool = False  # the Operator's or a rule's, whose `retried` is still to come
 
 
@@ -46,8 +46,8 @@ def ref_of(event: dict[str, Any]) -> str:
     return f"{event['repo']}/{event['key']}"
 
 
-def near(began: str, event: dict[str, Any]) -> bool:
-    return stamp(event["at"]) - stamp(began) < SAME_ACT
+def near(began: str, event: dict[str, Any], seconds: int = SAME_ACT) -> bool:
+    return stamp(event["at"]) - stamp(began) < seconds
 
 
 def logged(engine: Engine) -> list[dict[str, Any]]:
@@ -94,6 +94,7 @@ def retries_and_answers(events: list[dict[str, Any]]) -> tuple[list[dict[str, st
     opened: dict[str, Open] = {}
     by_hand: set[str] = set()  # your command is under way
     on_files: set[str] = set()  # it waits on shared files
+    passes: dict[str, dict[str, str]] = {}  # the line of the pass your last command made
     covered: dict[str, str] = {}  # when its `decided` was logged, as an `answered` right after is workshop carrying it out
 
     def retry(event: dict[str, Any], by: str, why: str, **marks: bool) -> None:
@@ -108,7 +109,8 @@ def retries_and_answers(events: list[dict[str, Any]]) -> tuple[list[dict[str, st
 
     def passed(event: dict[str, Any], via: str, what: str) -> None:
         on_files.discard(ref_of(event))
-        answer(event, via, choice=f"pass {what}", takes=True, by_hand=True, passed=True)
+        answer(event, via, choice=f"pass {what}", takes=True, by_hand=True)
+        passes[ref_of(event)] = answered[-1]
 
     for event in events:
         ref, kind, note = ref_of(event), event.get("held_as", event["type"]), str(event.get("note") or "")
@@ -124,12 +126,13 @@ def retries_and_answers(events: list[dict[str, Any]]) -> tuple[list[dict[str, st
             if kind == "intervened":
                 by_hand.add(ref)
                 opened.pop(ref, None)
+                passes.pop(ref, None)
                 if event.get("what") == "override" and ref in on_files:  # the only event such a pass logs
                     passed(event, str(event.get("source") or UNKNOWN), "the wait on shared files")
             elif one:
                 one.stopped = True
         elif kind == "overridden" or kind == "budget" and event.get("passed"):
-            if not (one and one.passed):
+            if ref not in passes:  # one pass can log an event for each step
                 passed(event, said_by(event.get("passed_by") or event.get("by"), PERSON).rstrip(",") or UNKNOWN, str(event.get("step") or "the step"))
         elif kind == "guided" and event.get("comments"):
             answer(event, "work item comment")
@@ -160,8 +163,11 @@ def retries_and_answers(events: list[dict[str, Any]]) -> tuple[list[dict[str, st
             answered.append(entry)
             if entry["ask"].startswith(FOLLOW_ASK):  # logged under its work item, whose run it doesn't answer
                 continue
+            was = passes.pop(ref, None)
             if one and one.takes and (one.by_hand or not one.stopped):
                 one.among.remove(one.entry)
+            elif was and near(was["at"], event, SLOW_PASS):  # its command can run for minutes
+                answered.remove(was)
             opened.pop(ref, None)
             by_hand.discard(ref)
             covered[ref] = event["at"]
@@ -174,11 +180,11 @@ def queued(events: list[dict[str, Any]]) -> list[dict[str, str]]:
 
 
 def stopped_merges(events: list[dict[str, Any]], since: str, merged: set[str]) -> list[dict[str, str]]:
-    """Each PR whose go to merge ended with no merge since `since`, once, with its last reason. `merged` holds the PRs that are left off."""
+    """Each PR whose merge stopped since `since`, once, with its last reason. `merged` holds the PRs that are left off."""
     found = {}
     for event in events:
         if event["type"] in ("merge_held", "merge_refused") and event["at"] >= since and (pr := str(event.get("pr") or "")) and pr not in merged:
-            why = str(event.get("why") or "") if event["type"] == "merge_held" else "The head of the PR had moved past the commit you approved."
+            why = str(event.get("why") or "") if event["type"] == "merge_held" else "The head of the PR had moved past the commit that was to merge."
             found[pr] = {"ref": ref_of(event), "at": event["at"], "pr": pr, "why": why}
     return list(found.values())
 
