@@ -7,16 +7,19 @@ import random
 import sys
 import tempfile
 import unittest
+from collections import defaultdict
+from datetime import datetime
 from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from workshop import events as event_table  # noqa: E402
+from workshop import events as event_table, pipeline  # noqa: E402
 from workshop.__main__ import main  # noqa: E402
+from workshop.events import ended_as  # noqa: E402
 from workshop.features import otel, trial, verdict  # noqa: E402
-from workshop.store import Store  # noqa: E402
+from workshop.store import Run, Store  # noqa: E402
 from cli_patch import cli_patch  # noqa: E402
 
 SETTINGS = {"model": "opus", "effort": "medium", "share": 50}
@@ -27,10 +30,10 @@ def ev(kind, key, **fields):
     return {"at": "2026-12-10T00:00:00Z", "type": kind, "repo": "alpha", "key": key, **fields}
 
 
-def drawn(arm, settings=SETTINGS):
+def drawn(arm, settings=SETTINGS, step=STEP):
     """What a run logs on each step event, from the draw itself."""
     with mock.patch.object(trial.scoring.RNG, "random", return_value={"trial": 0.0, "main": 0.999}[arm]):
-        return trial.draw(STEP | {"trial": settings})
+        return trial.draw(step | {"trial": settings})
 
 
 def old(arm):
@@ -68,6 +71,18 @@ def around(usd):
 def judged(log):
     one, = verdict.trials(log)
     return one
+
+
+def of(settings=SETTINGS, step=STEP, count=20):
+    """`count` ended runs in each arm of a trial of these settings."""
+    return [e for n in range(count) for arm in ("main", "trial") for e in run(f"{n + 1}{int(arm == 'trial')}", arm, on=drawn(arm, settings, step))]
+
+
+def stamp(at, events):
+    return [e | {"at": at} for e in events]
+
+
+NOW = datetime.fromisoformat("2026-12-11T00:00:00Z").timestamp()
 
 
 class Verdicts(unittest.TestCase):
@@ -184,14 +199,126 @@ class Trials(unittest.TestCase):
 
     def test_two_trials_with_no_hash_have_a_name_each_and_the_newest_run_ranks_first(self):
         other = [e | ({"step": "ai-review"} if e.get("step") == "build" else {}) for e in run("2", "main", on=old("main"))]
-        found = {one["trial_name"]: one["rank"] for one in map(verdict.logged, verdict.trials([*run("1", "main", on=old("main")), *other]))}
+        found = {one["trial_name"]: one["rank"] for one in (verdict.logged(one, NOW) for one in verdict.trials([*run("1", "main", on=old("main")), *other]))}
         self.assertEqual(found, {"build, no hash": 2, "ai-review, no hash": 1})
 
     def test_what_makes_a_new_trial(self):
         base = {"model": "opus", "effort": "low", "prompt": "a.md", "again": "b.md", "share": 50}
-        for key, new, differs in (("model", "fable", True), ("effort", "high", True), ("prompt", "c.md", True), ("again", "c.md", True), ("later", True, True), ("later", False, False), ("share", 10, False), ("runs", 9, False), ("decides", "stops", False), ("guards", [], False)):
+        for key, new, differs in (("model", "fable", True), ("effort", "high", True), ("prompt", "c.md", True), ("again", "c.md", True), ("later", True, True), ("later", False, False), ("share", 10, False), ("runs", 9, False), ("decides", "stops", False), ("guards", [], False), ("why", "to see", False), ("why", "", False)):
             with self.subTest(key=key, new=new):
                 self.assertEqual(trial.trial_id(base | {key: new}) != trial.trial_id(base), differs)
+
+
+class Words(unittest.TestCase):
+    def test_what_we_test_names_the_step_and_what_each_arm_runs_on(self):
+        for name, settings, on in (
+            ("a model", {"model": "opus", "share": 50}, ("opus at high", "sonnet at high")),
+            ("an effort", {"effort": "medium", "share": 50}, ("sonnet at medium", "sonnet at high")),
+            ("a prompt", {"prompt": "light.md", "again": "light-2.md", "share": 50}, ("sonnet at high with light.md, then light-2.md in later rounds", "sonnet at high with build.md")),
+        ):
+            with self.subTest(name):
+                one = judged(of(settings, STEP | {"prompt": "build.md"}))
+                self.assertEqual(one["tests"], f"The build step. The trial arm runs on {on[0]}. The main arm runs on {on[1]}.")
+                self.assertEqual(one["trial_title"], f"build: {on[0]} against {on[1]}")
+        later = judged(of(SETTINGS | {"later": True}))
+        self.assertIn("The trial starts at round 2.", later["tests"])
+
+    def test_runs_in_cells_that_differ_are_joined_with_or(self):
+        other = run("900", "main", on=drawn("main", step=STEP | {"model": "fable"}))
+        self.assertIn("The main arm runs on sonnet at high or fable at high.", judged(of() + other)["tests"])
+
+    def test_what_we_expect_and_what_wins_follow_decides_and_guards(self):
+        one = judged(of(SETTINGS | {"decides": "rounds", "guards": ["stops", "minutes"]}))
+        self.assertEqual(one["expects"], "The trial arm lowers the rounds of the step.")
+        self.assertIn("the gap in rounds of the step is below 0", one["wins"])
+        self.assertIn(f"a mean over {verdict.SMALL:.0%} worse. The guards are stops for you and minutes of the run.", one["wins"])
+        self.assertIn(f"each arm needs {verdict.LEAST} values", one["wins"])
+        self.assertNotIn("guard", judged(of(SETTINGS | {"guards": []}))["wins"])
+        with mock.patch.multiple(verdict, LEAST=7, SMALL=0.5):
+            moved = judged(of())["wins"]
+        self.assertIn("over 50% worse", moved)
+        self.assertIn("needs 7 values", moved)
+
+    def test_the_start_date_is_the_day_of_the_first_run_that_counts(self):
+        restarted = stamp("2026-12-01T00:00:00Z", run("1", "main", ended=False)) + stamp("2026-12-09T00:00:00Z", run("1", "main"))
+        both = run("2", "main", ended=False)[:2] + [ev("step", "2", step="build", state="running", **drawn("trial")), ev("finished", "2", pr="")]
+        going = stamp("2026-12-07T23:59:59Z", run("3", "trial", ended=False))
+        self.assertEqual(judged(restarted + stamp("2026-12-02T00:00:00Z", both) + going)["started"], "2026-12-07")
+        self.assertEqual(judged(both)["started"], "no run counts yet")
+
+    def test_why_comes_from_the_newest_run_and_leaves_the_trial_the_same(self):
+        log = of(SETTINGS | {"why": "old words"})
+        self.assertEqual(judged(log)["why"], "old words")
+        newer = run("900", "main", on=drawn("main", SETTINGS | {"why": "new words"}))
+        self.assertEqual(judged(log + newer)["why"], "new words")
+        self.assertEqual(judged(log + run("900", "main"))["why"], "")
+
+    def test_runs_drawn_with_no_settings_get_words_and_a_new_draw_fills_them_in(self):
+        log = [e for n, arm in enumerate(("main", "trial")) for e in run(str(n + 1), arm, on=old(arm))]
+        one = judged(log)
+        self.assertEqual(one["tests"], "The build step. The trial arm runs on opus. The main arm runs on sonnet. Its runs logged only models and efforts. The other settings weren't logged.")
+        filled = judged(log + run("3", "trial", on=drawn("trial", {"model": "opus", "share": 50})))["tests"]
+        self.assertEqual(filled, "The build step. The trial arm runs on opus at high. The main arm runs on sonnet at high.")
+
+    def test_why_reads_back_from_the_event_as_the_config_has_it(self):
+        dice = random.Random(1619)
+        pieces = ('"', "'", "`", "{{ }}", "{{ .host }}", "<b>", "</b>", "\\", "ā", "č", "ē", "ģ", "ī", "ķ", "ļ", "ņ", "š", "ū", "ž", " ", "word", "=", "|", "$", "%", ";", "&")
+        table = event_table.table()
+        with tempfile.TemporaryDirectory() as tmp:
+            for n in range(200):
+                why = ("w" + "".join(dice.choice(pieces) for _ in range(dice.randint(0, 80))))[:200]
+                step = STEP | {"fresh": True, "trial": SETTINGS | {"why": why}}
+                pipeline._check_trial("p.build", step)
+                store, going = Store(Path(tmp, str(n))), Run("alpha", "1", "/r", "main", {"steps": []})
+                going.arms["build"] = drawn("main", step["trial"])
+                store.event(going, "claimed", override=False, restart=False)
+                store.event(going, "step", step="build", state="running")
+                store.note("workshop", "trial", "trial_verdict", **verdict.logged(judged(store.history()), NOW))
+                *_, ran, looked = store.history()
+                self.assertEqual(looked["why"], why)
+                self.assertIn({"key": "why", "value": {"stringValue": why}}, otel.record(looked, table, 0)["attributes"])
+                self.assertNotIn("why", [one["key"] for one in otel.record(ran, table, 0)["attributes"]])
+
+
+class State(unittest.TestCase):
+    def test_each_verdict_has_its_state(self):
+        dear, cheap = {"usd": around(12)}, {"usd": around(6)}
+        for log, state in ((arms(dear, cheap), "Proven better"), (arms(cheap, dear), "Proven worse"), (arms(dear, dear), "Proven about the same"), (arms(dear, cheap, count=9), "Not proven yet")):
+            with self.subTest(state):
+                one = judged(log)
+                self.assertEqual((one["state"], one["state_line"]), (state, state))
+
+    def test_the_line_names_the_guard_that_decides(self):
+        dear, cheap, some = {"usd": around(12)}, {"usd": around(6)}, {"bugs": lambda n: n % 2}
+        for name, log, line in (
+            ("worse by a guard", arms(dear, cheap | {"bugs": lambda n: 2 + n % 2}), "Proven worse, because of the guard later bugs a checked PR (gap +2.50)"),
+            ("a guard holds back a win", arms(dear | some, cheap | {"bugs": lambda n: n % 2 + (n % 5 == 0)}), "Not proven yet, because of the guard later bugs a checked PR (gap +0.20)"),
+            ("a guard short of values", arms(dear, cheap, checked=False), "Not proven yet, because of the guard later bugs a checked PR (no gap yet, too few values)"),
+            ("worse by the figure that decides too", arms(cheap, dear | {"red": 1}), "Proven worse"),
+            ("a guard over 20% worse with no win to hold back", arms(some, {"bugs": lambda n: n % 2 + (n % 5 == 0)}, usd=lambda n: 1 + n * n), "Not proven yet"),
+        ):
+            with self.subTest(name):
+                self.assertEqual(judged(log)["state_line"], line)
+
+    def test_the_gap_line_says_when_there_is_no_range_or_no_gap(self):
+        dear, cheap = {"usd": 12.0}, {"usd": 6.0}
+        one = judged(arms(dear, cheap, count=1))
+        self.assertEqual((one["gap_line"], one["low"], one["high"]), ("cost of the run: gap -$6.00, no range yet", None, None))
+        one = judged(arms(dear, {"usd": None}))
+        self.assertEqual((one["gap_line"], one["gap"]), ("cost of the run: no range yet", None))
+        self.assertEqual(judged(arms({"usd": around(12)}, {"usd": around(6)}))["gap_line"], "cost of the run: gap -$6.00, 95% range -$6.90 to -$5.10")
+
+    def test_progress_is_the_runs_so_far_as_a_share_of_both(self):
+        dear, cheap = {"usd": 12.0}, {"usd": 6.0}
+        for log, wanted in ((arms(dear, cheap, count=9), (18, 2, 0.9)), (arms(dear, cheap, ended=False), (0, 20, 0.0)), (arms(dear, cheap), (40, 0, 1.0))):
+            with self.subTest(wanted):
+                one = judged(log)
+                self.assertEqual((one["runs"], one["runs_to_come"], one["progress"]), wanted)
+
+    def test_a_trial_is_recent_for_30_days_after_its_newest_run(self):
+        one = judged(run("1", "main", on=drawn("main")))
+        at = datetime.fromisoformat("2026-12-10T00:00:00Z").timestamp()
+        self.assertEqual([verdict.logged(one, at + days * 86400 + more)["recent"] for days, more in ((0, 0), (30, 0), (30, 1))], [1, 1, 0])
 
 
 def judged_before(one):
@@ -199,7 +326,32 @@ def judged_before(one):
     decides, guards = one.line.get("decides", trial.DECIDES), list(one.line.get("guards", trial.GUARDS))
     figures = {name: verdict._gap(one.values["main"][name], one.values["trial"][name]) for name in dict.fromkeys([decides, *guards, *trial.GUARDS])}
     said, more = verdict._verdict(one, figures, decides, guards)
-    return {"step": one.step, "trial": one.id, "verdict": said, "decides": decides, **{key: figures[decides][key] for key in ("gap", "low", "high")}, "runs_to_come": more}
+    return {"step": one.step, "trial": one.id, "verdict": said, "decides": decides, **{key: figures[decides][key] for key in ("gap", "low", "high")}, "main_runs": one.runs["main"], "trial_runs": one.runs["trial"], "runs_to_come": more}
+
+
+def trials_before(events):
+    """`verdict.trials` as it was before it worked out words, kept here to compare with."""
+    starts = list(trial.attempts(events))
+    checked, _ = trial.after_review(events, {id_: number for number, one in enumerate(starts) for id_ in trial.opened(one)})
+    bugs = defaultdict(list)
+    for (_, number), found in checked.items():
+        bugs[number].append(len(found))
+    joins, held, newest = verdict._joins(events), {}, {}
+    order = {id(e): n for n, e in enumerate(events)}
+    for number, one in enumerate(starts):
+        for step, *_ in one.drawn:
+            lines = [e for e in one.events if e["type"] == "step" and e["step"] == step and "arm" in e]
+            name = lines[-1].get("trial") or joins.get(step, "")
+            mine = held.setdefault((step, name), verdict.Trial(step, name))
+            if order[id(lines[0])] >= newest.get((step, name), 0):
+                newest[step, name], mine.line = order[id(lines[0])], lines[-1]
+            if not one.last or not any(e["type"] == "finished" or ended_as(e) for e in one.events):
+                continue
+            if len({e["arm"] for e in lines}) > 1:
+                mine.moved += 1
+                continue
+            verdict._add(mine, one, lines[-1], bugs[number])
+    return [judged_before(one) for one in sorted(held.values(), key=lambda one: one.step)]
 
 
 class AlwaysHolds(unittest.TestCase):
@@ -219,18 +371,24 @@ class AlwaysHolds(unittest.TestCase):
     def test_the_same_log_gives_the_same_verdict_and_a_print_of_it_changes_nothing(self):
         for log, _ in self.logs(60):
             first = verdict.trials(log)
-            printed = [{"at": "2026-12-11T00:00:00Z", "repo": "workshop", "key": "trial", "type": kind, **fields} for kind, fields in [("trial_read", {}), *(("trial_verdict", verdict.logged(one)) for one in first)]]
+            printed = [{"at": "2026-12-11T00:00:00Z", "repo": "workshop", "key": "trial", "type": kind, **fields} for kind, fields in [("trial_read", {}), *(("trial_verdict", verdict.logged(one, NOW)) for one in first)]]
             self.assertEqual(verdict.trials(json.loads(json.dumps(log))), first)
             self.assertEqual(verdict.trials([*log, *printed]), first)
             self.assertEqual(verdict.render(verdict.trials([*log, *printed])), verdict.render(first))
             for one in first:
                 self.assertEqual(one["runs_to_come"] > 0, one["verdict"] == "too early")
                 self.assertIsInstance(one["runs_to_come"], int)
+                self.assertEqual(one["state"], {"keep the trial": "Proven better", "keep main": "Proven worse", "no difference": "Proven about the same", "too early": "Not proven yet"}[one["verdict"]])
+                self.assertTrue(one["state_line"] == one["state"] or one["state_line"].startswith(f"{one['state']}, because of the guard "))
+                self.assertEqual(one["progress"] == 1, one["runs_to_come"] == 0)
 
-    def test_the_figures_for_the_page_change_no_verdict(self):
-        for log, _ in self.logs(60):
-            with mock.patch.object(verdict, "_judged", judged_before):
-                before = verdict.trials(log)
+    def test_the_figures_and_verdicts_are_the_same_as_before(self):
+        dice = random.Random(1619)
+        for log, home in self.logs(60):
+            # Restarts and runs with both arms, which the made-up logs have none of.
+            for key in dice.sample(sorted(home), min(len(home), 6)):
+                log += [*run(key, "main", ended=dice.random() < 0.5), ev("step", key, step="build", state="running", **drawn(dice.choice(("main", "trial"))))]
+            before = trials_before(log)
             self.assertEqual([{key: new[key] for key in old} for new, old in zip(verdict.trials(log), before, strict=True)], before)
 
     def test_runs_with_no_hash_join_only_a_trial_of_their_model_and_none_is_lost(self):

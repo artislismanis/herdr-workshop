@@ -228,6 +228,7 @@ An `agent` step takes most keys, and workshop refuses a key its kind can't take:
 | `trial.later` | `true` starts the trial at the second round | `false` |
 | `trial.decides` | The figure that decides it | `"cost"` |
 | `trial.guards` | The figures that must not get worse | `["later_bugs", "ci_failures"]` |
+| `trial.why` | One line on why you run it, of 200 characters at most. [It goes to your telemetry store](../../plugins/workshop/workshop/features/otel.md#which-fields-leave-your-machine) | none |
 
 ## `[jira]`
 

@@ -98,6 +98,536 @@
   },
   "panels": [
     {
+      "id": 3,
+      "title": "Trials of the last 30 days",
+      "description": "Each trial with a run that started in the last 30 days, as its newest look says. Click a trial to pick it.",
+      "type": "table",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "expr": "{service_name=\"workshop\"} | host=\"$host\" | type=\"trial_verdict\" | keep trial_title, state, runs, trial_name, recent",
+          "queryType": "range",
+          "direction": "backward",
+          "maxLines": 5000
+        }
+      ],
+      "transformations": [
+        {
+          "id": "extractFields",
+          "options": {
+            "source": "labels",
+            "format": "json",
+            "keepTime": true,
+            "replace": true
+          }
+        },
+        {
+          "id": "sortBy",
+          "options": {
+            "sort": [
+              {
+                "field": "Time",
+                "desc": true
+              }
+            ]
+          }
+        },
+        {
+          "id": "groupBy",
+          "options": {
+            "fields": {
+              "trial_name": {
+                "operation": "groupby",
+                "aggregations": []
+              },
+              "trial_title": {
+                "operation": "aggregate",
+                "aggregations": [
+                  "firstNotNull"
+                ]
+              },
+              "state": {
+                "operation": "aggregate",
+                "aggregations": [
+                  "firstNotNull"
+                ]
+              },
+              "runs": {
+                "operation": "aggregate",
+                "aggregations": [
+                  "firstNotNull"
+                ]
+              },
+              "recent": {
+                "operation": "aggregate",
+                "aggregations": [
+                  "firstNotNull"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "id": "filterByValue",
+          "options": {
+            "type": "include",
+            "match": "all",
+            "filters": [
+              {
+                "fieldName": "recent (firstNotNull)",
+                "config": {
+                  "id": "equal",
+                  "options": {
+                    "value": "1"
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "indexByName": {
+              "trial_title (firstNotNull)": 0,
+              "state (firstNotNull)": 1,
+              "runs (firstNotNull)": 2,
+              "trial_name": 3
+            },
+            "renameByName": {
+              "trial_title (firstNotNull)": "Trial",
+              "state (firstNotNull)": "State",
+              "runs (firstNotNull)": "Runs so far",
+              "trial_name": "trial_name"
+            },
+            "excludeByName": {
+              "recent (firstNotNull)": true
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "no value yet",
+          "custom": {
+            "align": "left",
+            "filterable": false,
+            "inspect": false,
+            "wrapHeaderText": true
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Trial"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 800
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "trial_name"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Pick this trial",
+                    "url": "/d/workshop-trials?var-host=${host:percentencode}&var-trial=${__value.text:percentencode}"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "sortBy": []
+      },
+      "links": [],
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 7
+      }
+    },
+    {
+      "id": 4,
+      "title": "What is on trial?",
+      "type": "logs",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "expr": "{service_name=\"workshop\"} | host=\"$host\" | type=\"trial_verdict\" | trial_name=\"$trial\" | line_format `{{ if .tests }}{{ if .why }}{{ .why }}\n\n{{ end }}What we test: {{ .tests }}\nWhat we expect: {{ .expects }}\nWhat counts as a win: {{ .wins }}\nStart date: {{ .started }}{{ else }}no value yet{{ end }}` | keep why, tests, expects, wins, started",
+          "queryType": "range",
+          "direction": "backward",
+          "maxLines": 1
+        }
+      ],
+      "transformations": [],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showTime": false,
+        "showLabels": false,
+        "showCommonLabels": false,
+        "wrapLogMessage": true,
+        "prettifyLogMessage": false,
+        "enableLogDetails": false,
+        "dedupStrategy": "none",
+        "sortOrder": "Descending"
+      },
+      "links": [],
+      "gridPos": {
+        "x": 0,
+        "y": 7,
+        "w": 24,
+        "h": 7
+      }
+    },
+    {
+      "id": 5,
+      "title": "How big is the gap?",
+      "description": "The mean of the deciding figure on the trial arm, less the mean on the main arm, with its 95% range. Lower is better, so a range wholly below 0 favours the trial.",
+      "type": "barchart",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "expr": "{service_name=\"workshop\"} | host=\"$host\" | type=\"trial_verdict\" | trial_name=\"$trial\" | label_format gap_line=`{{ if .gap_line }}{{ .gap_line }}{{ else }}no value yet{{ end }}`, low=`{{ if and .gap_line .low }}{{ .low }}{{ else }}none{{ end }}`, gap=`{{ if and .gap_line .gap }}{{ .gap }}{{ else }}none{{ end }}`, high=`{{ if and .gap_line .high }}{{ .high }}{{ else }}none{{ end }}` | keep gap_line, low, gap, high",
+          "queryType": "range",
+          "direction": "backward",
+          "maxLines": 1
+        }
+      ],
+      "transformations": [
+        {
+          "id": "extractFields",
+          "options": {
+            "source": "labels",
+            "format": "json",
+            "replace": true
+          }
+        },
+        {
+          "id": "convertFieldType",
+          "options": {
+            "conversions": [
+              {
+                "targetField": "low",
+                "destinationType": "number"
+              },
+              {
+                "targetField": "gap",
+                "destinationType": "number"
+              },
+              {
+                "targetField": "high",
+                "destinationType": "number"
+              }
+            ]
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "indexByName": {
+              "gap_line": 0,
+              "low": 1,
+              "gap": 2,
+              "high": 3
+            },
+            "renameByName": {},
+            "excludeByName": {}
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "no value yet",
+          "decimals": 2,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisSoftMin": 0,
+            "axisSoftMax": 0,
+            "thresholdsStyle": {
+              "mode": "line"
+            }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "transparent",
+                "value": null
+              },
+              {
+                "color": "text",
+                "value": 0
+              }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "low"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Low end of the range"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "gap"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Gap"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "high"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "High end of the range"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "xField": "gap_line",
+        "orientation": "vertical",
+        "showValue": "always",
+        "barWidth": 0.6,
+        "legend": {
+          "showLegend": true,
+          "placement": "bottom",
+          "displayMode": "list"
+        }
+      },
+      "links": [],
+      "gridPos": {
+        "x": 0,
+        "y": 14,
+        "w": 10,
+        "h": 8
+      }
+    },
+    {
+      "id": 6,
+      "title": "Is it proven?",
+      "description": "Each daily look makes a false winner more likely than 5%. Pick a number of runs before the start, and act on the state only once the trial has them.",
+      "type": "table",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "expr": "{service_name=\"workshop\"} | host=\"$host\" | type=\"trial_verdict\" | trial_name=\"$trial\" | label_format said=`{{ if .state_line }}{{ .state_line }}{{ else }}no value yet{{ end }}`, runs=`{{ if .state_line }}{{ .runs }}{{ else }}no value yet{{ end }}`, runs_to_come=`{{ if .state_line }}{{ .runs_to_come }}{{ else }}no value yet{{ end }}`, progress=`{{ if .state_line }}{{ .progress }}{{ else }}none{{ end }}` | keep said, runs, runs_to_come, progress",
+          "queryType": "range",
+          "direction": "backward",
+          "maxLines": 1
+        }
+      ],
+      "transformations": [
+        {
+          "id": "extractFields",
+          "options": {
+            "source": "labels",
+            "format": "json",
+            "replace": true
+          }
+        },
+        {
+          "id": "convertFieldType",
+          "options": {
+            "conversions": [
+              {
+                "targetField": "progress",
+                "destinationType": "number"
+              }
+            ]
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "indexByName": {
+              "said": 0,
+              "runs": 1,
+              "runs_to_come": 2,
+              "progress": 3
+            },
+            "renameByName": {},
+            "excludeByName": {}
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "no value yet",
+          "custom": {
+            "align": "left",
+            "filterable": false,
+            "inspect": false,
+            "wrapHeaderText": true
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "said"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "State. Daily looks make a false winner more likely than 5%"
+              },
+              {
+                "id": "custom.width",
+                "value": 340
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "auto",
+                  "wrapText": true
+                }
+              },
+              {
+                "id": "custom.wrapText",
+                "value": true
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "runs"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Runs so far"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "runs_to_come"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Still needed, about"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "progress"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Progress"
+              },
+              {
+                "id": "unit",
+                "value": "percentunit"
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "max",
+                "value": 1
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "gauge",
+                  "mode": "basic"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "sortBy": []
+      },
+      "links": [],
+      "gridPos": {
+        "x": 10,
+        "y": 14,
+        "w": 14,
+        "h": 8
+      }
+    },
+    {
       "id": 1,
       "title": "Both arms side by side",
       "description": "The mean of each arm, over its ended runs. Lower is better for each figure.",
@@ -246,7 +776,7 @@
       "links": [],
       "gridPos": {
         "x": 0,
-        "y": 0,
+        "y": 22,
         "w": 14,
         "h": 9
       }
@@ -254,7 +784,7 @@
     {
       "id": 2,
       "title": "What is the verdict?",
-      "description": "A verdict comes from workshop stats --by-arm. Each look at one that says too early risks a false winner, so wait for the runs still needed.",
+      "description": "A verdict comes from workshop stats --by-arm and the daily look. Each look makes a false winner more likely than 5%, so pick a number of runs before the start.",
       "type": "table",
       "datasource": {
         "type": "loki",
@@ -436,7 +966,7 @@
       "links": [],
       "gridPos": {
         "x": 14,
-        "y": 0,
+        "y": 22,
         "w": 10,
         "h": 9
       }

@@ -42,11 +42,20 @@ def main_arm(step: dict[str, Any]) -> dict[str, Any]:
     return {"arm": "main", "model": step.get("model", "")} | ({"effort": step.get("effort", EFFORT)} if "effort" in step["trial"] else {})
 
 
+def _arm_settings(step: dict[str, Any]) -> dict[str, dict[str, str]]:
+    """What each arm starts on, for the words of the Trials page. A prompt is named only where it's on trial."""
+    trial = step["trial"]
+    main = {"model": step.get("model", ""), "effort": step.get("effort", EFFORT)} | {key: step[key] for key in ("prompt", "again") if key in trial and key in step}
+    return {"main": main, "trial": main | {key: trial[key] for key in ("model", "effort", "prompt", "again") if key in trial}}
+
+
 def draw(step: dict[str, Any]) -> dict[str, Any]:
     """The arm a step of a run keeps, as its step events carry it."""
     trial = step["trial"]
     decides = trial.get("decides", DECIDES)
-    drawn = main_arm(step) | {"share": trial["share"], "trial": trial_id(trial), "decides": decides, "guards": [name for name in trial.get("guards", GUARDS) if name != decides]}
+    drawn = main_arm(step) | {"share": trial["share"], "trial": trial_id(trial), "decides": decides, "guards": [name for name in trial.get("guards", GUARDS) if name != decides], "arm_settings": _arm_settings(step)}
+    if "why" in trial:
+        drawn["why"] = trial["why"]
     if trial.get("later"):
         drawn["later"] = True
     if scoring.RNG.random() * 100 < trial["share"]:

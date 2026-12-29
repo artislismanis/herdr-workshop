@@ -60,9 +60,16 @@ The spend comes from the events of workshop, as it does in **Delivery over time*
 
 **Which trial wins?** has up to five trials. The one with the newest run is first. Its figures give the main arm, then the trial arm. A row takes a colour once its verdict is no longer `Too early`.
 
-Click a trial to open it on the **Trials** page, or pick another there. That page has both arms side by side, the verdict and the runs still needed. The figures are those of [`workshop stats --by-arm`](../../plugins/workshop/workshop/features/trial.md#read-the-verdict).
+Click a trial to open it on the **Trials** page. That page lists each trial with a run that started in the last 30 days. Click one there, or pick it at the top. You then get:
 
-Wait for the runs still needed. Each look at a trial that is too early risks a false winner.
+- What it tests, what it expects and what counts as a win, with its [`why`](../../plugins/workshop/workshop/features/trial.md) first.
+- The gap of the deciding figure and its 95% range, against zero.
+- Its [state](../../plugins/workshop/workshop/features/trial.md#the-words-and-state-on-the-trials-page), the runs so far and about how many more it needs.
+- Both arms side by side, and the verdict.
+
+The figures are those of [`workshop stats --by-arm`](../../plugins/workshop/workshop/features/trial.md#read-the-verdict).
+
+A daily look makes a false winner more likely than 5%. Pick a number of runs before the start, and act only once the trial has them.
 
 ## End a trial by hand
 
