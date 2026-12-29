@@ -205,7 +205,7 @@ class Gate(Analysing):
         self.assertEqual((run.stands, run.current["id"]), ("working", "write-up"))
         self.assertIn("The report goes back to you", self.tools.prompts[-1][1])
         self.assertIn("feedback.md", self.tools.prompts[-1][1])
-        self.assertIn("Say what it costs", (self.engine.store.files(run) / "feedback.md").read_text())
+        self.assertIn("Say what it costs", self.engine.store.record(run, "feedback.md").read_text())
 
     def test_a_review_that_wants_changes_sends_it_back_and_reads_the_new_report(self):
         run = self.start()

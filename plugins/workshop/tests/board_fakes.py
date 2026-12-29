@@ -32,6 +32,12 @@ class Pasted:
     def timeout(self, delay):
         pass
 
+def pick_first(board):
+    """Picks the first row of a card that opened with none, unless the card still holds `enter`."""
+    if board.asking and board.choice is None and board.clock() >= board.takes_enter_at:
+        board.choice = 0
+
+
 def texts(lines):
     return [line.text for line in lines]
 

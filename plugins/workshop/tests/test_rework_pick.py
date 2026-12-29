@@ -82,7 +82,7 @@ class Picks(dropping.Case):
                 rows = self.rows(run)
                 self.assertEqual((rows["Build it"], rows["Leave it"][0], rows["Start the rework"]), (("approve", "Build it. Right totals, one more round."), "send-to reply", ("approve", "")))
                 self.assert_built(self.engine.approve(run, rows["Build it"][1]))
-                self.assertEqual((self.engine.store.files(run) / "answers.md").read_text(encoding="utf-8"), "Q: Build the fix?\n\nA: Build it. Right totals, one more round.\n\n")
+                self.assertEqual(self.engine.store.record(run, "answers.md").read_text(encoding="utf-8"), "Q: Build the fix?\n\nA: Build it. Right totals, one more round.\n\n")
 
     def test_no_rework_starts_by_itself_where_the_lines_disagree(self):
         for lines, why in (("Fixes: 1", ""), ("Fixes: 1\nBuilt on: 1", ""), ("Fixes: 1\nBuilt on: 2", "leaves out the option the plan is built on"), ("Fixes: 1, 2\nBuilt on: 2", "recommends another option than the one the plan is built on")):

@@ -20,12 +20,13 @@ class SubCardLog(unittest.TestCase):
         self.board.reload()
         for down in (1, 2):
             self.board.press(ord("a"))
-            for _ in range(down):
+            for _ in range(down + 1):
                 self.board.press(curses.KEY_DOWN)
             self.board.press(10)
             self.board.press(27)
             self.assertEqual(self.answered(), [])
         self.board.press(ord("a"))
+        self.board.press(curses.KEY_DOWN)
         self.board.press(curses.KEY_DOWN)
         self.board.press(10)
         self.sent()

@@ -87,6 +87,10 @@ A failed install or doctor puts the clone back. A clone the tick can't move fail
 
 A git lock can end here too. That takes an undo that fails, or a `HEAD` that moves during it.
 
+The clone is not put back where `HEAD` holds a commit that the tried commit lacks. A commit of your own is one. So is an amend, or a newer `main` that you pulled. Workshop then runs the code at `HEAD`.
+
+The notice or error then gives the commit at `HEAD` and one command. Run it to go back by hand. It keeps your work on a `kept-` branch. Then it resets the clone and runs its `install.sh`.
+
 The tick marks a failed commit and leaves it alone, unless that commit waits. A waiting commit is marked once it fails in some other way.
 
 You get one notice with the commit and the reason. The log gets one `check_failed` event. The tick [hides tokens](hide_tokens.md) in the saved reason, the event and the notice.

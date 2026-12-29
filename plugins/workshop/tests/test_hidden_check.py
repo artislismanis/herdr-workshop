@@ -112,7 +112,7 @@ class TwiceRed(Checked):
         self.assertEqual(len(list(self.kept().glob("prompt-build-*.md"))), builds)
 
     def ran_qa(self, run):
-        (self.kept() / "qa.exit").write_text("0\n", encoding="utf-8")
+        (self.records() / "qa.exit").write_text("0\n", encoding="utf-8")
         (self.kept() / "qa.log").write_text("passed\n", encoding="utf-8")
         return self.engine.advance(run)
 

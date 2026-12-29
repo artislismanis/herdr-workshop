@@ -42,7 +42,7 @@ class Commands(unittest.TestCase):
         return self.engine.advance(run)
 
     def end(self, run, code):
-        (self.engine.store.files(run) / "qa.exit").write_text(f"{code}\n", encoding="utf-8")
+        self.engine.store.record(run, "qa.exit").write_text(f"{code}\n", encoding="utf-8")
         return self.engine.advance(run)
 
     def test_a_repo_without_the_command_skips_it_and_says_so(self):
@@ -91,7 +91,7 @@ class Commands(unittest.TestCase):
         self.tools.dead = {4242}
         self.assertEqual(self.status(), ([], []))
         self.tools.dead = set()
-        (files / "qa.exit").write_text("0\n", encoding="utf-8")
+        self.engine.store.record(run, "qa.exit").write_text("0\n", encoding="utf-8")
         self.assertEqual(self.status(), ([], []))
 
     def test_a_preflight_beside_an_old_line_file_is_not_a_wait(self):
@@ -153,12 +153,12 @@ class Commands(unittest.TestCase):
     def test_guidance_on_a_retry_reaches_the_next_agent(self):
         run = self.stopped()
         self.engine.retry(run, "It's the environment")
-        self.assertIn("It's the environment", (self.engine.store.files(run) / "answers.md").read_text(encoding="utf-8"))
+        self.assertIn("It's the environment", self.engine.store.record(run, "answers.md").read_text(encoding="utf-8"))
 
     def test_a_note_on_a_pass_reaches_the_next_agent(self):
         run = self.stopped()
         self.engine.accept(run, "Known flake")
-        self.assertIn("Known flake", (self.engine.store.files(run) / "answers.md").read_text(encoding="utf-8"))
+        self.assertIn("Known flake", self.engine.store.record(run, "answers.md").read_text(encoding="utf-8"))
 
     def test_a_retry_runs_it_again_and_keeps_the_last_output(self):
         run = self.at_qa({"qa": "x"})
@@ -173,7 +173,7 @@ class Commands(unittest.TestCase):
     def preflighted(self, run, code, output="Code ABCD-1234 for you@example.com\n"):
         files = self.engine.store.files(run)
         (files / "qa.md").write_text(output, encoding="utf-8")
-        (files / "qa.preflight").write_text(f"{code}\n", encoding="utf-8")
+        self.engine.store.record(run, "qa.preflight").write_text(f"{code}\n", encoding="utf-8")
         return self.engine.advance(run)
 
     def test_a_failing_preflight_stops_as_a_login_and_sends_nothing_back(self):
@@ -230,7 +230,7 @@ class Commands(unittest.TestCase):
 
     def test_a_qa_that_ends_with_its_exit_file_between_the_checks_still_finished(self):
         run = self.at_qa({"qa": "x"})
-        file = self.engine.store.files(run) / "qa.exit"
+        file = self.engine.store.record(run, "qa.exit")
         self.tools.running = lambda pid, started: file.write_text("0\n", encoding="utf-8") and False
         self.assertEqual(self.engine.advance(run).current["id"], "after")
 
@@ -269,14 +269,14 @@ class Commands(unittest.TestCase):
 
     def test_a_preflight_that_ends_with_its_file_between_the_checks_still_finished(self):
         run = self.at_qa({"qa": "make test", "preflight": "login"})
-        file = self.engine.store.files(run) / "qa.preflight"
+        file = self.engine.store.record(run, "qa.preflight")
         self.tools.running = lambda pid, started: file.write_text("0\n", encoding="utf-8") and False
         run = self.engine.advance(run)
         self.assertEqual((run.stands, self.tools.commands), ("working", ["login", "make test"]))
 
     def test_a_preflight_that_ended_with_a_failing_file_is_a_login(self):
         run = self.at_qa({"qa": "make test", "preflight": "login"})
-        file = self.engine.store.files(run) / "qa.preflight"
+        file = self.engine.store.record(run, "qa.preflight")
         self.tools.running = lambda pid, started: file.write_text("1\n", encoding="utf-8") and False
         self.assertTrue(self.engine.advance(run).reason.startswith("login: preflight failed"))
 
@@ -1430,7 +1430,7 @@ class PriorityHolds(Case):
         run = self.engine.accept(self.built(run))
         self.assertEqual((run.current["id"], self.tools.commands, run.waits_on), ("qa", ["make test"], ""))
         self.assertNotIn("passed", [e["type"] for e in self.engine.store.history()])
-        (self.engine.store.files(run) / "qa.exit").write_text("0", encoding="utf-8")
+        self.engine.store.record(run, "qa.exit").write_text("0", encoding="utf-8")
         run = self.look(run)
         self.assertEqual((run.current["id"], run.phase, run.waits_on), ("ai-review", "prompted", ""))
 
@@ -1515,7 +1515,7 @@ class Gates(Case):
     def test_rejection_goes_back_with_the_note(self):
         run = self.engine.reject(self.run_, "Use the existing client.")
         self.assertEqual((run.stands, run.current["id"]), ("working", "tasks"))
-        self.assertIn("Use the existing client.", (self.kept() / "feedback.md").read_text(encoding="utf-8"))
+        self.assertIn("Use the existing client.", (self.records() / "feedback.md").read_text(encoding="utf-8"))
         self.assertIn("feedback.md", self.tools.prompts[-1][1])
 
     def test_a_person_can_send_it_back_as_often_as_they_like(self):
@@ -1577,7 +1577,7 @@ class Questions(Case):
         self.assertEqual((run.stands, run.phase, run.started_at), ("working", "prompted", self.now))
         self.assertIn("answers.md", self.tools.prompts[-1][1])
         self.assertEqual(self.tools.prompts[-1][0], "ws-fd420d-de-1")
-        self.assertIn("A: v2", (self.kept() / "answers.md").read_text(encoding="utf-8"))
+        self.assertIn("A: v2", (self.records() / "answers.md").read_text(encoding="utf-8"))
         self.assertFalse((self.kept() / "ask.md").exists())
 
     def test_the_answer_itself_goes_in_the_message_with_who_gave_it(self):

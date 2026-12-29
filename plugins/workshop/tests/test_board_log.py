@@ -16,7 +16,7 @@ from workshop.engine import Engine  # noqa: E402
 from workshop.stats import stats, stats_data  # noqa: E402
 from workshop.store import Store  # noqa: E402
 from workshop.usage import stamp  # noqa: E402
-from board_fakes import event, pr, run  # noqa: E402
+from board_fakes import pick_first, event, pr, run  # noqa: E402
 from test_board_keys import Screen  # noqa: E402
 
 STOP = "2026-10-31T12:30:00Z"
@@ -65,6 +65,7 @@ class Logged(unittest.TestCase):
         self.type_in(typed)
         for key in keys:
             self.board.press(key)
+        pick_first(self.board)
         self.board.press(10)
         return self.logged("board_ask")[-1]
 
@@ -171,6 +172,7 @@ class Logged(unittest.TestCase):
 
     def test_a_snooze_is_logged_by_kind_alone(self):
         self.board.press(ord("z"))
+        self.board.press(curses.KEY_DOWN)
         self.board.press(10)
         found = self.logged("board_ask")[-1]
         self.assertEqual((found["what"], found["repo"], found["key"]), ("snoozed", "r", "1"))
@@ -179,6 +181,7 @@ class Logged(unittest.TestCase):
     def test_answering_logs_both_times_from_the_clock(self):
         self.board.press(ANSWER)
         self.now += 25.0
+        pick_first(self.board)
         self.board.press(10)
         found = self.logged("board_ask")[-1]
         self.assertEqual((found["what"], found["waited"], found["took"]), ("answered", 125.0, 25.0))
@@ -186,10 +189,11 @@ class Logged(unittest.TestCase):
     def test_what_you_chose_is_first_other_own_or_talk(self):
         self.assertEqual(self.answer()["chose"], "recommended")
         self.stop("1")
-        self.assertEqual(self.answer(curses.KEY_DOWN, curses.KEY_DOWN)["chose"], "talk")
+        self.assertEqual(self.answer(curses.KEY_DOWN, curses.KEY_DOWN, curses.KEY_DOWN)["chose"], "talk")
         self.stop("1")
         self.assertEqual(self.answer(typed=TYPED)["chose"], "own")
         self.board.begin_note(Ask("r/1", "Which?", (), (("A", "retry", ""), ("B", "retry", "b"), ("Talk", "talk", "")), "Say", "retry", counted=True))
+        self.board.press(curses.KEY_DOWN)
         self.board.press(curses.KEY_DOWN)
         self.board.press(10)
         self.assertEqual(self.logged("board_ask")[-1]["chose"], "other")

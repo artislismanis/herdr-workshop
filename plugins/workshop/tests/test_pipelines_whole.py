@@ -125,7 +125,7 @@ class Whole(unittest.TestCase):
                 (files / "pr.md").write_text(f"DE-1: A title\n\n{SUMMARY}\n{CRITERIA}\n## How to revert\n\nRevert the squash commit.\n", encoding="utf-8")
             tools.statuses[run.step_agent or run.agent] = "idle"
         elif step["kind"] == "command":
-            engine._report(run, step).with_suffix(".exit").write_text("0", encoding="utf-8")
+            engine.store.record(run, f"{engine._report(run, step).stem}.exit").write_text("0", encoding="utf-8")
         elif step["kind"] == "ci":
             tools.ci = [{"name": "test", "state": "SUCCESS", "link": ""}]
         elif step["kind"] == "copilot":

@@ -4,7 +4,7 @@ import unittest
 from unittest import mock
 
 import test_board_stop_card as stops
-from board_fakes import run
+from board_fakes import pick_first, run
 from test_card import GOOD
 from workshop.shell import ToolError
 
@@ -31,6 +31,7 @@ class MovedStop(unittest.TestCase):
 
     def enter(self):
         with mock.patch("workshop.board.threading.Thread"):
+            pick_first(self.board)
             self.board.press(10)
 
     def answered(self):
@@ -123,6 +124,7 @@ class MovedStop(unittest.TestCase):
             options = [found for _, found, _ in self.board.asking.options]
             self.board.choice = options.index(command)
             self.board.press(10)
+            self.board.press(curses.KEY_DOWN)
             self.stopped("1", reason="Another reason.")
             now = self.board.clock() + 1  # the drop card holds `enter` for a second
             self.board.clock = lambda now=now: now
@@ -136,6 +138,7 @@ class MovedStop(unittest.TestCase):
         self.board.reload()
         self.board.picked = ("r", "1")
         self.board.press(ord("d"))
+        self.board.press(curses.KEY_DOWN)
         self.saved()
         self.enter()
         self.assert_moved()
@@ -197,6 +200,7 @@ class MovedStop(unittest.TestCase):
                 self.type_in(f"note {n}")
                 self.enter()
             self.assertEqual(self.board.asking.command, "choose-step")
+            self.board.press(curses.KEY_DOWN)
             self.saved(step=1)
             self.enter()
             self.assertIn("You typed: " + " / ".join(f"note {n}" for n in range(cards)), self.board.message)

@@ -386,7 +386,7 @@ class Renamed(unittest.TestCase):
             self.engine.tools.patch.return_value = diff
             scoring.grade(self.engine, {"repos": {"r": {"path": str(self.root)}}}, scorer, delivery)
             text = (self.store.files(found) / "work-item.md").read_text(encoding="utf-8")
-            old = contract_text("score.md").replace("{work_item}", "{ticket}").format(labels="- good\n- bad", rubric="Be {good}.", folder=self.store.files(found), ticket=text, reports="None.", diff=diff)
+            old = contract_text("score.md").replace("{work_item}", "{ticket}").format(labels="- good\n- bad", rubric="Be {good}.", folder=self.store.files(found), records=self.store.records(found), ticket=text, reports="None.", diff=diff)
             self.assertEqual(self.engine.tools.claude.call_args.args[0], old)
 
     def fake(self, module, name, **given):

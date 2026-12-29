@@ -136,7 +136,7 @@ class Unasked(Reply):
         self.tools.changed = []
         run = self.engine.advance(run)
         self.assertEqual(run.current["id"], "qa", run.reason)
-        (self.engine.store.files(run) / "qa.exit").write_text("0", encoding="utf-8")
+        self.engine.store.record(run, "qa.exit").write_text("0", encoding="utf-8")
         run = self.engine.advance(run)
         self.assertEqual(run.current["id"], "ai-review", run.reason)
         (self.engine.store.files(run) / "ai-review.md").write_text(REVIEW, encoding="utf-8")

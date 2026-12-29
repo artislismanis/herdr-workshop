@@ -8,7 +8,7 @@ You read the diff and decide. `.claude/settings.local.json` belongs to workshop.
 
 Press `a` on the run. The card counts [the rights that change](#the-terminal-lists-the-rights-it-can-find), by label. It has each file and its reason. It gives the number of lines that go in and out. It holds no diff, and no key on it applies one.
 
-Press `enter` on the first row to open a terminal beside the board. You can also run `workshop apply-edit <repo>/<key>` in a terminal of your own. It prints the work item, the rights, the files, the reasons and the whole diff.
+Pick the first row and press `enter` to open a terminal beside the board. You can also run `workshop apply-edit <repo>/<key>` in a terminal of your own. It prints the work item, the rights, the files, the reasons and the whole diff.
 
 Type `yes` to put that diff in the worktree. `apply` does the same, and capitals don't matter. Any other word leaves the run as it was, and so does closing the pane.
 

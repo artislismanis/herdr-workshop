@@ -233,7 +233,7 @@ class Properties(Reviewed):
 
         self.tools.replies = [reply, ""]
         target, name, stand_in = (self.tools, "claude", claude) if cut == "claude" else (self.engine.store, "event", logged)
-        log, finished = (hidden.command_file(self.kept(), "proof-hidden-1", suffix) for suffix in ("log", "exit"))
+        log, finished = hidden.command_file(self.kept(), "proof-hidden-1", "log"), self.records() / "proof-hidden-1.exit"
         log.write_text(f"{LOG}\n", encoding="utf-8")
         finished.write_text(f"{codes[1]}\n", encoding="utf-8")
         if cut:

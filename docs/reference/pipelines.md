@@ -260,7 +260,7 @@ A finding names the class of bug and every place in the diff where it occurs, so
 
 A new `blocking` finding sends work back, with two exceptions. One repeats a settled finding on code that hasn't changed. The other is from a [light review](../../plugins/workshop/workshop/features/trial.md) and [doesn't say why it blocks](../../plugins/workshop/workshop/features/blocking_lines.md), so it becomes a `note`.
 
-Each finding gets an outcome, kept in the run's `findings.json` and logged as a `finding` event, once a finding in each claim:
+Each finding gets an outcome, kept in the run's [`findings.json`](run-files.md#records) and logged as a `finding` event, once a finding in each claim:
 
 | Outcome | When |
 |---|---|
