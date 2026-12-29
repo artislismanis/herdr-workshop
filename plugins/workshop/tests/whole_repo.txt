@@ -37,6 +37,7 @@ plugins/workshop/tests/test_run_outcome.py
 plugins/workshop/tests/test_saved_words.py
 plugins/workshop/tests/test_second_ai_review.py
 plugins/workshop/tests/test_set_up_skill.py
+plugins/workshop/tests/test_short_start.py
 plugins/workshop/tests/test_skill_evals.py
 plugins/workshop/tests/test_spend_day.py
 plugins/workshop/tests/test_stop_figures.py

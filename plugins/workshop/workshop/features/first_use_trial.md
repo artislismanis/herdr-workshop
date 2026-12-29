@@ -36,9 +36,9 @@ A new stretch takes the version that follows the last logged one. So a stretch t
 
 A second chat ends the stretch of the first. The first chat keeps its version and logs nothing more. An `Agent` helper gets the version of the stretch it works in.
 
-Turning the trial on changes nothing until the next summary or new chat. Turning it off brings `today` back at the next call. The open stretch then logs nothing.
+Turning the trial on changes nothing until the next summary or new chat. Turning it off brings `today` back at the next call. The open stretch then logs nothing. With the shorter start on, that holds for a `lighter` stretch alone.
 
-`FACTORS` in `first_use_trial.py` can take a second factor. The two factors then take turns together, and each pair of versions gets the same share. The `version` field then names both, such as `lighter+b`.
+[The shorter start](short_start.md) is a second factor. With both on, each pair of versions gets the same share. The `version` field then names both, such as `lighter+shorter`.
 
 ## The event for a stretch
 
@@ -52,7 +52,7 @@ The file `first-use-trial.json` in the state folder holds the version of each ch
 
 ## In `workshop stats`
 
-`workshop stats` sets `today` and `lighter` side by side. It gives the number of stretches and the median of each figure.
+`workshop stats` sets `today` and `lighter` side by side, by the first word of `version`. It gives the number of stretches and the median of each figure.
 
 It also gives the median of calls for each 10,000 tokens a stretch grew. A stretch that didn't grow is left out of this figure.
 

@@ -403,6 +403,7 @@ Sets up the [Principal](operator.md#talk-to-the-principal), the one you talk to.
 | `block_questions` | `false` lets the Principal [open a question box](../../plugins/workshop/workshop/features/question_guard.md) while a run is live | `true` |
 | `remote_control` | `true` lets you reach the Principal from a phone | `false` |
 | `first_use_trial` | `true` [takes turns](../../plugins/workshop/workshop/features/first_use_trial.md) between the first-use hook and a lighter one | `false` |
+| `short_start_trial` | `true` [takes turns](../../plugins/workshop/workshop/features/short_start.md) between the start of the chat and a shorter one | `false` |
 
 ## `[reconcile]`
 
