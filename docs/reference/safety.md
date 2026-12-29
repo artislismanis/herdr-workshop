@@ -189,8 +189,12 @@ An agent runs as you, so it can still get past these checks on purpose:
 - It calls the Python code of workshop and skips the command line.
 - It runs `git push --no-verify`, sets another `core.hooksPath` or edits the hook or its config.
 - It merges or writes through the GitHub API.
+- It sets `WORKSHOP_VIA=board` in a script, where no deny rule can read it. Workshop then treats the command as your key press on the board.
+- It comments on the work item from your login and leaves out `comment_prefix`. Workshop takes that comment as yours.
 
-A ruleset on GitHub holds the base branch against each of these.
+The last two pass a command or a comment off as yours. Either can clear a stop that is yours, such as [a stop for spend](operator.md#a-stop-for-spend).
+
+A ruleset on GitHub holds the base branch against everything in this list.
 ### A token that can't act as you
 
 By default an agent has your `gh` login. To give agents less, make a [fine-grained token](https://github.com/settings/personal-access-tokens) for the repos workshop runs in, with these repository permissions and no others:

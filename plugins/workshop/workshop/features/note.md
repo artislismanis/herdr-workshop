@@ -59,6 +59,15 @@ Workshop treats this as a stop you made. It starts no agent and retries nothing.
 
 Workshop refuses a plain note to a check or review.
 
+## A note that ends an agent can stop the run for spend
+
+Workshop checks the spend of the run when a note ends the agent at work. The [stop for spend](../../../../docs/reference/cost-and-trust.md#cost) then applies, even with no `--stop`. The reason for the stop starts with the spend. These notes end an agent:
+
+- A note with `--stop`.
+- A changed done line, at or past `acceptance-tests`.
+- A plain note while workshop tests a finding of a review.
+- A plain note while a builder looks for the cause of a failed fix.
+
 ## A changed done line gets new tests first
 
 With a plan in place, say whether the note changes one of its done lines. A call that leaves this out prints the lines and exits with an error. It changes nothing.
