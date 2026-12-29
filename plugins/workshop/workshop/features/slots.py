@@ -7,7 +7,7 @@ from typing import Any
 
 from ..engine import Engine
 from ..events import NAME, NUMBER, Event, Field
-from ..launch import being_prepared, load_held, running, your_pile
+from ..launch import being_prepared, load_held, slots_used, your_pile
 from ..store import SNAPSHOT, stamp
 
 STATE = "slots.json"  # what the last tick saw, and when
@@ -17,7 +17,7 @@ DAYS = 14  # the days the text lists, as `--json` has them all
 
 def look(engine: Engine, cfg: dict[str, Any]) -> tuple[str, str]:
     """The slots as a tick leaves them. A limit is named without its figures, or each tick would log a new reason."""
-    active = len(running(engine))
+    active = slots_used(engine)
     if active >= cfg.get("max_active", 2):
         return "full", ""
     limits = {"usage limits": engine.throttle.hold_new(active), "max_waiting": your_pile(engine, cfg), "max_load": load_held(cfg)}

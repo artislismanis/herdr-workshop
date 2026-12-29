@@ -47,6 +47,7 @@ WEIGHED = {
 }
 CARRY_ON = "keeps the work, spends more"
 MERGE_ROW = "lands the work, hard to undo"
+MERGE_LISTED = "Approve and merge the "  # what starts the label of the row that merges the listed PRs
 GO_ON = "the run moves on, later changes cost more"
 ALL_DONE = "closes the run, a step left out stays undone"
 ACCEPTS_HOOKS = "accepts the new hooks, which skip the deny list"
@@ -215,7 +216,7 @@ def plain_cards(engine: Engine, run: Run) -> list[Ask]:
     merge, own = [], options
     if (engine.store.files(run) / MERGES).exists():
         count = len(listed_prs(engine.store.files(run), []))
-        merge = [(f"Approve and merge the {count} PR{'s' * (count != 1)} listed", "merge-listed", "")]
+        merge = [(f"{MERGE_LISTED}{count} PR{'s' * (count != 1)} listed", "merge-listed", "")]
         options = [*merge, *own]
     if guarded(run) or read_waits(run):  # after a read, the report of the step is of an older round
         return [stop_card(engine, run, [*listed_heads(engine, run)], own, merge, typed, command)]

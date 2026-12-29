@@ -53,6 +53,7 @@ def notice(store: Store, standing: Standing, now: float, notify: Callable[[str, 
     seen = store.read(NOTICED)
     # Every run that isn't over keeps its mark, snoozed or running too, so none gets a second notice.
     kept = {key: seen[key] for run in store.all() if not run.over and (key := f"{run.repo}/{run.key}") in seen}
+    kept |= {key: seen[key] for path in store.left_out if (key := path.stem.replace("--", "/", 1)) in seen}
     rows, due = {}, []
     for row, run in ((row, run) for row in standing.asks() for run in row.asking):
         if not (wait := wait_of(run, stops)):
