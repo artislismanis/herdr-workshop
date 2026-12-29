@@ -1,4 +1,4 @@
-"""What the Principal is neglecting, worst first, read from the runs, the logs and GitHub. It saves the top item and a first-seen time for each lost work item. See focus.md."""
+"""What the Principal is neglecting, worst first, read from the runs, the logs and GitHub. It saves the top item, and a first-seen time for each lost work item and each untimed hold. See focus.md."""
 
 import json
 import os
@@ -39,8 +39,9 @@ from .plan_clash import merged
 
 TOP = "top.json"  # {"item": "repo/key"}. focus.json is the board's
 LOST = "lost.json"  # {"repo/key": when `lost` first saw it}
+PARKED = "parked.json"  # {"repo/key": when `parked` first saw a hold with no saved time}
 # Minutes, but for the counts `send_backs`, `rework` and `growing`
-DEFAULTS = {"send_backs": 2, "quiet": 15, "held": 10, "stopped": 10, "lost": 10, "top_item": 10, "slow_step": 30, "ready": 5, "rework": 6, "growing": 6}
+DEFAULTS = {"send_backs": 2, "quiet": 15, "held": 10, "stopped": 10, "parked": 240, "lost": 10, "top_item": 10, "slow_step": 30, "ready": 5, "rework": 6, "growing": 6}
 MOVES = ("claimed", "step", "sent_to", "overridden", "answered", "approved", "finished", "intervened")
 STEERS = ("answer", "retry", "override", "reject", "over-cap", "talk")
 BUSY = ("working", "wait")
@@ -333,6 +334,10 @@ def snoozed(look: Look, run: Run | None, url: str, held: dict[str, dict[str, Any
     return asleep(held[url], change, look.now)
 
 
+def stopped_since(look: Look, run: Run) -> float:
+    return max((stamp(e["at"]) for e in look.of(run, "stop")), default=run.begun)
+
+
 def stopped(look: Look) -> Iterator[str | ToolError]:
     aside = yield from put_aside(look, SNOOZED)
     settled = yield from put_aside(look, SETTLED)
@@ -341,9 +346,33 @@ def stopped(look: Look) -> Iterator[str | ToolError]:
         key = ref(run)
         if run.stands != "stop" or with_principal(run) or run.over or run.on_data or run.hold_reason or key in asked or key in settled or snoozed(look, run, run.pr, aside):
             continue
-        since = max((stamp(e["at"]) for e in look.of(run, "stop")), default=run.begun)
-        if minutes := look.past(since, "stopped"):
+        if minutes := look.past(stopped_since(look, run), "stopped"):
             yield f'{key} has been stopped for {minutes} minutes: `workshop explain {key}`, then `workshop retry {key} "<note>"`'
+
+
+def parked(look: Look) -> Iterator[str | ToolError]:
+    from .principal_wait import quoted  # here, as principal_wait imports this file
+
+    aside = yield from put_aside(look, SNOOZED)
+    asked = held_up(look.engine.store)
+    seen = if_written(look.engine.store.state_path(PARKED))
+    kept: dict[str, float] = {}
+    for run in look.runs:
+        key = ref(run)
+        if run.hold_reason:
+            reason, since = run.hold_reason, run.hold_since
+            if not since:
+                since = kept[key] = seen.get(key, look.now)
+        elif with_principal(run):
+            reason, since = run.reason, stopped_since(look, run)
+        else:
+            continue
+        if run.over or run.on_data or key in asked or snoozed(look, run, run.pr, aside):
+            continue
+        if look.past(since, "parked"):
+            yield f"{key} has been on hold since {utc(since)}: {quoted(reason)}"
+    if kept != seen:
+        look.engine.store.write(PARKED, kept)
 
 
 def taken(look: Look, name: str) -> tuple[list[str], str]:
@@ -575,7 +604,7 @@ def free_slot(look: Look) -> Iterator[str]:
 
 # Worst first, which focus.md repeats. Each with what it can't tell when a read fails.
 CHECKS: tuple[tuple[Callable[[Look], Iterator[str | ToolError]], str], ...] = (
-    (stale_tick, "whether the tick gets through"), (top, "where the top item is"), (red_base, "whether a base branch is red"), (stopped, "which runs are stopped"), (lost, "which taken work items have no run"),
+    (stale_tick, "whether the tick gets through"), (top, "where the top item is"), (red_base, "whether a base branch is red"), (stopped, "which runs are stopped"), (parked, "which runs are parked"), (lost, "which taken work items have no run"),
     (quiet, "which runs are quiet"), (double, "whether two runs share a PR"), (clash, "which PRs clash"),
     (held, "which runs are held"), (not_asked, "which plans are off your list"),
     (send_backs, "which runs were sent back"), (growing, "whether a review's faults grow"), (rework, "how much rework there is"),
@@ -637,4 +666,4 @@ def command(engine: Engine, cfg: dict[str, Any], argv: list[str], locked: Callab
     return None
 
 
-COMMANDS = {"focus": Command("focus [--json] [--top <repo>/<key>]", 0, command, does="What it does: `--top` names the work item that comes first for the Principal. It changes no run and no order in the queue. Without it, the command saves only a first-seen time for each taken work item with no run.\nNext: The run stays at its step.\nUndo: Run it again with the work item that was on top.")}
+COMMANDS = {"focus": Command("focus [--json] [--top <repo>/<key>]", 0, command, does="What it does: `--top` names the work item that comes first for the Principal. It changes no run and no order in the queue. Without it, the command saves only first-seen times, for taken work items with no run and holds with no saved time.\nNext: The run stays at its step.\nUndo: Run it again with the work item that was on top.")}

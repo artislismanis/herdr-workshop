@@ -41,6 +41,7 @@ The limits of [`workshop focus`](../../plugins/workshop/workshop/features/focus.
 | `quiet` | Minutes an agent shows nothing new | `15` |
 | `held` | Minutes a run waits on a file | `10` |
 | `stopped` | Minutes a run stands stopped | `10` |
+| `parked` | Minutes a run stays on hold | `240` |
 | `lost` | Minutes a taken work item is seen with no run | `10` |
 | `top_item` | Minutes the run of the top item stands still | `10` |
 | `slow_step` | Minutes for one step | `30` |

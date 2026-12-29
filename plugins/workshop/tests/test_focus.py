@@ -252,6 +252,10 @@ CASES = {
             lambda w: snoozed(w, {"until": 0, "change": "open|abc|stop|build|why"}),
         ],
     ),
+    "parked": (
+        [lambda w: w.run_(stands="stop", hold_reason="why", hold_since=ago(241))],
+        [lambda w: w.run_(stands="stop", hold_reason="why", hold_since=ago(240)), lambda w: w.run_(stands="stop")],
+    ),
     "lost": (
         [lambda w: claimed(w, "9")],
         [

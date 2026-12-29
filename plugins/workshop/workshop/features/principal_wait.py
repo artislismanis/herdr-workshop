@@ -128,6 +128,11 @@ def looked(engine: Engine, cfg: dict[str, Any], name: str, state: dict[str, Any]
         text = line["text"]
         if not name or (any(cannot in text for cannot in unread) if line["unread"] else concerns(text, ours)):
             what = f"{line['check']} {(NUMBERED if line['unread'] else COUNT).sub('N', text)}"
+            if line["check"] == "parked" and not line["unread"]:
+                if text not in state["once"]:  # the text holds when the hold began, so a new one is told
+                    state["once"].append(text)
+                    yield text, text
+                continue
             if line["check"] == "stale_tick" and not line["unread"]:
                 what = line["check"]  # one thing, whatever its last error says
             if what not in state["told"] and shared_held(engine, cfg, line):
