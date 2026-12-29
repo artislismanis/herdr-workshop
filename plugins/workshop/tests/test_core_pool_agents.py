@@ -14,11 +14,13 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from workshop import hidden  # noqa: E402
+from workshop import cores, hidden  # noqa: E402
 from workshop.engine_base import FULL_SUITE, NAMED_TESTS  # noqa: E402
 from workshop.features.test_minutes import check_config, unpooled  # noqa: E402
-from workshop.tools import with_guard  # noqa: E402
-import test_engine_proof  # noqa: E402  as modules, so their tests aren't collected here again
+from workshop.tools import Tools, with_guard  # noqa: E402
+from test_suite_line import until  # noqa: E402
+import test_core_pool  # noqa: E402  as modules, so their tests aren't collected here again
+import test_engine_proof  # noqa: E402
 import test_engine_proof_hidden  # noqa: E402
 import test_engine_steps  # noqa: E402
 import test_second_check  # noqa: E402
@@ -195,6 +197,63 @@ class Qa(unittest.TestCase):
         self.assertTrue(self.engine.qa_waits(run))
         (files / "qa.cores").write_text("", encoding="utf-8")
         self.assertFalse(self.engine.qa_waits(run))
+
+
+class RealQa(test_core_pool.Pool):
+    """The engine starts the real command, in a pool of its own."""
+
+    def start(self, touched):
+        case = test_engine_steps.Commands("at_qa")
+        case.setUp()
+        self.engine, tools = case.engine, case.tools
+        env = mock.patch.dict(os.environ, self.env, clear=True)
+        env.start()
+        self.addCleanup(env.stop)
+        run = case.at_qa({"qa": "x"})
+        run.commands = {"qa": "echo ran; exit 1"} | ({"touched": {"*.bats": "bats {files}"}} if touched else {})
+        tools.listed = lambda work, pattern: []
+        tools.start_command = lambda *args, **more: Tools().start_command(*args[:4], "true", **more)
+        self.files = self.engine.store.files(run)
+        self.finished = self.engine.store.record(run, "qa.exit")
+        self.engine._start_step_command(run, run.current, self.files / "qa.md", self.finished)
+        return run
+
+    def ended(self, run):
+        """Its report, once it failed and the run went back to the builder."""
+        until(lambda: self.finished.exists() and self.finished.read_text(encoding="utf-8"))
+        self.assertEqual(self.finished.read_text(encoding="utf-8"), "1\n")
+        self.assertEqual(self.engine.advance(run).current["id"], "work")
+        return (self.files / "qa.md").read_text(encoding="utf-8")
+
+    def test_a_qa_that_waits_for_cores_and_fails_says_so_in_its_report(self):
+        for touched in (False, True):
+            with self.subTest(touched=touched):
+                name = f"busy-{touched}"
+                self.hold(name)
+                self.has(name)
+                run = self.start(touched)
+                until((self.files / "qa.cores").exists)
+                self.assertFalse(self.finished.exists())
+                self.release(name)
+                said = self.ended(run)
+                self.assertRegex(said, r"Test runs waited for cores for \d+ seconds\.")
+                self.assertIn("ran\n", said)
+
+    def test_a_qa_whose_pool_cannot_be_made_or_opened_fails_and_names_the_path(self):
+        pool = self.home / ".local" / "state" / "workshop-suite" / cores.POOL
+        pool.parent.mkdir(parents=True)
+        pool.write_text("in the way", encoding="utf-8")
+        for touched in (False, True):
+            with self.subTest("not made", touched=touched):
+                said = self.ended(self.start(touched))
+                self.assertIn(str(pool), said)
+                self.assertNotIn("ran\n", said)
+        pool.unlink()
+        (pool / "lock").mkdir(parents=True)
+        with self.subTest("not opened"):
+            said = self.ended(self.start(True))
+            self.assertIn(str(pool / "lock"), said)
+            self.assertNotIn("ran\n", said)
 
 
 class Proof(test_engine_proof.Proving):
