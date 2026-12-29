@@ -116,9 +116,9 @@ class Places(Fixture):
         self.change(stands="finished")
         named = read_by_name(self.engine, self.cfg(), url, {"baseRefName": "main"})[3:]
         key = key_of(self.engine, url)
-        self.other("ci-9", fixing=True, pr=url)  # merged_by_tick() falls back to this one
+        self.other("AA-9", fixing=True, pr=url)  # merged_by_tick() falls back to this one, as it sorts before DE-1
         merged_by_tick(self.engine, "repo", url, "")
-        self.engine.store.path("repo", "ci-9").unlink()
+        self.engine.store.path("repo", "AA-9").unlink()
         return {"key_of": key == mine, "read_by_name": "feature" in named, "back_to_draft": put_back, "land_now": land.called, "merged_by_tick": self.kinds("merged_by_tick")[-1]["key"] == mine, "went_back": bool(ended)}
 
     def test_a_run_matches_the_same_pr_or_the_same_text_and_nothing_else(self):
