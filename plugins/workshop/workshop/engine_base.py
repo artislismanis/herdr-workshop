@@ -16,7 +16,7 @@ from . import app_evidence, learn, record_files, spacing, workstreams
 from .pipeline import EFFORT, contract_text, is_security as _is_security
 from .pr_folds import AFTER_MERGE, faults, misplaced  # noqa: F401  # AFTER_MERGE is imported from here elsewhere
 from .proof import WEAKENING, criteria
-from .reason_codes import CHANGED, COMMITTED_SECRET, MOVED, REFUSED, REVIEW_CALL, RULED, UNKNOWN, UNMERGED, WAITING, at_round_cap, checked, checked_word, word_of  # noqa: F401  # imported from here elsewhere
+from .reason_codes import CHANGED, COMMITTED_SECRET, ERROR_CODES, MOVED, REFUSED, REVIEW_CALL, RULED, UNKNOWN, UNMERGED, WAITING, WORDS, at_round_cap, checked, checked_word, error_word, only_a_person, word_of  # noqa: F401  # imported from here elsewhere
 from .review import section
 from .said import FROM_PRINCIPAL, PERSON, PRINCIPAL, in_files
 from .shell import ToolError
@@ -433,9 +433,13 @@ ROUTE_WORDS = {
 }
 
 
-def route_word(step: dict[str, Any], verdict: str) -> str:
-    """The word of a verdict that stops its run, from what `route_code` reads. A route with no word of its own takes that of its code."""
-    return ROUTE_WORDS.get((step["id"], verdict), f"route-{route_code(step, verdict)}")
+def route_word(step: dict[str, Any], verdict: str, said: str) -> str:
+    """The word of a verdict that stops its run. A step of your own can have any id, so a route that says only you can clear it is marked as yours."""
+    code = route_code(step, verdict)
+    word = ROUTE_WORDS.get((step["id"], verdict), f"route-{code}")
+    if WORDS[word].person or not only_a_person(said, ""):
+        return word
+    return error_word(said, code) if code in ERROR_CODES else f"route-{code}-yours"
 
 
 def no_rule(run: Run, step: dict[str, Any]) -> dict[str, Any]:

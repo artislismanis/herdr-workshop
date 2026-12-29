@@ -406,7 +406,9 @@ A run that goes on has no word. A hold that ends by itself has none either. A st
 
 An error from a tool gets a `raw-` word where the run stops. Workshop picks it from the code and the text of the error, once. The word holds the code and the group, as in `raw-broken-ci`. It ends in `-yours` where the text holds a phrase in `PERSON`. A `broken` word can end in `-github` instead, for a passing fault of GitHub.
 
-A `workshop note` that keeps the text of a stop keeps its word too. The event leaves the word out where a denied command hides the text. At a round cap, the step that hit it is in `cap_step` of the event.
+A pipeline of your own can set the text of a stop. Where that text holds a phrase in `PERSON`, the word marks the stop as yours. The id of the step makes no difference.
+
+A `workshop note` can keep the text of a stop. The file of the run then keeps the word too. The `held` event leaves that word out. The figures go by the text of that event. The event also has no word where a denied command hides the text. At a round cap, an event with a word names the step in `cap_step`.
 
 `WORDS` in `reason_codes.py` is the list. `yes` under `Only you` means no retry rule may retry that stop. The Operator may not either, with two exceptions. One is [the review cap](operator.md#the-review-cap). The other is an agent at the menu of the usage limit.
 
@@ -416,6 +418,7 @@ A `workshop note` that keeps the text of a stop keeps its word too. The event le
 | `merge-offer` | `gate` | rejected | none | no |
 | `rejected` | `gate` | rejected | none | yes |
 | `route-gate` | `gate` | rejected | none | no |
+| `route-gate-yours` | `gate` | rejected | none | yes |
 | `question` | `question` | question | none | no |
 | `denied` | `denied` | question | none | no |
 | `waiting` | `question` | question | none | yes |
@@ -427,6 +430,7 @@ A `workshop note` that keeps the text of a stop keeps its word too. The event le
 | `review-call` | `question` | question | none | yes |
 | `ci-call` | `question` | CI | none | no |
 | `route-question` | `question` | question | none | no |
+| `route-question-yours` | `question` | question | none | yes |
 | `budget` | `budget` | budget | none | no |
 | `fresh-read` | `fresh-read` | fresh read | none | no |
 | `rules-gate` | `rule` | safety | none | yes |

@@ -32,7 +32,7 @@ from .findings import FILE as FINDINGS, OLD_FAULTS
 from .pipeline import PipelineError, moves_branch, prompt_text, prompts_of, reviewed_at
 from .pr_folds import TEXT_TO_COME, fold, keep_sent, keeping_edits, lines_on_top, lost_first_text
 from .publishers import PAGE, add_link, for_principal, links_of, name_of, publish, unposted
-from .reason_codes import FRESH_READ, PUSHED_OVER, checked, checked_word, code_of, is_cap, word_of
+from .reason_codes import FRESH_READ, PUSHED_OVER, WORDS, checked, checked_word, code_of, is_cap, word_of
 from .review import decisions, proposed_places, read_agent_file, section, stat_of
 from .scanners import safe_name
 from .shell import Limited, Offline, Unanswered, calling, github_held, limited_by
@@ -476,8 +476,8 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         if "stop" in rule:
             if after_merge:  # the row of the board starts with this line
                 found, failed = self._from_report(run, step, "FOUND", otherwise_first=True), rule["stop"]
-                raise Stop(f"{FOLLOW_UP}: {found.rstrip('.')}. {failed} {where}" if found else f"{FOLLOW_UP}. {failed} {where}", route_code(step, verdict), word=route_word(step, verdict))
-            raise Stop(f"{rule['stop']} {where}", route_code(step, verdict), word=route_word(step, verdict))
+                raise Stop(f"{FOLLOW_UP}: {found.rstrip('.')}. {failed} {where}" if found else f"{FOLLOW_UP}. {failed} {where}", route_code(step, verdict), word=route_word(step, verdict, rule["stop"]))
+            raise Stop(f"{rule['stop']} {where}", route_code(step, verdict), word=route_word(step, verdict, rule["stop"]))
         if "hand" in rule:  # no agent can do what is left, so it waits on your list
             run.pipeline["steps"].append({"id": f"{step['id']}-by-hand", "stage": step["stage"], "kind": "gate", "report": step["id"], "go": "They hold", "change": "Say what failed", "ask": rule["hand"]})
             run.step, run.phase = len(run.pipeline["steps"]) - 1, ""
@@ -924,8 +924,8 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         run.stopped_at = self.clock()
         run.said_outside = self._outward(run)
         cap = is_cap(reason, code, word)
-        # A hidden text stays `other` in the figures, so the word that would group it is left out too.
-        finer = "" if run.said_outside else word
+        # No word for a hidden text, or for one a note keeps from an earlier stop: docs/reference/run-files.md, The word of a stop.
+        finer = "" if run.said_outside or word and WORDS[word].code != code else word
         self.store.event(run, "stop", reason=spoken(run.said_outside) or reason, reason_code=code, round_cap=cap, yours=yours, reason_word=finer, cap_step=run.capped_by if finer and cap else "")  # a rule can hold the command it denied
         if code == FRESH_READ:  # who hears of it goes by who settles it: features/fresh_read.md
             return

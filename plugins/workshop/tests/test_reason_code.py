@@ -42,7 +42,7 @@ BAD = [None, 7, True, ["gate"], {"gate": 1}, "", "Gate", "no-such-code"]
 PLACE = {**dict.fromkeys(OWN_CLASSES, 1), "Stop": 1, "_stop_run": 2, "_wait": 2, "_stopped": 3, "ask_again": 2, "hold_back": 1}  # where the code sits among the arguments
 CARRIED = {"code", "code_of(stop)", "gate_code(step)", "route_code(step, verdict)", "found.reason_code", "missing.reason_code", "ON_HOLD"}  # a code found as it runs, which the functions check
 REFUSALS = {("engine.py", "start"), ("engine_interventions.py", "talk"), ("engine_planning.py", "_clear_branch"), ("engine_planning.py", "_onto_new_base"), ("engine_reviews.py", "_catch_up")}  # these refuse a command, so no run stops
-WORDED = {"word", "word_of(stop)", "word_of(missing)", "word_of(found)", "gate_word(step)", "route_word(step, verdict)", "failed_word(step, stop)", "error_word(str(stop), 'broken')", "word_of(stop, '' if isinstance(stop, Stop) else reason)", "stuck.reason_word", "failed", "ended", "died", "f'{died}-changed'"}  # a word picked as it runs, which `checked_word` holds to its code
+WORDED = {"word", "word_of(stop)", "word_of(missing)", "word_of(found)", "gate_word(step)", "route_word(step, verdict, rule['stop'])", "failed_word(step, stop)", "error_word(str(stop), 'broken')", "word_of(stop, '' if isinstance(stop, Stop) else reason)", "stuck.reason_word", "failed", "ended", "died", "f'{died}-changed'"}  # a word picked as it runs, which `checked_word` holds to its code
 SETS_CODE = {"_stop_run", "_wait", "stopped_by", "hold_back"}
 HOLDS = ("held", "hold_reason", "waits_on")
 
