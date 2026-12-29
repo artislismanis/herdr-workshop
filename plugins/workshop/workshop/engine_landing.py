@@ -639,8 +639,9 @@ class Landing:
         return said or ("dropped before workshop recorded why" if run.how == "dropped" else "")
 
     def _check_unused(self, run: Run, work: Path) -> list[str]:
-        """Raises where a program runs in the checkout, or where workshop can't check. Gives the review panes of the run, which close with the checkout."""
-        reviews = self.tools.review_panes(run.pane, work, run.branch, run.review_panes)
+        """Raises where a program runs in the checkout, or where workshop can't check. Gives the review panes of the run and of any other run on its PR, which close with the checkout."""
+        saved = [*run.review_panes, *(pane for one in self.store.all() if run.pr and one.pr == run.pr for pane in one.review_panes)]
+        reviews = self.tools.review_panes(run.pane, work, run.branch, saved)
         if held := self.tools.processes_in(work, [pane for pane in (run.pane, run.step_pane, run.talk_pane) if pane], reviews):
             raise ToolError(f"a process still runs in it: {held[0]}")
         return reviews

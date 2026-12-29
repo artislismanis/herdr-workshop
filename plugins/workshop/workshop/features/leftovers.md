@@ -50,7 +50,7 @@ These don't count:
 
 ## Review panes
 
-Workshop opens a review pane and types `hunk diff` in it. It saves the id of that pane on the run. The pane closes with the worktree, and stays where another run uses it.
+Workshop opens a review pane and types `hunk diff` in it. It saves the id of that pane on the run. The pane closes with the worktree, and stays where another run uses it. Runs on one pull request share a worktree, so workshop reads the ids saved by each of them.
 
 Workshop also reads each pane with no saved id in the workspace of the run. It takes one for a review pane where both of these hold:
 

@@ -2337,7 +2337,7 @@ class Tools:
         if not self.review_open(work):
             new = self.split(pane, work)
             made(new)  # ahead of hunk, as the pane stays where hunk fails
-            run("herdr", "pane", "run", new, f"hunk diff {against}")
+            run("herdr", "pane", "run", new, f"hunk diff {shlex.quote(against)}")
             for _ in range(REVIEW_WAIT):
                 if self.review_open(work):
                     break

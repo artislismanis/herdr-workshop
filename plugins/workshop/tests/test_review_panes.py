@@ -282,6 +282,15 @@ class ReviewPanes(leftovers_tests.World):
         self.engine._gate_fix(run, self.work, "CI", "is ready")
         self.assertEqual(self.left().review_panes, ["w5:4"])
 
+    def test_the_shell_left_in_the_review_pane_of_another_run_counts_only_on_the_same_pr(self):
+        shell = self.pane("w5:7", self.program("shell"))
+        for pr, others in ((PR, f"{PR}1"), ("", "")):  # a run with no PR shares no ids
+            with self.subTest(pr=pr):
+                self.stopped("8", stands="finished", fixing=True, pr=others, worktree="", pane="", review_panes=["w5:7"])
+                self.assert_stays(self.delivery(pr=pr), shell)
+        self.stopped("8", fixing=True, pr=PR, worktree="", pane="", review_panes=["w5:7"])  # started again, and stopped before it had a checkout
+        self.assert_goes(self.delivery(pr=PR))
+
     def test_a_pane_is_saved_where_hunk_then_fails_to_open(self):
         run = self.delivery(pr=PR)
         self.opening(run, ["w5:4"], fails=True)
