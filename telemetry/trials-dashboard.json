@@ -100,7 +100,7 @@
     {
       "id": 3,
       "title": "Trials of the last 30 days",
-      "description": "Each trial with a run that started in the last 30 days, as its newest look says. Click a trial to pick it.",
+      "description": "Each trial with a run that started in the last 30 days, as its newest look says. Click its name in the last column to pick it.",
       "type": "table",
       "datasource": {
         "type": "loki",
@@ -206,7 +206,7 @@
               "trial_title (firstNotNull)": "Trial",
               "state (firstNotNull)": "State",
               "runs (firstNotNull)": "Runs so far",
-              "trial_name": "trial_name"
+              "trial_name": "Pick a trial"
             },
             "excludeByName": {
               "recent (firstNotNull)": true
@@ -240,7 +240,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "trial_name"
+              "options": "Pick a trial"
             },
             "properties": [
               {

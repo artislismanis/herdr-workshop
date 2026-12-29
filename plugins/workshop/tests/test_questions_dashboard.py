@@ -157,6 +157,11 @@ class Pages(unittest.TestCase):
         self.assertNotIn("recent=", named(LIST)["targets"][0]["expr"])
         self.assertEqual((named(LIST)["gridPos"]["y"], named(LIST)["options"]["sortBy"]), (0, []))
 
+    def test_the_column_with_the_link_says_to_pick_a_trial(self):
+        self.assertEqual(did(LIST, "organize")["renameByName"]["trial_name"], "Pick a trial")
+        self.assertIn("var-trial=${__value.text:percentencode}", shown(named(LIST), "Pick a trial")["links"][0]["url"])
+        self.assertIn("Click its name in the last column to pick it.", named(LIST)["description"])
+
     def test_the_page_says_that_daily_looks_raise_the_risk_of_a_false_winner(self):
         self.assertIn("more likely than 5%", shown(named(PROVEN), "said")["displayName"])
 
