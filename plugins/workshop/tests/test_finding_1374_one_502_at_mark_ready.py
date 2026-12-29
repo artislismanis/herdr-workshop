@@ -3,11 +3,11 @@
 import isolation  # noqa: F401
 import unittest
 
-import test_land
+import test_merge_by_tick
 from workshop.shell import ToolError
 
 
-class One502(test_land.Lands):
+class One502(test_merge_by_tick.Lands):
     def test_one_502_as_the_tick_marks_a_pr_ready_gives_no_merge_up(self):
         def mark_ready(work, url):
             raise ToolError("gh pr failed: HTTP 502: Bad Gateway")
@@ -17,7 +17,7 @@ class One502(test_land.Lands):
         self.assertEqual(self.tools.notes, [])
 
 
-for name in [name for name in vars(test_land.Lands) if name.startswith("test_")]:
+for name in [name for name in vars(test_merge_by_tick.Lands) if name.startswith("test_")]:
     setattr(One502, name, One502.__dict__.get(name))
 
 

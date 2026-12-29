@@ -3,19 +3,19 @@
 import isolation  # noqa: F401
 import unittest
 
-import test_land
-from test_land import URL
+import test_merge_by_tick
+from test_merge_by_tick import URL
 from workshop.merging import merge
 from workshop.shell import ToolError
 
 LINKS = (URL, "https://www.github.com/o/r/pull/9", "https://github.com/o/r/pull/09")
 
 
-class Fixture(test_land.Lands):
-    """test_land's finished run and its green PR, with none of its tests."""
+class Fixture(test_merge_by_tick.Lands):
+    """test_merge_by_tick's finished run and its green PR, with none of its tests."""
 
 
-for _name in dir(test_land.Lands):
+for _name in dir(test_merge_by_tick.Lands):
     if _name.startswith("test_"):
         setattr(Fixture, _name, None)
 

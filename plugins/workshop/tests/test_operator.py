@@ -371,7 +371,7 @@ class OperatorOnStops(Operator):
 
     def test_a_stop_only_you_can_clear_gets_no_look(self):
         run = self.held()
-        run.reason = "Rejected at tasks: not this way"
+        run.reason, run.reason_word = "Rejected at tasks: not this way", ""  # a stop saved with no word
         operator.look_stopped(self.engine, run, {})
         self.assertEqual(self.calls, [])
 
@@ -386,21 +386,21 @@ class OperatorOnStops(Operator):
 
     def test_the_reviews_call_gets_no_look(self):
         run = self.held()
-        run.reason = "The AI review needs your call. See /ai-review.md."
+        run.reason, run.reason_word = "The AI review needs your call. See /ai-review.md.", ""
         operator.look_stopped(self.engine, run, {})
         self.assertEqual(self.calls, [])
 
     def test_an_expired_login_gets_no_look(self):
         run = self.held()
         for what in ("failed", "didn't finish in 2 minutes"):
-            run.reason = f"login: preflight {what}, so qa didn't run. See qa.md."
+            run.reason, run.reason_word = f"login: preflight {what}, so qa didn't run. See qa.md.", ""
             operator.look_stopped(self.engine, run, {})
         self.assertEqual(self.calls, [])
 
     def test_a_loop_out_of_rounds_gets_no_look(self):
         run = self.held()
         for reason in ("ai-review still says CHANGES_NEEDED after 3 rounds. See it.", "CI still fails. See ci.md.", "The branch couldn't move onto the PR below it.", "fix-ci's fixes failed twice on one premise, and its diagnostic didn't support a different one. See fix-ci.md."):
-            run.reason = reason
+            run.reason, run.reason_word = reason, ""
             operator.look_stopped(self.engine, run, {})
         self.assertEqual(self.calls, [])
 

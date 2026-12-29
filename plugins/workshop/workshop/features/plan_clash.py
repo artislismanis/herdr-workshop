@@ -374,7 +374,7 @@ def ask(engine: Any, run: Run, brief: str) -> None:
     run.plan_clash.pop("by", None)  # who answers is for this ask alone
     run.hold_back("")
     run.wake_at, run.started_at = 0.0, engine.clock()
-    engine.ask_again(run, brief, "clash")
+    engine.ask_again(run, brief, "clash", word="clash-ask")
     engine._block(run)
 
 

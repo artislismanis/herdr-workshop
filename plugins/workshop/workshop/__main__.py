@@ -665,14 +665,14 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
                 waited(root, lambda: rerequest(engine, cfg, argv[1]))
             case "merge":
                 shas = dict(merge_asks(argv[1:]))
-                from .features import land_soon, typed_go  # here, as `workshop update` loads no feature file
+                from .features import merge_soon, typed_go  # here, as `workshop update` loads no feature file
 
                 def go(url: str, **bound: Any) -> None:
                     engine.log_go(url)
                     print(merge(engine, cfg, url, shas[url], **bound))
 
                 code = each(root, "merge", list(shas), lambda url: (readable(), typed_go.merges(engine, cfg, url, partial(go, url))))
-                land_soon.after_merge(engine, cfg)
+                merge_soon.after_merge(engine, cfg)
                 return code
             case "reply":
                 waited(root, lambda: print(engine.explain(begin_reply(engine, cfg, argv[1]))))
@@ -742,10 +742,10 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
             case "answer":
                 waited(root, lambda: print(engine.explain(engine.answer(fitting("answer", argv[2]), argv[2], where="on the board" if via == "board" else "with workshop answer"))))
             case "merge-listed":
-                from .features import land_soon  # here, as `workshop update` loads no feature file
+                from .features import merge_soon  # here, as `workshop update` loads no feature file
 
                 waited(root, lambda: print(merge_listed(engine, cfg, yours(engine.store.find(argv[1]), spend_only=True))))
-                land_soon.after_merge(engine, cfg)
+                merge_soon.after_merge(engine, cfg)
             case "merge-cancel":
                 waited(root, lambda: print(cancel(engine, cfg, argv[1])))
             case "merge-after":

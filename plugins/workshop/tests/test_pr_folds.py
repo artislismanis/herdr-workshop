@@ -13,7 +13,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from fakes import SUMMARY, Case, old_order, to_draft  # noqa: E402
 from workshop.engine_base import AFTER_MERGE, pr_text  # noqa: E402
-from workshop.engine_landing import Landing, _steps_by_heading  # noqa: E402
+from workshop.engine_after_merge import AfterMerge, _steps_by_heading  # noqa: E402
 from workshop.features import protected_edit, second_check  # noqa: E402
 from workshop.gate_background import first_paragraph  # noqa: E402
 from workshop.pipeline import contract_text  # noqa: E402
@@ -435,7 +435,7 @@ class Read(unittest.TestCase):
     def test_the_release_gate_reads_both_forms_alike(self):
         for text in (self.TEXT, fold(self.TEXT), fold(self.TEXT).replace("\n", "\r\n")):
             source = SimpleNamespace(get=lambda key: SimpleNamespace(body="", description=None))
-            steps, _ = Landing._release_steps(SimpleNamespace(source_for=lambda run: source), SimpleNamespace(key="1"), {"body": text})
+            steps, _ = AfterMerge._release_steps(SimpleNamespace(source_for=lambda run: source), SimpleNamespace(key="1"), {"body": text})
             self.assertEqual(steps, ["- run it"])
             self.assertTrue(AFTER_MERGE.search(text.replace("\r\n", "\n")))
             self.assertEqual((section(text, "departures"), section(text, "how to revert"), len(section(text, "testing"))), (["- S3: why"], ["Revert the squash commit."], 3))

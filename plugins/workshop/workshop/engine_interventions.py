@@ -10,12 +10,12 @@ from typing import Any
 from . import answers, features, hidden, stops, work_item_copy
 from .card import parse
 from .cost import figures, summary
-from .engine_base import BESIDE, DATA_GATES, DATA_WAIT, EDIT_FILE, MOVED, OTHERS, OUTLINE, PLACES, PLACES_ANSWER, RETHINK, RETHINK_OPEN, REVIEW_CALL, SETTINGS, YOUR_REVIEW_FILES, SIDE_FILES, STOPS, WORK_ITEM_CLOSED, WAITING, Stop, _agreed_as, _at_cap, _review_files, _sorts_findings, at_gate, awaits_files, counted, drop_merge, fix_step, gate_code, holding, next_number, no_rule, on_change, sharing, spoken, delivers, files_of, planned, unbuilt, usual
+from .engine_base import BESIDE, DATA_GATES, DATA_WAIT, EDIT_FILE, MOVED, OTHERS, OUTLINE, PLACES, PLACES_ANSWER, RETHINK, RETHINK_OPEN, REVIEW_CALL, SETTINGS, YOUR_REVIEW_FILES, SIDE_FILES, STOPS, WORK_ITEM_CLOSED, WAITING, Stop, _agreed_as, _at_cap, _review_files, _sorts_findings, at_gate, awaits_files, counted, drop_merge, failed_word, fix_step, gate_code, gate_word, holding, next_number, no_rule, on_change, sharing, spoken, delivers, files_of, planned, unbuilt, usual
 from .engine_proof import DEPARTURES, DISPUTED
 from .findings import FILE as FINDINGS
 from .pipeline import blocks, moves_branch
 from .publishers import PAGE, for_principal, forget_principal_links, name_of
-from .reason_codes import at_round_cap, code_of, leaked, moved, read_waits, stopped_as
+from .reason_codes import at_round_cap, code_of, leaked, moved, read_waits, stopped_as, word_of
 from .review import proposed_places, verdicts
 from .said import PERSON, PICK, PRINCIPAL, marked
 from .shell import AUTO_MODE, AUTO_MODE_OFFER, ToolError, Unanswered, limited_by, on_screen
@@ -327,7 +327,7 @@ class Interventions:
 
         self._check(run, "retry")
         if run.check_of:
-            return self._check_again(run, "retry" if person else "")
+            return self._check_again(run, "retry" if person else "", accept_hooks)
         waiting = run.waits_for_data
         if waiting and to:
             raise stops.Refused(f"{run.key} has merged, so it goes back to no step")
@@ -392,8 +392,8 @@ class Interventions:
             return self.advance(run)
         if step is not None and step["kind"] == "gate":  # back to the question, with its rounds renewed
             run.stands, run.reason, run.blocked_at, run.stopped_at = "wait", step.get("ask") or f"{step['report']} needs your approval.", 0.0, self.clock()
-            run.stopped_by(gate_code(step))
-            self.store.event(run, "wait", reason=run.reason, reason_code=gate_code(step))  # a new wait on you, which stats times. No _wait, as you're here
+            run.stopped_by(gate_code(step), gate_word(step))
+            self.store.event(run, "wait", reason=run.reason, reason_code=gate_code(step), reason_word=gate_word(step))  # a new wait on you, which stats times. No _wait, as you're here
             self.save(run)
             return run
         if run.phase == "unsent":  # its prompt can have arrived, so it could commit after the look
@@ -497,7 +497,7 @@ class Interventions:
             for one in taken:
                 self._may_pass(run, one)
         except (Stop, *STOPS) as stop:
-            self._stop_run(run, str(stop), code_of(stop))
+            self._stop_run(run, str(stop), code_of(stop), word=word_of(stop))
             self.save(run)
             return run
         for one in taken[1:]:  # only now, as a stop above passes none of them
@@ -523,7 +523,7 @@ class Interventions:
                 if not to:
                     self._route_reviews(run)  # the other's findings still go back, so the next step isn't always next
             except (Stop, *STOPS) as stop:
-                self._stop_run(run, str(stop), code_of(stop))
+                self._stop_run(run, str(stop), code_of(stop), word=word_of(stop))
                 self.save(run)
                 return run
         if to:
@@ -544,7 +544,7 @@ class Interventions:
                 try:
                     self._add_topics(run)
                 except Stop as stop:
-                    self._stop_run(run, str(stop), code_of(stop))
+                    self._stop_run(run, str(stop), code_of(stop), word=word_of(stop))
                     self.save(run)
                     return run
             run.step, run.phase = run.step + 1, ""
@@ -712,7 +712,7 @@ class Interventions:
                 pushed = self._push_ci(run, approved=True)
             except Stop as stop:  # nothing around a go catches it, as advance does for a step
                 self._intervened(run, "approve", said="approve")
-                self._stop_run(run, str(stop), code_of(stop))
+                self._stop_run(run, str(stop), code_of(stop), word=word_of(stop))
                 self.save(run)
                 return run
             self._intervened(run, "approve", said="approve")
@@ -897,12 +897,12 @@ class Interventions:
                 if rule := no_rule(run, step):
                     self._follow(run, step, rule, "REJECTED", "See the work item.", owed=owed)
                 else:
-                    raise Stop(f"Rejected at {step['id']}: {self._said(note)}", "gate")
+                    raise Stop(f"Rejected at {step['id']}: {self._said(note)}", "gate", word="rejected")
             finally:  # a no that went to no step, logged ahead of the `held` of its stop
                 if owed:
                     self._take_back(run, self._by(), by=self.answered_by(), sender=step["id"], note=owed.pop())
         except Stop as stop:
-            self._stop_run(run, str(stop), code_of(stop), yours=True)
+            self._stop_run(run, str(stop), code_of(stop), yours=True, word=word_of(stop))
         self.save(run)
         return self.advance(run)
 
@@ -1015,6 +1015,11 @@ class Interventions:
         self._take_back(run, who, to, self.answered_by() if go else "note", by, note=self._spoken(note) if gate else None)
         if not go:  # features/note.md, "A note cut short can leave the run stopped"
             return run
+        if afresh and (spend := self._over_budget(run, run.current, None)):  # docs/reference/cost-and-trust.md, Cost
+            self._wait(run, spend, "budget", word="budget")
+            self._block(run)
+            self.save(run)
+            return run
         self.save(run)
         return self.advance(run)
 
@@ -1124,7 +1129,7 @@ class Interventions:
         if menu and not keep:
             run.limit_cut["replace"] = step["id"]
         elif menu or run.phase == "prompted" and self.prompt_up(run):  # `answered_prompt` carries on from this stop
-            self._stop_run(run, f"Agent {agent} {WAITING}. The answer it was due goes to it once you have answered there.", "question")
+            self._stop_run(run, f"Agent {agent} {WAITING}. The answer it was due goes to it once you have answered there.", "question", word="waiting")
             self.save(run)
             return run
         self._move(run, "working")
@@ -1147,7 +1152,7 @@ class Interventions:
             if again and (person or not self._stops_unseen(run)):
                 run.phase = ""  # the step starts again, with the answer in its prompt
         except STOPS as stop:
-            self._stop_run(run, self._prompt_failed(run, step, stop), code_of(stop))
+            self._stop_run(run, self._prompt_failed(run, step, stop), code_of(stop), word=failed_word(step, stop))
         self.save(run)
         return self.advance(run)
 
@@ -1169,7 +1174,7 @@ class Interventions:
                 run.head_owed = seen
                 self._wait_for_github(run, limit)
             else:
-                self._stop_run(run, str(stop), code_of(stop))
+                self._stop_run(run, str(stop), code_of(stop), word=word_of(stop))
         self.save(run)
         return self.advance(run)
 
@@ -1179,7 +1184,7 @@ class Interventions:
         if seen := run.head_owed:  # the wait gave others time to push
             for sha in (head, self.tools.remote_tip(work, run.branch)):
                 if not self._workshops_update(run, sha, lambda found: found == seen):
-                    raise Stop(f"The PR's head is {sha[:7]}, which wasn't there when you retried, so {MOVED}. Nothing was pushed. Look before going on.", "changed")
+                    raise Stop(f"The PR's head is {sha[:7]}, which wasn't there when you retried, so {MOVED}. Nothing was pushed. Look before going on.", "changed", word="someone-pushed")
         if run.phase != "pushed" and self.tools.unpushed(work, run.branch):
             self._push_ci(run, theirs=True)
         else:

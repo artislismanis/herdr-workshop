@@ -8,13 +8,13 @@ from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from workshop.engine_landing import Landing  # noqa: E402
+from workshop.engine_after_merge import AfterMerge  # noqa: E402
 
 
 def listed(text):
     source = SimpleNamespace(get=lambda key: SimpleNamespace(body="", description=None))
     engine = SimpleNamespace(source_for=lambda run: source)
-    return Landing._release_steps(engine, SimpleNamespace(key="1"), {"body": f"## Release steps\n{text}"})[0]
+    return AfterMerge._release_steps(engine, SimpleNamespace(key="1"), {"body": f"## Release steps\n{text}"})[0]
 
 
 class IndentedFence(unittest.TestCase):

@@ -1,6 +1,7 @@
 """Moves runs through their pipelines. It holds no state between calls: every decision
 reads the run's file and an outside fact, so any process can take over from any point."""
 
+import contextlib
 import hashlib
 import re
 import sys
@@ -14,11 +15,11 @@ from typing import Any
 from . import causes, features, hidden, work_item_copy, where, workstreams
 from .cost import summary, total
 from .engine_base import AFTER_BRANCH, AFTER_MERGE, AFTER_MERGE_STEP, AGENT_NAME, APPROVALS, BUDGET_NOTICE, CHANGED, CI_LIVE, CI_MINUTES, CI_NONE, CI_SETTLE, COMMITS, COPILOT_MINUTES, CUT_OFF, ENVIRONMENTS, FAILED_CHECKS, FIX_PR, LIVE_CHECK_STEP, MANUAL, MAY_PUSH, MEASURE_STEP, MERGE_ANSWER, NO_COMMITS, NO_PUSH, NO_STEPS, OTHERS, PASSED_CHECKS, PROD_CHECK, PROMPT_MINUTES, PROPOSAL_FIELDS, PUSHES, QUEUE, QUIET_MINUTES, RED_CI, STALL_MINUTES, REFUSED, RESTACKS, RESTACK_STEP, RETRY_AFTER, REVIEW_CALL, SETTINGS, STEP_TIMEOUT, SWEEPS, SWEEP_EVERY, TEMPLATES, WAITING, WATCH, _agreed_as, _effort_and_ttl, _risk_line, _same_json, _sorts_findings, check_lines, ci_state, commit_rules, hooks_of, part, refused_note, unfinished  # noqa: F401  # imported from here elsewhere
-from .engine_base import DAILY, FOLLOW_UP, PREFIX, PROMPTED, PR_TEXT, Stop, STOPS, WORK_ITEM_CLOSED, at_rework_gate, outside_plan, pr_text, spoken, template_headings, template_text, gate_code, route_code
+from .engine_base import DAILY, FOLLOW_UP, PREFIX, PROMPTED, PR_TEXT, Stop, STOPS, WORK_ITEM_CLOSED, at_rework_gate, outside_plan, pr_text, spoken, template_headings, template_text, failed_word, gate_code, gate_word, route_code, route_word
 from .engine_finding_tests import FindingTests, RECORD as FINDING_TESTS, REPORT as FINDING_TESTS_REPORT
 from .engine_interventions import Interventions
 from .engine_keeping import Keeping
-from .engine_landing import Landing
+from .engine_after_merge import AfterMerge
 from .engine_planning import Planning
 from .engine_proof import Proof
 from .engine_premise import Premise
@@ -32,7 +33,7 @@ from .findings import FILE as FINDINGS, OLD_FAULTS
 from .pipeline import PipelineError, moves_branch, prompt_text, prompts_of, reviewed_at
 from .pr_folds import TEXT_TO_COME, fold, keep_sent, keeping_edits, lines_on_top, lost_first_text
 from .publishers import PAGE, add_link, for_principal, links_of, name_of, publish, unposted
-from .reason_codes import FRESH_READ, PUSHED_OVER, checked, code_of, is_cap
+from .reason_codes import FRESH_READ, PUSHED_OVER, WORDS, checked, checked_word, code_of, is_cap, word_of
 from .review import decisions, proposed_places, read_agent_file, section, stat_of
 from .scanners import safe_name
 from .shell import Limited, Offline, Unanswered, calling, github_held, limited_by
@@ -47,16 +48,16 @@ REPORT_ROOM = 60000  # of an analysis report folded into a comment, as GitHub re
 REPORT_LINE = 200  # of a line taken from a report into the run file
 
 # Each part of the engine is a module of its own, engine_<part>.py. This one holds a run's core moves: start, advance, finish and stop.
-class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, Safety, Writes, Premise, Proof, FindingTests, Together):
+class Engine(Steps, Rules, Interventions, AfterMerge, Keeping, Planning, Reviews, Safety, Writes, Premise, Proof, FindingTests, Together):
     def __init__(self, tools: Tools, store: Store, source_for: Callable[[Run], Source], throttle: Throttle, clock: Callable[[], float] = time.time, prefix: str = PREFIX, budget_for: Callable[[Run], float] = lambda run: 0, budget_stops: Callable[[Run], bool] = lambda run: True, qa_minutes_for: Callable[[Run], int] = lambda run: 0, flaky_for: Callable[[Run], list[str]] = lambda run: [], quiet_minutes: int = QUIET_MINUTES, prompt_minutes: int = PROMPT_MINUTES, stall_minutes: int = STALL_MINUTES, quarantine_after: Callable[[Run], int] = lambda run: 0, keeps_adrs: Callable[[Run], bool] = lambda run: False, publishers: dict[str, dict[str, Any]] | None = None, auto_approve_for: Callable[[Run], list[str]] = lambda run: [], overlap_waits_for: Callable[[Run], str] = lambda run: "pr", never_holds_for: Callable[[Run], list[str]] = lambda run: [], risk_for: Callable[[Run], str] | None = None, note_rounds: int = 2, needs_labels_for: Callable[[Run], bool] = lambda run: False, off_list_for: Callable[[Run, list[str]], str] = lambda run, keys: "workshop has no list of what it may queue") -> None:
         self.tools, self.store, self.throttle, self.clock = tools, store, throttle, clock
-        self.holds: dict[str, str] = {}  # what this tick holds from landing, by PR URL
+        self.holds: dict[str, str] = {}  # what this tick holds from merging, by PR URL
         self.verdicts: dict[str, dict[str, str]] = {}  # what this tick makes of each PR it looked at, by PR URL
         self.next_up: dict[str, dict[str, Any]] = {}  # in each repo, what this tick found first in line with only its base to wait for
         self.tip_was: dict[str, str] = {}  # by PR URL: what hold() last found the tip of its base, as proven.PROVEN or proven.WAITED, or blank for neither
-        self.looks: dict[Any, Any] = {}  # what this tick read of each PR to tell whether it changed: landing_reads.py
-        self.soon: dict[str, Any] = {}  # when this process last looked at waiting merges, and what it saw: features/land_soon.md
-        self.unanswered: set[str] = set()  # each PR whose look ended on a fault that passes, so land-soon looks again
+        self.looks: dict[Any, Any] = {}  # what this tick read of each PR to tell whether it changed: merge_reads.py
+        self.soon: dict[str, Any] = {}  # when this process last looked at waiting merges, and what it saw: features/merge_soon.md
+        self.unanswered: set[str] = set()  # each PR whose look ended on a fault that passes, so merge-soon looks again
         self.source_for: Callable[[Run], Source] = lambda run: self.outlet(run, source_for(run))
         store.clean = self._cleaned  # the one way out for the event log
         self.off_list_for = off_list_for  # why `without_me.queue` leaves out one of these work items, or nothing
@@ -164,6 +165,8 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
             run.worktree, run.branch, run.pane, run.agent = old.worktree, old.branch, old.pane, old.agent
             if check_of:  # its checkout was for the commit before
                 run.worktree, run.pane, run.agent = "", "", ""
+                if self.store.load(repo, check_of).begun <= old.begun:  # a restart of the delivery run ends them: features/second_check.md
+                    run.hooks_accepted, run.hooks_pending, run.hooks_changed = old.hooks_accepted, old.hooks_pending, old.hooks_changed
             run.talk_pane, run.agent_kind = old.talk_pane, old.agent_kind  # the pane is still open, and the agent still holds its token
             run.step_pane, run.step_agent = old.step_pane, old.step_agent  # still open if nothing was posted, for the next fresh step to let go of
             run.review_panes, run.saves_panes = old.review_panes, old.saves_panes
@@ -223,7 +226,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         if not (why := self.store.uncopied_why(run)):
             return False
         if self.store.goes_on(run):
-            self._stop_run(run, why, "broken")
+            self._stop_run(run, why, "broken", word="records-uncopied")
             self.save(run)
         return True
 
@@ -254,7 +257,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
                 try:
                     self._restore_proof(run)
                 except STOPS as stop:
-                    self._stop_run(run, f"Putting the change's files back after the proof failed: {stop}. {self._how_to_restore(run)}", "broken")
+                    self._stop_run(run, f"Putting the change's files back after the proof failed: {stop}. {self._how_to_restore(run)}", "broken", word="files-not-restored")
                     self.save(run)
                     break
             step = run.current
@@ -270,12 +273,12 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
                     if limit := limited_by(stop):
                         self._wait_for_github(run, limit)
                     else:
-                        self._stop_run(run, str(stop), code_of(stop))
+                        self._stop_run(run, str(stop), code_of(stop), word=word_of(stop))
                     self.save(run)
                 else:
-                    from .features import land_soon  # here, as `workshop update` loads no feature file
+                    from .features import merge_soon  # here, as `workshop update` loads no feature file
 
-                    self._feature_hook(run, "land_soon", "run_ended", partial(land_soon.run_ended, self, run))
+                    self._feature_hook(run, "merge_soon", "run_ended", partial(merge_soon.run_ended, self, run))
                 break
             if run.underway != run.step:
                 run.underway = -1  # or a send-back to that step would pass as a restart of it
@@ -286,7 +289,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
                 try:
                     self._drop(run, WORK_ITEM_CLOSED, person=False)
                 except STOPS as stop:
-                    self._stopped(run, step, f"{step['id']} failed: {stop}", code_of(stop))
+                    self._stopped(run, step, f"{step['id']} failed: {stop}", code_of(stop), word=failed_word(step, stop))
                     self.save(run)
                 break
             if run.below and run.phase == "" and run.worktree and step["kind"] != "gate" and step["id"] != "restack":
@@ -327,16 +330,16 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
                         self._shadow(run, step["id"])
                     ask = step.get("ask") or f"{step['report']} needs your approval."
                     if not at_rework_gate(run):
-                        self._wait(run, ask, gate_code(step))
+                        self._wait(run, ask, gate_code(step), word=gate_word(step))
                     else:
                         from .features import own_rework  # here, as `workshop update` loads no feature file
 
                         if why := own_rework.starts(self, run):
-                            self._wait(run, f"{ask}\nWorkshop didn't start it: {why}.", gate_code(step))
+                            self._wait(run, f"{ask}\nWorkshop didn't start it: {why}.", gate_code(step), word=gate_word(step))
                 else:
                     self._draft_pr(run)
             except Stop as stop:
-                self._stopped(run, step, str(stop), code_of(stop), ran)
+                self._stopped(run, step, str(stop), code_of(stop), ran, word=word_of(stop))
             except Unanswered as stop:  # herdr gave no answer, which isn't a death: the run stays as it was, and the next tick asks again
                 self.store.event(run, "unanswered", step=step["id"], reason=str(stop))
                 break
@@ -347,9 +350,9 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
                 if self._repeats_nothing(run, step) and not isinstance(stop, Limited):
                     self.store.event(run, "offline", step=step["id"], reason=str(stop))  # the next tick tries again
                 else:
-                    self._stopped(run, step, f"{step['id']} failed: {stop}", code_of(stop), ran)
+                    self._stopped(run, step, f"{step['id']} failed: {stop}", code_of(stop), ran, word=failed_word(step, stop))
             except STOPS as stop:
-                self._stopped(run, step, self._prompt_failed(run, step, stop), code_of(stop), ran)
+                self._stopped(run, step, self._prompt_failed(run, step, stop), code_of(stop), ran, word=failed_word(step, stop))
             if run.restarted and (run.phase or run.step != before[0]):
                 self._restart_under_way(run)
             if before[1] or run.phase not in ("", "unsent"):
@@ -386,7 +389,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
             from .features import fresh_read  # here, as `workshop update` loads no feature file
 
             fresh_read.saving(self, run)
-        self.store.save(run)
+        self._save_timed(run)
         try:
             where.write(self.store.files(run), run)  # a convenience copy: the state file above is the record
         except STOPS as failed:
@@ -395,6 +398,23 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
             except STOPS as unlogged:  # the same fault can stop the log, and the save still finishes
                 print(f"workshop: where.md: {failed}; and the log: {unlogged}", file=sys.stderr)
         self.show(run)
+
+    def _save_timed(self, run: Run) -> None:
+        """Saves the run, and times and logs its hold: features/hold.md."""
+        was = None
+        with contextlib.suppress(FileNotFoundError, ValueError):  # a new run, or a file the save replaces
+            was = self.store.load(run.repo, run.key)
+        held = bool(was and was.hold_reason)
+        if not run.hold_reason:
+            run.hold_since = 0.0
+        elif not held:
+            run.hold_since = self.clock()
+        anew = held and run.hold_since != was.hold_since
+        self.store.save(run)
+        if held and (anew or not run.hold_reason):
+            self.store.event(run, "hold_over")
+        if run.hold_reason and (anew or not held):
+            self.store.event(run, "hold_began", reason=run.hold_reason)
 
     def show(self, run: Run, word: str = "") -> None:
         """`word` is what the sidebar says of the run, once what's settled or put aside is known. A save knows only the run's own word."""
@@ -431,7 +451,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
 
     def _commit(self, run: Run, work: Path, message: str) -> None:
         if run.proof_laid:
-            raise Stop(f"The worktree may hold the base's files from the proof, so nothing is committed. {self._how_to_restore(run)}", "broken")
+            raise Stop(f"The worktree may hold the base's files from the proof, so nothing is committed. {self._how_to_restore(run)}", "broken", word="proof-files-held")
         self._restore_settings(run)
         self._note_commits(run, work, self.tools.commit_all(work, message) or [])
 
@@ -447,7 +467,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         """Someone removed the checkout under the run, so it's made again as it was first made. Not where its branch went too, taking commits nobody pushed."""
         writes = not (run.reviewing or run.preparing or run.operating or run.merged_by) and any(s["kind"] == "agent" and not s.get("read_only") for s in run.pipeline["steps"][: run.step + 1])
         if writes and not self.tools.has_branch(Path(run.repo_path), run.branch):
-            raise Stop(f"{run.worktree} has gone, and {run.branch} with it, so its commits are lost. Drop the run, or start it again with --restart.", "changed")
+            raise Stop(f"{run.worktree} has gone, and {run.branch} with it, so its commits are lost. Drop the run, or start it again with --restart.", "changed", word="worktree-gone")
         self.store.event(run, "worktree_gone", path=run.worktree)
         self._let_go_of_step(run, keep=False)
         changed = self._changed_unseen(run, run.current)
@@ -463,7 +483,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         if run.phase in PROMPTED:  # what its agent did went with the folder, but for its commits
             run.phase = ""
         if changed:
-            raise Stop(f"{run.current['id']} is read-only but changed files. Its checkout has gone, so look at the commits on {run.branch}.", "rule")
+            raise Stop(f"{run.current['id']} is read-only but changed files. Its checkout has gone, so look at the commits on {run.branch}.", "rule", word="read-only-changed")
 
     def _follow(self, run: Run, step: dict[str, Any], rule: dict[str, Any], verdict: str, where: str, also: list[str] | None = None, owed: list[str] | None = None) -> None:
         """Takes the route of a verdict. `owed` holds the words of a no at a gate, taken out by the `sent_to` that logs them."""
@@ -475,10 +495,11 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
             self._tidy(run)
             return
         if "stop" in rule:
+            code = route_code(step, verdict)
             if after_merge:  # the row of the board starts with this line
                 found, failed = self._from_report(run, step, "FOUND", otherwise_first=True), rule["stop"]
-                raise Stop(f"{FOLLOW_UP}: {found.rstrip('.')}. {failed} {where}" if found else f"{FOLLOW_UP}. {failed} {where}", route_code(step, verdict))
-            raise Stop(f"{rule['stop']} {where}", route_code(step, verdict))
+                raise Stop(f"{FOLLOW_UP}: {found.rstrip('.')}. {failed} {where}" if found else f"{FOLLOW_UP}. {failed} {where}", code, word=route_word(rule, code))
+            raise Stop(f"{rule['stop']} {where}", code, word=route_word(rule, code))
         if "hand" in rule:  # no agent can do what is left, so it waits on your list
             run.pipeline["steps"].append({"id": f"{step['id']}-by-hand", "stage": step["stage"], "kind": "gate", "report": step["id"], "go": "They hold", "change": "Say what failed", "ask": rule["hand"]})
             run.step, run.phase = len(run.pipeline["steps"]) - 1, ""
@@ -493,7 +514,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
                 if used >= rule["max"] and run.deployed != "preprod":  # preprod goes on to look for prod instead
                     wait = DAILY
             elif used > rule["max"]:
-                raise Stop(f"{step['id']} still says {verdict} after {rule['max']} tries. {where}", "rounds")
+                raise Stop(f"{step['id']} still says {verdict} after {rule['max']} tries. {where}", "rounds", word="tries-spent")
             run.wake_at, run.phase = self.clock() + wait, ""
             self.store.event(run, "later", step=step["id"], until=run.wake_at)
             self._tidy(run)  # the wait can last until a release to prod
@@ -512,7 +533,8 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
             run.loops[step["id"]] = used = run.loops.get(step["id"], 0) + 1
             if used > rule["max"]:
                 self._say_tried(run, step)
-                raise Stop(f"{step['id']} still says {verdict} after {rule['max']} rounds. {where}", "rounds")
+                run.capped_by = step["id"]
+                raise Stop(f"{step['id']} still says {verdict} after {rule['max']} rounds. {where}", "rounds", word="round-cap")
         back = target < run.step  # by place, as a clash fix adds a second `qa`
         run.step, run.phase = target, ""
         run.sent_to(target)
@@ -551,7 +573,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
 
     def _draft_pr(self, run: Run) -> None:
         if run.on_a_pr:
-            raise Stop("This run works on a PR that exists, so it never opens one, whatever its pipeline says.", "broken")
+            raise Stop("This run works on a PR that exists, so it never opens one, whatever its pipeline says.", "broken", word="never-opens")
         work = Path(run.worktree)
         work_item, _ = self._work_item(run)
         title, body, first = f"{work_item.key}: {work_item.title}", "", ""
@@ -582,7 +604,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
             if run.stands != "working" or run.current["id"] == "restack":
                 return
         if self.tools.ahead(work, run.base) == 0:
-            raise Stop("The agents changed nothing, so there is no PR to open.", "failed")
+            raise Stop("The agents changed nothing, so there is no PR to open.", "failed", word="nothing-changed")
         self._push(run, work)
         if run.base_tip and not run.resolving:  # the builder has had the branch since, so `ci` looks afresh
             self._drop_clash_fix(run)
@@ -643,7 +665,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         if run.text_up == mark:
             return False
         if (pr := self.tools.pr_state(run.pr, fresh=True))["state"] != "OPEN":
-            raise Stop(f"The PR is {pr['state'].lower()}, so workshop won't put the final text on it.", "changed")
+            raise Stop(f"The PR is {pr['state'].lower()}, so workshop won't put the final text on it.", "changed", word="pr-not-open")
         template = template_text(work)
         title, body, problem = pr_text(path, self._work_item(run)[0].key, template_headings(template), built, gaps, template)
         if problem:
@@ -682,7 +704,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         """A push sends the branch, and the checks before it read `HEAD`."""
         if not self.tools.checked_out(work, run.branch):
             on = self.tools.current_branch(work) or "a detached HEAD"
-            raise Stop(f"The worktree is on {on}, not {run.branch}, so a push would leave out the commits there. Move {run.branch} to that work, check it out, then retry.", "changed")
+            raise Stop(f"The worktree is on {on}, not {run.branch}, so a push would leave out the commits there. Move {run.branch} to that work, check it out, then retry.", "changed", word="off-branch")
 
     def _stop_lost(self, run: Run, work: Path, tip: str) -> None:
         """The last look before each force push over `tip`: it stops where the branch lacks a change of someone else."""
@@ -703,7 +725,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
                 raise Waits(f"{unread[0]} can't be read, so workshop can't tell whose commits a push of {run.branch} would drop. Nothing was pushed. Mend that file or put back a copy, then run `workshop doctor`")
             named = ", ".join(f"{one.commit} by `{safe_name(one.author)[:40]}`" for one in lost)
             back = " && ".join(one.back for one in lost)
-            raise Stop(f"{PUSHED_OVER} {run.branch}, and a push from here would drop work that isn't clearly this run's: {named}. Nothing was pushed. Run {back} in {work}, then retry. A run that hasn't stopped tries again by itself. To leave that work out, push the branch by hand.", "changed")
+            raise Stop(f"{PUSHED_OVER} {run.branch}, and a push from here would drop work that isn't clearly this run's: {named}. Nothing was pushed. Run {back} in {work}, then retry. A run that hasn't stopped tries again by itself. To leave that work out, push the branch by hand.", "changed", word="pushed-over")
 
     def _overwrites(self, run: Run, work: Path, tip: str) -> bool:
         """Whether a push from here drops `tip`, the commit on origin. It stops where someone else pushed that."""
@@ -713,7 +735,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
             run.origin_held = tip  # kept, as a rebase rewrites the commits you merged: docs/reference/safety.md
             return False
         if tip not in (run.pushed, run.origin_held) and not self.tools.made_here(work, tip):
-            raise Stop(f"{PUSHED_OVER} {run.branch}, so workshop won't replace it. Look before going on.", "changed")
+            raise Stop(f"{PUSHED_OVER} {run.branch}, so workshop won't replace it. Look before going on.", "changed", word="pushed-over")
         return True
 
     def _owned(self, run: Run) -> bool:
@@ -831,20 +853,20 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         text = report.read_text(encoding="utf-8") if report.exists() else ""
         work_item = self._work_item(run)[0].url
         places = "\n".join(f"- {place}" for place in proposed_places(text)) or "- the work item alone"
-        self._wait(run, f"The report needs your go: {report}" + (f"\nWork item: {work_item}" if work_item else ""), "gate")
+        self._wait(run, f"The report needs your go: {report}" + (f"\nWork item: {work_item}" if work_item else ""), "gate", word="gate")
         run.reason += f"\n\n{short_summary(text)}\n\nWhere it goes:\n{places}\n\nApprove posts it there. To post it elsewhere, type `places:` then the places, split by `;`. Anything else you type sends it back to write-up."
 
     def _post_report(self, run: Run) -> bool:
         """An analysis run's report on its work item: the summary as a comment, the whole report attached on Jira and folded under it elsewhere. Then the work item is done. False where it waits for the Principal to publish first."""
         report = self.store.files(run) / "report.md"
         if not report.exists():
-            raise Stop(f"{report} is missing, so there is nothing to post. Retry the last step to write it.", "report")
+            raise Stop(f"{report} is missing, so there is nothing to post. Retry the last step to write it.", "report", word="bad-report")
         text = for_readers(self._scrub(run, report.read_text(encoding="utf-8")))
         summary = short_summary(text)
         links, missed = self._publish(run, text)
         if left := for_principal(unposted(self.store.files(run)), self.publishers):
             page, command = self.store.files(run) / PAGE / "index.html", f'workshop published {run.repo}/{run.key} {name_of(left[0])} "<link>"'
-            self._wait(run, f"Publish `{left[0]}` from the Principal?\nOn your go, the Principal publishes {page} and the files beside it as a private artifact.\nIt then runs `{command}`, and the run goes on. If you drop the run, the work item never gets the report.", "gate")
+            self._wait(run, f"Publish `{left[0]}` from the Principal?\nOn your go, the Principal publishes {page} and the files beside it as a private artifact.\nIt then runs `{command}`, and the run goes on. If you drop the run, the work item never gets the report.", "gate", word="gate")
             return False
         posted = "".join(f"\n- {found['place']}: {found['link']}" for found in links) + "".join(f"\n- {place}: not posted, as no publisher is called {place.partition(':')[0].strip()}" for place in missed)
         summary += f"\n\nPosted to:{posted}" if posted else ""
@@ -853,7 +875,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
             try:
                 attach(work_item, report.name, text)
             except STOPS as failed:
-                raise Stop(f"Attaching {report.name} to {run.key} failed: {failed}. Retry posts it again.", "broken") from failed
+                raise Stop(f"Attaching {report.name} to {run.key} failed: {failed}. Retry posts it again.", "broken", word="publish-failed") from failed
             body = f"{summary}\n\nThe whole report is in the attachment {report.name}."
         else:
             folded = text if len(text) <= REPORT_ROOM else f"{text[:REPORT_ROOM]}\n\n_Cut short here: the whole report is {report}._"
@@ -879,7 +901,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
             try:
                 link = publish(self.tools, publisher, report, where.strip(), lambda reply: self.store.event(run, "spent", step="publish", **{k: v for k, v in reply.items() if k != "result"}), {"repo": run.repo, "work_item": run.key, "step": "publish"})
             except STOPS as failed:
-                raise Stop(f"Publishing to {place} failed: {failed}. Retry tries it again, and what went out stays out.", "broken") from failed
+                raise Stop(f"Publishing to {place} failed: {failed}. Retry tries it again, and what went out stays out.", "broken", word="publish-failed") from failed
             add_link(files, place, link)
             self.store.event(run, "published", place=place, publisher=name, link=link)
         return links_of(files), missed
@@ -900,7 +922,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         run.head_owed, run.ci_owed = "", False
 
     def keep_answer(self, run: Run, text: str) -> None:
-        """Saves what became of the PRs a run listed, or deletes it with no text. A fault is logged, as an agent can write there and must hold up no stop, question or answer: features/land.md."""
+        """Saves what became of the PRs a run listed, or deletes it with no text. A fault is logged, as an agent can write there and must hold up no stop, question or answer: features/merge_by_tick.md."""
         try:
             file = self.store.files(run) / MERGE_ANSWER
             if text:
@@ -910,8 +932,8 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         except STOPS as failed:
             self.store.event(run, "check_failed", reason=f"{MERGE_ANSWER}: {failed}")
 
-    def _stop_run(self, run: Run, reason: str, code: str, yours: bool = False) -> None:
-        checked(code)  # before anything changes
+    def _stop_run(self, run: Run, reason: str, code: str, yours: bool = False, word: str = "") -> None:
+        checked_word(word, checked(code))  # before anything changes
         self.keep_answer(run, "")
         # Reported once: a held run waits for a person, it never retries by itself.
         self._end_wait(run)
@@ -920,22 +942,25 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         run.ci_owed = owed  # its push is out, so your retry still runs it: features/github_limit.md
         run.stands, run.reason, run.deadline_from, run.stalled, run.your_turn = "stop", reason, 0.0, False, False
         run.restarted = []  # so your retry is never taken for the rule's: docs/reference/operator.md
-        run.stopped_by(code)
+        run.stopped_by(code, word)
         run.stopped_at = self.clock()
         run.said_outside = self._outward(run)
-        self.store.event(run, "stop", reason=spoken(run.said_outside) or reason, reason_code=code, round_cap=is_cap(reason, code), yours=yours)  # a rule can hold the command it denied
+        cap = is_cap(reason, code, word)
+        # No word for a hidden text, or for one a note keeps from an earlier stop: docs/reference/run-files.md, The word of a stop.
+        finer = "" if run.said_outside or word and WORDS[word].code != code else word
+        self.store.event(run, "stop", reason=spoken(run.said_outside) or reason, reason_code=code, round_cap=cap, yours=yours, reason_word=finer, cap_step=run.capped_by if finer and cap else "")  # a rule can hold the command it denied
         if code == FRESH_READ:  # who hears of it goes by who settles it: features/fresh_read.md
             return
         self._tell(run, f"Workshop stopped: {spoken(run.said_outside) or reason}")
         self._block(run)
         self._maybe_quarantine(run)
 
-    def _wait(self, run: Run, reason: str, code: str) -> None:
+    def _wait(self, run: Run, reason: str, code: str, word: str = "") -> None:
         self.keep_answer(run, "")
-        run.stopped_by(code)
+        run.stopped_by(code, word)
         run.stands, run.reason, run.deadline_from, run.stopped_at = "wait", reason, 0.0, self.clock()
         run.said_outside = self._outward(run)
-        self.store.event(run, "wait", reason=spoken(run.said_outside) or reason, reason_code=code)
+        self.store.event(run, "wait", reason=spoken(run.said_outside) or reason, reason_code=code, reason_word="" if run.said_outside else word)
         from .features import release_steps  # here, as `workshop update` loads no feature file
 
         release_steps.opens(self, run)
@@ -949,10 +974,10 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         text = spoken(run.said_outside) or ("Workshop needs a decision: " + " ".join(asks) if asks else f"Workshop is waiting: {reason}")
         self._post(run, self._for_builder(run, text)) if theirs else self._tell(run, text)
 
-    def ask_again(self, run: Run, brief: str, code: str) -> None:
+    def ask_again(self, run: Run, brief: str, code: str, word: str = "") -> None:
         """A question workshop puts itself, such as after a refused merge. It waits as an agent's does, and the agent isn't resumed."""
         self._ask_file(run).write_text(f"{brief}\n", encoding="utf-8")
-        self._wait(run, brief, code)
+        self._wait(run, brief, code, word=word)
         self.save(run)
 
     def _block(self, run: Run) -> None:

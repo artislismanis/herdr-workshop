@@ -9,14 +9,14 @@ import unittest
 from functools import partial
 from unittest import mock
 
-import test_land
-import test_land_soon
+import test_merge_by_tick
+import test_merge_soon
 import test_tick_install
 import test_updates
-from test_land import GREEN, RUNNING, URL
+from test_merge_by_tick import GREEN, RUNNING, URL
 from workshop import basewatch, proven, updates
-from workshop.engine_base import BASES, CI_SETTLE, FAILED_CHECKS, LANDING, MERGING, PASSED_CHECKS, ci_state
-from workshop.features import install, land_soon
+from workshop.engine_base import BASES, CI_SETTLE, FAILED_CHECKS, TICK_MERGES, MERGING, PASSED_CHECKS, ci_state
+from workshop.features import install, merge_soon
 from workshop.merging import finish_merges, tip_unproven
 from workshop.shell import ToolError
 from workshop.store import stamp
@@ -29,6 +29,9 @@ STATES = (*FAILED_CHECKS, *PASSED_CHECKS, "IN_PROGRESS", "QUEUED", "PENDING")
 
 def checks(**states):
     return [{"name": name, "state": state, "link": ""} for name, state in states.items()]
+
+
+TESTED = checks(test="SUCCESS")
 
 
 class Hub:
@@ -163,7 +166,7 @@ def own_tests_only(case):
 
 
 @own_tests_only
-class Merge(test_land.Lands):
+class Merge(test_merge_by_tick.Lands):
     """The tip of main still runs its checks."""
 
     def setUp(self):
@@ -250,9 +253,9 @@ class Merge(test_land.Lands):
                 with self.assertRaises(KeyboardInterrupt):
                     self.tick()
                 if not word:  # a mark saved with no word for it
-                    saved = self.engine.store.read(LANDING)
+                    saved = self.engine.store.read(TICK_MERGES)
                     del saved[URL]["tip"]
-                    self.engine.store.write(LANDING, saved)
+                    self.engine.store.write(TICK_MERGES, saved)
                 self.tools.pr_state = lambda url, fresh=False: {"state": "MERGED", "isDraft": False, "baseRefName": "main", "reviewDecision": ""}
                 with contextlib.redirect_stdout(io.StringIO()):
                     finish_merges(self.engine, self.cfg())
@@ -260,11 +263,11 @@ class Merge(test_land.Lands):
 
 
 @own_tests_only
-class Blame(test_land_soon.Soon):
+class Blame(test_merge_soon.Soon):
     def test_an_update_whose_checks_failed_waits_for_main_though_the_tip_is_proven(self):
         hub = wire(self, self.tools)
         hub.named = False  # not proven as the branch is brought up to date
-        self.took_in(test_land.RED, tip=RUNNING)
+        self.took_in(test_merge_by_tick.RED, tip=RUNNING)
         hub.named = True
         self.finish()
         self.assertEqual((self.tools.updated, self.tools.notes, self.saved()["from"]), ([(URL, "a1")], [], "a1"))
@@ -275,7 +278,7 @@ class Blame(test_land_soon.Soon):
 
 
 @own_tests_only
-class LandSoon(test_land_soon.Process):
+class LandSoon(test_merge_soon.Process):
     """A merge waits, brought up to date, while the tip of main runs its checks and GitHub doesn't name its merge commit yet."""
 
     def setUp(self):
@@ -289,22 +292,22 @@ class LandSoon(test_land_soon.Process):
     def looks(self, count=3):
         found = []
         for _ in range(count):
-            found += land_soon.due(self.engine, self.cfg())
-            self.now += land_soon.EVERY
+            found += merge_soon.due(self.engine, self.cfg())
+            self.now += merge_soon.EVERY
         return found
 
     def test_a_waiting_merge_starts_at_the_next_look_once_the_tip_is_proven(self):
         marked, named = [], self.now + 100
         self.tools.mark_ready = lambda work, url: (marked.append(self.now), self.tools.pr.update(isDraft=False))
         self.assertEqual(self.process({named: lambda: setattr(self.hub, "named", True)}), [(URL, "u1")])
-        self.assertTrue(named <= marked[0] <= named + land_soon.EVERY, marked[0] - named)
+        self.assertTrue(named <= marked[0] <= named + merge_soon.EVERY, marked[0] - named)
 
     def line_up(self, behind, tip=RUNNING):
         """The tick keeps the PR waiting, on answers it saves while GitHub names no merge commit. Gives a later time."""
-        test_land_soon.Process.setUp(self)
+        test_merge_soon.Process.setUp(self)
         self.hub, self.behind, self.tip, self.turns, self.in_turn = wire(self, self.tools), behind, RUNNING if ci_state(tip) == "failed" else tip, [], False
         self.hub.named = False
-        self.tools.landing_look = lambda url, item="": {"pr": {"headRefOid": "a1", "baseRefName": "main", "baseRef": {"target": {"oid": "tip", "checks": self.tip}}}}
+        self.tools.tick_merge_look = lambda url, item="": {"pr": {"headRefOid": "a1", "baseRefName": "main", "baseRef": {"target": {"oid": "tip", "checks": self.tip}}}}
         self.tools.branch_rules = lambda url, branch: []
         self.tick()
         self.tip = tip  # cancelled while the merge waits, as none is put in line on such a tip
@@ -327,14 +330,14 @@ class LandSoon(test_land_soon.Process):
         for behind in (1, 0):  # one updated early, and one that waits for the base alone
             for tip in (RUNNING, [], checks(ci="CANCELLED"), checks(ci="IN_PROGRESS", lint="SUCCESS"), checks(lint="SUCCESS")):  # on the last, a check the base requires has yet to start
                 with self.subTest(behind=behind, tip=tip):
-                    self.assertLessEqual(self.merges_from(self.line_up(behind, tip)), land_soon.EVERY + CI_SETTLE + land_soon.EVERY)  # as a draft marked ready waits for its checks
+                    self.assertLessEqual(self.merges_from(self.line_up(behind, tip)), merge_soon.EVERY + CI_SETTLE + merge_soon.EVERY)  # as a draft marked ready waits for its checks
 
     def test_a_proof_that_fails_once_at_the_merge_delays_it_by_one_look(self):
         for behind in (1, 0):
             with self.subTest(behind=behind):
                 named = self.line_up(behind)
                 left = self.once("merged_as", ToolError("HTTP 502"))
-                self.assertLessEqual(self.merges_from(named), 2 * land_soon.EVERY + CI_SETTLE + land_soon.EVERY)
+                self.assertLessEqual(self.merges_from(named), 2 * merge_soon.EVERY + CI_SETTLE + merge_soon.EVERY)
                 self.assertEqual(left, [])
 
     def test_a_merge_that_another_rule_holds_on_a_proven_tip_gets_one_turn(self):
@@ -379,7 +382,7 @@ class Install(test_tick_install.Ticking):
         self.assertEqual((self.head(self.clone), self.lines(), self.told(), self.failures(), self.store.read(install.STATE)), (self.first, [], [], [], {}))
 
     def test_the_tick_installs_a_proven_tip_while_main_runs_and_says_proven(self):
-        for tip in (RUNNING, [], checks(ci="CANCELLED")):
+        for tip in (RUNNING, [], checks(ci="CANCELLED"), checks(Analyze="SUCCESS")):
             with self.subTest(tip=tip):
                 self.setUp()
                 self.fake.commit_checks.return_value = tip
@@ -393,8 +396,17 @@ class Install(test_tick_install.Ticking):
         self.assertIn(updates.HOW["proven"], self.tick())
         self.assertEqual(self.head(self.clone), new)
 
+    def test_the_tick_leaves_a_commit_with_no_test_check_until_that_check_passes(self):
+        self.hub.named = False
+        self.fake.commit_checks.return_value = checks(Analyze="SUCCESS")
+        new = self.merge()
+        self.waits()
+        self.fake.commit_checks.return_value = TESTED
+        self.tick()
+        self.assertEqual(self.head(self.clone), new)
+
     def test_the_tick_says_it_waited_and_reads_no_proof_where_the_checks_passed(self):
-        self.fake.commit_checks.return_value = GREEN
+        self.fake.commit_checks.return_value = TESTED
         self.merge()
         self.assertIn(updates.HOW["waited"], self.tick())
         self.assertEqual(self.hub.asked, [])
@@ -406,7 +418,7 @@ class Install(test_tick_install.Ticking):
                 new = self.merge()
                 change(self.hub)
                 self.waits()
-                self.fake.commit_checks.return_value = GREEN
+                self.fake.commit_checks.return_value = TESTED
                 self.tick()
                 self.assertEqual(self.head(self.clone), new)
 
@@ -460,14 +472,16 @@ class Update(test_updates.Clone):
         self.assertIn(updates.HOW["waited"], self.update())
 
 
-# The three below are the code from before the proof, to compare with.
+# Old code to compare with: the first is from before the `test` check, the other two from before the proof.
 def old_guard_checks(tools, sha):
     try:
         found = tools.commit_checks("o/r", sha)
     except ToolError as unread:
         raise updates.Waiting(str(unread)) from unread
     if (state := ci_state(found)) == "passed":
-        return
+        return proven.WAITED
+    if not any(c["state"] in BASE_RED for c in found) and proven.of_tip(tools, "o/r", "main", sha) == proven.PROVEN:
+        return proven.PROVEN
     if state == "none":
         raise updates.Waiting(f"Not updating: main at {sha[:7]} has no checks yet.")
     named = [c["name"] for c in found if c["state"] in FAILED_CHECKS] if state == "failed" else [c["name"] for c in found if c["state"] not in (*FAILED_CHECKS, *PASSED_CHECKS)]
@@ -507,7 +521,7 @@ def some_checks(rand):
 
 
 @own_tests_only
-class Rules(test_land.Lands):
+class Rules(test_merge_by_tick.Lands):
     """The rules that hold for any checks on the tip, over many made from a fixed seed."""
 
     def setUp(self):
@@ -546,11 +560,33 @@ class Rules(test_land.Lands):
             self.tools.behind = lambda url, base, head: int(unseen)
             self.engine.soon = {}
             with self.subTest(trial=trial, tip=self.tip):
-                before = outcome(old_guard_checks, self.tools, "abc1234")
-                after = outcome(self.guard)
-                self.assertEqual(before, ("gave", None) if after == ("gave", "waited") else after)
                 self.assertEqual(old_tip_unproven(self.engine, URL, "main"), tip_unproven(self.engine, URL, "main"))
-                self.assertEqual(old_passed(self.engine, URL, entry), land_soon.passed(self.engine, self.cfg(), URL, entry))
+                self.assertEqual(old_passed(self.engine, URL, entry), merge_soon.passed(self.engine, self.cfg(), URL, entry))
+
+    def test_a_tip_whose_test_check_passed_gets_the_install_answer_it_got_before(self):
+        rand, changes = random.Random(1716), [set_to(), *NOT_PROVEN.values()]
+        for trial in range(500):
+            self.tip = some_checks(rand) + TESTED * rand.randrange(1, 3)
+            rand.shuffle(self.tip)
+            vars(self.hub).update(vars(Hub()))
+            rand.choice(changes)(self.hub)
+            with self.subTest(trial=trial, tip=self.tip):
+                self.assertEqual(outcome(old_guard_checks, self.tools, "abc1234"), outcome(self.guard))
+
+    def test_no_commit_counts_as_waited_for_without_a_passed_test_check(self):
+        rand, waited = random.Random(1716), 0
+        for trial in range(1000):
+            self.tip = [{"name": rand.choice(("test", "test", "lint", "test (1)", "Test")), "state": rand.choice((*STATES, *("SUCCESS",) * 10)), "link": ""} for _ in range(rand.randrange(4))]
+            tested = {check["state"] for check in self.tip if check["name"] == "test"}
+            with self.subTest(trial=trial, tip=self.tip):
+                kind, said = outcome(self.guard)
+                if said == proven.WAITED:
+                    waited += 1
+                    self.assertEqual(tested, {"SUCCESS"})
+                    self.assertEqual([check for check in self.tip if check["state"] not in PASSED_CHECKS], [])
+                elif kind == "Waiting" and not tested:
+                    self.assertIn("no passed test check", said)
+        self.assertGreater(waited, 100)
 
 
 class Unit(unittest.TestCase):

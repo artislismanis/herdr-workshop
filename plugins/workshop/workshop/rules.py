@@ -3,7 +3,7 @@
 import re
 from dataclasses import dataclass
 
-from .reason_codes import RETRIES
+from .reason_codes import RETRIES, WORDS, listed_word
 
 
 @dataclass(frozen=True)
@@ -30,6 +30,7 @@ BUSY = "pane busy"  # not in RULES: herdr refusing a pane whose shell isn't read
 BUSY_WAITS = (5, 10)  # seconds before each further try at that start
 
 
-def match(reason: str, code: str) -> Rule | None:
-    """The rule for a stop with this code and these words at its start, as the rest can quote an agent, a screen or a tool."""
-    return next((rule for rule in RULES if code == RETRIES[rule.name][0] and re.match(RETRIES[rule.name][1], reason)), None)
+def match(reason: str, code: str, word: str = "") -> Rule | None:
+    """The rule for a stop with this code, by its word. With none, by the words at its start, as the rest can quote an agent, a screen or a tool."""
+    named = WORDS[word].rule if listed_word(word) else None
+    return next((rule for rule in RULES if code == RETRIES[rule.name][0] and (re.match(RETRIES[rule.name][1], reason) if named is None else rule.name == named)), None)

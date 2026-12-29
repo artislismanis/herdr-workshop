@@ -20,15 +20,15 @@ from . import followups, hidden, record_files, stopcards, work_item_copy
 from .backlog import SNAPSHOT
 from .blocking import Queue, queue_of
 from .boardlog import OWN, Record
-from .boardview import APPLY, ASK_AGAIN, DONE_HOURS, FOLD, HELD, MERGES_ITSELF, OPERATE_HOURS, PERSON, RESPOND, SIGNS, TICKS_STOPPED, WITH_PRINCIPAL, Landing, Line, Row, Span, Standing, Work, ago, backlog, by_ref, log_figures, moved_at, cell, checks_hold, clean, columns, deliveries, document, drill, files_name, full_pile, latest_name, merging_line, number_of, pulse, now_view, only, operations, plain, pr_rows, pull, pull_story, pulls, refs, rule, run_for, title_in, work_item_view, timeline, usage_line, usage_view, watch_notes, wrapped
+from .boardview import APPLY, ASK_AGAIN, DONE_HOURS, FOLD, HELD, MERGES_ITSELF, OPERATE_HOURS, PERSON, RESPOND, SIGNS, TICKS_STOPPED, WITH_PRINCIPAL, TickMerges, Line, Row, Span, Standing, Work, ago, backlog, by_ref, log_figures, moved_at, cell, checks_hold, clean, columns, deliveries, document, drill, files_name, full_pile, latest_name, merging_line, number_of, pulse, now_view, only, operations, plain, pr_rows, pull, pull_story, pulls, refs, rule, run_for, title_in, work_item_view, timeline, usage_line, usage_view, watch_notes, wrapped
 from .transcripts import transcripts
 from .launch import load_held
 from .operator import asked_of, left, question, suggestion
 from .engine import APPROVALS, CI_LIVE, STOPS, SWEEP_EVERY, SWEEPS, Engine
 from .card import RECOMMENDED, joined, spell
-from .engine_base import BASES, BESIDE, CANCELLED, DROPPED, LANDING, MERGED_PRS, MERGING, PR_BODY, VERDICTS, at_gate, usual
+from .engine_base import BASES, BESIDE, CANCELLED, DROPPED, TICK_MERGES, MERGED_PRS, MERGING, PR_BODY, VERDICTS, at_gate, usual
 from .engine_interventions import NOTES_CLOSED
-from .merging import saved_landing
+from .merging import saved_tick_merges
 from .pipeline import RISKS
 from .pr_folds import SENT
 from .where import WHERE
@@ -107,7 +107,7 @@ BACKSPACES = (8, 127, curses.KEY_BACKSPACE)
 TALK_FIRST = ord("t")
 REPORT = ord("v")
 Action = str | tuple[str, str]
-STAMPED = ("runs", "events.jsonl", SNAPSHOT, SKIPPED, FOCUS, APPROVALS, MERGING, SETTLED, SNOOZED, BASES, DROPPED, CANCELLED, LANDING, MERGED_PRS, VERDICTS, "asks.json", followups.STATE)  # a change to one of these is read
+STAMPED = ("runs", "events.jsonl", SNAPSHOT, SKIPPED, FOCUS, APPROVALS, MERGING, SETTLED, SNOOZED, BASES, DROPPED, CANCELLED, TICK_MERGES, MERGED_PRS, VERDICTS, "asks.json", followups.STATE)  # a change to one of these is read
 ASKED = STAMPED.index("asks.json")
 GRACE = 0.05  # seconds the loop waits for a read before it takes keys beside it
 
@@ -292,7 +292,7 @@ class Board:
         self.ready: Read | None = None  # one that has ended, on its way to `reload`
         self.meter = Meter()
         self.caught = 0.0
-        self.hold, self.landing = Hold(), Landing()
+        self.hold, self.tick_merges = Hold(), TickMerges()
         self.saved: Any = None  # the `owners.Saved` of the last read
         self.apart: dict[tuple[str, str], Run | None] = {}  # as the last standing has it
         self.unwritten_then: tuple[bool, bool] | None = None
@@ -425,8 +425,8 @@ class Board:
         if self.reload():
             self.took("reads", started)
 
-    def unwritten(self, live: bool, landing: Landing) -> tuple[bool, bool]:
-        return live, self.clock() - landing.verdicts.get("at", 0) > TICKS_STOPPED
+    def unwritten(self, live: bool, tick_merges: TickMerges) -> tuple[bool, bool]:
+        return live, self.clock() - tick_merges.verdicts.get("at", 0) > TICKS_STOPPED
 
     def look_for_unwritten(self) -> None:
         """Reads afresh where a Principal chat has started or ended, or the ticks have stopped, as neither writes a file."""
@@ -435,7 +435,7 @@ class Board:
         from . import owners  # here, as `workshop update` loads no feature file
 
         self.checked = self.clock()
-        if self.unwritten_then != self.unwritten(owners.principal_live(self.store), self.landing):
+        if self.unwritten_then != self.unwritten(owners.principal_live(self.store), self.tick_merges):
             self.seen = None
 
     def rate(self, saved: Any) -> Callable[[Row], tuple[str, str]]:
@@ -470,14 +470,14 @@ class Board:
                     "merging": self.store.read(MERGING),
                     "bases": self.store.read(BASES),
                     "hold": settle.load(self.store),
-                    "landing": saved_landing(self.store, self.cfg, logged=by_run),
+                    "tick_merges": saved_tick_merges(self.store, self.cfg, logged=by_run),
                 }
-                standing = self.standing_of(runs, fields["snapshot"], events, fields["hold"], fields["last"], fields["bases"], fields["landing"])
+                standing = self.standing_of(runs, fields["snapshot"], events, fields["hold"], fields["last"], fields["bases"], fields["tick_merges"])
                 folders = self.stamp(("runs",))
                 wrote: list[int] = []
                 saved = fields["saved"] = owners.Saved(self.engine, self.cfg, owners.principal_live(self.store), runs, events, standing.now)
-                saved.landing = fields["landing"]
-                fields["unwritten_then"] = self.unwritten(saved.live, saved.landing)
+                saved.tick_merges = fields["tick_merges"]
+                fields["unwritten_then"] = self.unwritten(saved.live, saved.tick_merges)
                 fields["decisions"] = asks.listing(self.engine, self.cfg, asks.Seen(standing, runs, events, by_run, wrote, saved))
                 # What the list writes itself, a new number or a run's folder, is no change to read again
                 if wrote:
@@ -545,12 +545,12 @@ class Board:
         """What waits on you, settled and put aside, as of now. A settle it finds is kept, so it stays settled when the PR leaves the snapshot."""
         if self.stood and self.framed is not None:
             return self.stood
-        found = self.standing_of(self.runs, self.snapshot, self.events, self.hold, self.last, self.bases, self.landing).take(self.decisions, self.rate(self.saved))
+        found = self.standing_of(self.runs, self.snapshot, self.events, self.hold, self.last, self.bases, self.tick_merges).take(self.decisions, self.rate(self.saved))
         self.keep(found)
         return found
 
-    def standing_of(self, runs: list[Run], snapshot: dict[str, Any], events: list[dict[str, Any]], hold: Hold, last: dict[tuple[str, str], str], bases: dict[str, Any], landing: Landing) -> Standing:
-        return Standing(runs, snapshot.get("prs", {}).get("items", []), self.engine.reviewable, events, self.clock(), hold, self.cfg.get("done_hours", DONE_HOURS), OPERATE_HOURS, last=last, bases=bases, admin=self.admin, landing=landing)
+    def standing_of(self, runs: list[Run], snapshot: dict[str, Any], events: list[dict[str, Any]], hold: Hold, last: dict[tuple[str, str], str], bases: dict[str, Any], tick_merges: TickMerges) -> Standing:
+        return Standing(runs, snapshot.get("prs", {}).get("items", []), self.engine.reviewable, events, self.clock(), hold, self.cfg.get("done_hours", DONE_HOURS), OPERATE_HOURS, last=last, bases=bases, admin=self.admin, tick_merges=tick_merges)
 
     def keep(self, found: Standing) -> None:
         """Keeps what it found settled, and keeps it itself for the rest of a frame."""

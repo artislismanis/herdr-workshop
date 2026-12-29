@@ -5,14 +5,14 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import test_land
+import test_merge_by_tick
 
 
 class WorkAfterTheReplyEnded(unittest.TestCase):
     def test_it_holds_the_merge(self):
         for why in ("a commit not pushed", "an edit not committed"):
             with self.subTest(why), tempfile.TemporaryDirectory() as mine:
-                case = test_land.Lands()
+                case = test_merge_by_tick.Lands()
                 case.setUp()
                 self.addCleanup(case.doCleanups)
                 case.reply(worktree=mine, branch="reply-branch")

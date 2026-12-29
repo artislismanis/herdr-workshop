@@ -16,7 +16,7 @@ from pathlib import Path
 from unittest import mock
 
 import test_focus
-import test_land
+import test_merge_by_tick
 import test_tick
 from workshop import __main__ as cli
 from workshop.engine import APPROVALS
@@ -399,15 +399,15 @@ class Refresh(GitHub):
             self.assertEqual([pr["url"] for pr in saved["prs"]], [url(2)])
 
 
-class LiveReads(test_land.Lands):
+class LiveReads(test_merge_by_tick.Lands):
     """A fresh file says open, green and at the approved head. What acts reads the live PR."""
 
     def setUp(self):
         super().setUp()
-        save(self.engine.store.root, self.engine.clock(), a=node(test_land.URL, head="a1"))
+        save(self.engine.store.root, self.engine.clock(), a=node(test_merge_by_tick.URL, head="a1"))
 
     def test_no_merge_where_the_live_pr_has_moved_is_red_or_is_closed(self):
-        for why, change in {"moved": {"ci_head": "a2", "heads": ["a2"]}, "red": {"ci": test_land.RED}, "closed": {"pr": {"state": "CLOSED", "isDraft": False, "baseRefName": "main"}}}.items():
+        for why, change in {"moved": {"ci_head": "a2", "heads": ["a2"]}, "red": {"ci": test_merge_by_tick.RED}, "closed": {"pr": {"state": "CLOSED", "isDraft": False, "baseRefName": "main"}}}.items():
             with self.subTest(why):
                 self.setUp()
                 for name, value in change.items():
@@ -421,21 +421,21 @@ class LiveReads(test_land.Lands):
         self.assertEqual(self.tools.pushes, before)
 
     def test_lost_approvals_are_found_in_the_live_reviews(self):
-        self.engine.store.write(APPROVALS, {test_land.URL: {"repo": "repo", "key": self.run_.key, "had": ["ana"], "at": 0.0, "lost": []}})
+        self.engine.store.write(APPROVALS, {test_merge_by_tick.URL: {"repo": "repo", "key": self.run_.key, "had": ["ana"], "at": 0.0, "lost": []}})
         self.tools.standing = {}
         cli.check_approvals(self.engine)
-        self.assertEqual(self.engine.store.read(APPROVALS)[test_land.URL]["lost"], ["ana"])
+        self.assertEqual(self.engine.store.read(APPROVALS)[test_merge_by_tick.URL]["lost"], ["ana"])
 
     def test_the_reads_behind_them_ask_github_and_give_its_answer(self):
         live = {"state": "CLOSED", "isDraft": False, "mergeable": "CONFLICTING", "headRefOid": "a2", "statusCheckRollup": [], "reviewDecision": "APPROVED"}
         tools = Tools()
         with mock.patch("workshop.tools.run_json", return_value=live) as gh:
-            self.assertEqual((tools.health(test_land.URL)["head"], tools.checks(test_land.URL)[0], tools.pr_state(test_land.URL)["state"]), ("a2", "a2", "CLOSED"))
+            self.assertEqual((tools.health(test_merge_by_tick.URL)["head"], tools.checks(test_merge_by_tick.URL)[0], tools.pr_state(test_merge_by_tick.URL)["state"]), ("a2", "a2", "CLOSED"))
         self.assertEqual((gh.call_count, tools.reads), (3, Counter({"o/r": 1})))
 
 
-for name in [name for name in dir(test_land.Lands) if name.startswith("test_")]:
-    setattr(LiveReads, name, None)  # its tests run in test_land.py
+for name in [name for name in dir(test_merge_by_tick.Lands) if name.startswith("test_")]:
+    setattr(LiveReads, name, None)  # its tests run in test_merge_by_tick.py
 
 
 if __name__ == "__main__":

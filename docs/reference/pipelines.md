@@ -202,10 +202,19 @@ There is one exception, for a run that builds a work item. Where every failed te
 GitHub starts no pull request workflow while a PR clashes with its base. That is why `ci` looks for a clash before it judges any check. It merges the base in. Where git can't do that alone, an agent runs the `fix-conflict` step, by the rules in [Keeping a PR green](../how-to/review-a-pr.md#keeping-a-pr-green). Then `qa` runs, workshop pushes the merge and `ci` waits afresh. An open PR waits for your go before that push.
 
 - `ci` fixes a clash up to three times in a run. The next clash stops the run. A `restack` conflict is not one of the three.
-- The work of an agent here or in `restack` needs a later review. Without one, [the tick](../../plugins/workshop/workshop/features/land.md#merges-by-the-tick) won't merge the PR.
+- The work of an agent here or in `restack` needs a later review. Without one, [the tick](../../plugins/workshop/workshop/features/merge_by_tick.md#merges-by-the-tick) won't merge the PR.
 - The run also stops where the agent needs your call, and names the files.
 - It stops too where the merge is not committed, or the branch was rebased.
 - A stacked PR is left to the restack. The run stops at the time limit if the PR still clashes.
+
+#### The fix check
+
+A fix often clears one fault and adds another. `fix.md` and `fix-check.md` ask the builder to look for that before the report. The other fix prompts do not.
+
+- The builder runs inputs on the old and new code. It mends any change it did not mean.
+- It lists each input under `## Fix check` in its report. Workshop never reads those rows.
+- The old version is the code the last review read. After a [second check](../../plugins/workshop/workshop/features/second_check.md), it is the commit that check read.
+- With no review on record, it is the commit the fix started on.
 
 #### Tests for blocking findings
 

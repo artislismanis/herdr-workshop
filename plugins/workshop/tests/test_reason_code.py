@@ -6,6 +6,7 @@ import json
 import random
 import re
 import tempfile
+import tomllib
 import unittest
 from dataclasses import asdict
 from pathlib import Path
@@ -27,8 +28,8 @@ from workshop.events import EVENTS, render, logged_as
 from workshop.features import hold
 from workshop.launch import state_root
 from workshop.leaks import SecretRefused
-from workshop.pipeline import PipelineError
-from workshop.reason_codes import CODES, ON_HOLD, UNKNOWN, code_of
+from workshop.pipeline import RULE_KEYS, STEPS, PipelineError
+from workshop.reason_codes import CODES, ON_HOLD, UNKNOWN, WORDS, code_of
 from workshop.shell import Limited, ToolError
 from workshop.stats import stats_data
 from workshop.store import Run, Store, run_from
@@ -40,16 +41,21 @@ ACTS = {"operator": {"act": ["fix", "resume"]}, "repos": {}}
 BAD = [None, 7, True, ["gate"], {"gate": 1}, "", "Gate", "no-such-code"]
 
 PLACE = {**dict.fromkeys(OWN_CLASSES, 1), "Stop": 1, "_stop_run": 2, "_wait": 2, "_stopped": 3, "ask_again": 2, "hold_back": 1}  # where the code sits among the arguments
-CARRIED = {"code", "code_of(stop)", "gate_code(step)", "route_code(step, verdict)", "found.reason_code", "missing.reason_code", "ON_HOLD"}  # a code found as it runs, which the functions check
+CARRIED = {"code", "code_of(stop)", "gate_code(step)", "found.reason_code", "missing.reason_code", "ON_HOLD"}  # a code found as it runs, which the functions check
 REFUSALS = {("engine.py", "start"), ("engine_interventions.py", "talk"), ("engine_planning.py", "_clear_branch"), ("engine_planning.py", "_onto_new_base"), ("engine_reviews.py", "_catch_up")}  # these refuse a command, so no run stops
+WORDED = {"word", "word_of(stop)", "word_of(missing)", "word_of(found)", "gate_word(step)", "route_word(rule, code)", "failed_word(step, stop)", "error_word(str(stop), 'broken')", "word_of(stop, '' if isinstance(stop, Stop) else reason)", "stuck.reason_word", "failed", "ended", "died", "f'{died}-changed'"}  # a word picked as it runs, which `checked_word` holds to its code
 SETS_CODE = {"_stop_run", "_wait", "stopped_by", "hold_back"}
 HOLDS = ("held", "hold_reason", "waits_on")
 
 
-def coded(arg):
+def coded(arg, listed=CODES, carried=CARRIED):
     if isinstance(arg, ast.IfExp):
-        return coded(arg.body) and coded(arg.orelse)
-    return arg.value in CODES if isinstance(arg, ast.Constant) else ast.unparse(arg) in CARRIED
+        return coded(arg.body, listed, carried) and coded(arg.orelse, listed, carried)
+    return arg.value in listed if isinstance(arg, ast.Constant) else ast.unparse(arg) in carried
+
+
+def worded(arg):
+    return arg is not None and coded(arg, WORDS, WORDED)
 
 
 def called(call):
@@ -57,7 +63,7 @@ def called(call):
 
 
 def uncoded(name, source):
-    """Each place in one file that stops or holds a run and gives no code."""
+    """Each place in one file that stops or holds a run and gives no code, or stops it and gives no word."""
     if name in {*CLI_ONLY, "without_me.py"}:
         return
     tree = ast.parse(source)
@@ -67,16 +73,50 @@ def uncoded(name, source):
         given = {k.arg: k.value for k in call.keywords}
         if kind in PLACE and ast.unparse(call) not in ("run.hold_back('')", "super().__init__(message)"):
             code = call.args[PLACE[kind]] if len(call.args) > PLACE[kind] else given.get("code")
-            if code is None or not coded(code):
+            if code is None or not coded(code) or kind != "hold_back" and not worded(given.get("word")):
                 yield f"{name}:{call.lineno} {kind}"
-        elif kind == "event" and any(isinstance(a, ast.Constant) and a.value in ("stop", "wait", "limit", "files_held") for a in call.args) and "reason_code" not in given:
-            yield f"{name}:{call.lineno} event"
+        elif kind == "stopped_by" and not worded(call.args[1] if len(call.args) > 1 else given.get("word")):
+            yield f"{name}:{call.lineno} {kind}"
+        elif kind == "event" and any(isinstance(a, ast.Constant) and a.value in ("stop", "wait", "limit", "files_held") for a in call.args):
+            wordless = not {"reason_word", None} & given.keys() and any(isinstance(a, ast.Constant) and a.value in STOPPED for a in call.args)  # None is `**` of the fields
+            if "reason_code" not in given or wordless:
+                yield f"{name}:{call.lineno} event"
     for f in (n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)):
         wrote = list(writes(f))
         stops = {field for _, field, value in wrote if field in HOLDS and value != "" or field == "stands" and value in STOPPED and "reason" in {one for _, one, _ in wrote}}
         sets = {called(c) for c in ast.walk(f) if isinstance(c, ast.Call)} & SETS_CODE or "reason_code" in {field for _, field, _ in wrote}
-        if "held" in stops or stops and not sets:
+        by_hand = {"stands", "waits_on"} & stops and not {called(c) for c in ast.walk(f) if isinstance(c, ast.Call)} & SETS_CODE and "reason_word" not in {field for _, field, _ in wrote}
+        if "held" in stops or stops and not sets or by_hand:
             yield f"{name}:{f.lineno} {f.name}"
+
+
+def routes(name, source):
+    """Each route in one file that stops a run, as (where, its word, or None where it has none): from the steps file, or a rule the code writes."""
+    if name.endswith(".toml"):
+        yield from ((f"{step}.then.{verdict}", rule.get("word")) for step, table in tomllib.loads(source)["step"].items() for verdict, rule in table.get("then", {}).items() if "stop" in rule)
+        return
+    for node in (n for n in ast.walk(ast.parse(source)) if isinstance(n, ast.Dict)):
+        rule = {getattr(key, "value", None): value for key, value in zip(node.keys, node.values)}
+        if "stop" in rule and rule.keys() <= RULE_KEYS:
+            yield f"{name}:{node.lineno}", getattr(rule.get("word"), "value", None)
+
+
+def unworded(name, source):
+    return [where for where, word in routes(name, source) if word not in WORDS]
+
+
+class EachRoute(unittest.TestCase):
+    def test_each_built_in_route_that_stops_a_run_has_a_word(self):
+        found = [(path.name, path.read_text(encoding="utf-8")) for path in (STEPS, *sources())]
+        self.assertEqual([where for one in found for where in unworded(*one)], [])
+        self.assertGreaterEqual(sum(len(list(routes(*one))) for one in found), 10)  # six in the steps file, a restack's, one after the merge and two for a clash
+
+    def test_a_made_up_one_with_no_word_is_found(self):
+        for word in ("", ', word = "made-up"'):
+            with self.subTest(word):
+                self.assertEqual(unworded("steps.toml", f'[step.new]\nthen.NO = {{ stop = "It stopped."{word} }}\n'), ["new.then.NO"])
+                self.assertEqual(unworded("new.py", 'NEW_STEP = {"then": {"NO": {"stop": "It stopped."' + word.replace(" word =", ' "word":') + "}}}"), ["new.py:1"])
+                self.assertEqual(unworded("new.py", 'rule = {"stop": f"It stopped: {why}."' + word.replace(" word =", ' "word":') + "}"), ["new.py:1"])
 
 
 class EachPlace(unittest.TestCase):
@@ -103,6 +143,17 @@ class EachPlace(unittest.TestCase):
             'setattr(run, "held", why)',
             'store.event(run, "stop", reason="Stop.")',
             'store.event(run, "limit", reason="")',
+            'raise Stop("Stop.", "gate")',
+            'raise Stop("Stop.", "gate", word="made-up")',
+            'raise Stop("Stop.", "gate", word="gate" if step else "made-up")',
+            'raise NeedsYes("Stop.", "rule")',
+            'engine._stop_run(run, "Stop.", "gate")',
+            'self._wait(run, "Which?", "gate")',
+            'self._stopped(run, step, "Stop.", "gate")',
+            'engine.ask_again(run, "Which?", "gate")',
+            'run.stopped_by("gate")',
+            'run.stands, run.reason, run.reason_code = "stop", "Stop.", "gate"',
+            'store.event(run, "stop", reason="Stop.", reason_code="gate")',
         ):
             with self.subTest(line):
                 self.assertTrue(list(uncoded("new.py", f"def new(run, step, why):\n    {line}\n")))

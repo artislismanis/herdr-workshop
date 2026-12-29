@@ -24,7 +24,7 @@ from workshop.boardview import LISTED, Standing  # noqa: E402
 from workshop.engine import Engine  # noqa: E402
 from workshop.features import asks, fresh_read  # noqa: E402
 from workshop.features.release_steps import AIM_MISSED  # noqa: E402
-from workshop.merging import saved_landing  # noqa: E402
+from workshop.merging import saved_tick_merges  # noqa: E402
 from workshop.store import Run, Store  # noqa: E402
 
 PIPELINE = {"name": "x", "steps": [{"id": "plan", "kind": "agent", "prompt": "tasks.md"}, {"id": "approve", "kind": "gate", "report": "plan"}, {"id": "ci", "kind": "ci"}]}
@@ -107,7 +107,7 @@ class Owned(unittest.TestCase):
         """The owner of the one item, which its row on the board gets too, with its card on it and without."""
         [one] = self.cards()
         saved = self.saved()
-        standing = Standing.of(self.store, self.engine.reviewable, time.time(), landing=saved_landing(self.store, self.cfg)).take(self.cards())
+        standing = Standing.of(self.store, self.engine.reviewable, time.time(), tick_merges=saved_tick_merges(self.store, self.cfg)).take(self.cards())
         rows = [row for row in standing.rows if row.group in LISTED]
         self.assertTrue(rows)
         groups = {row.group for row in rows}

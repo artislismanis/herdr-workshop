@@ -35,8 +35,8 @@ COUNTED = ("blocking", "needs you")  # the findings that send work back
 # A `path:line` in prose. It can't start after a slash, so a URL or a path outside the worktree is no match.
 SITE = re.compile(r"(?<![\w./@+-])((?:[\w.@+\[\]-]+/)*[\w.@+\[\]-]*\.[A-Za-z]\w*|(?:[\w.@+\[\]-]+/)+[\w.@+\[\]-]+):\d+")
 
-def _kind(reason: str, code: str = "") -> str:
-    return kind_of(reason, code)
+def _kind(reason: str, code: str = "", word: str = "") -> str:
+    return kind_of(reason, code, word=word)
 
 
 def _section(text: str) -> tuple[str, str, str, str]:
@@ -218,7 +218,7 @@ def _of_run(store: Store, run: Run, events: list[dict[str, Any]], floor: float) 
         posted = _posted(events)
         found = [one for one in found if one.at <= posted]
     # A stop is nobody's draft. One that matches no pattern would pool unrelated stops under one key.
-    found += [Round(f"stopped, {kind}", stamp(e["at"]), e["reason"], False) for e in events if e.get("held_as") == "stop" and (kind := kind_of(e["reason"], e.get("reason_code"), e.get("round_cap"))) != "other"]
+    found += [Round(f"stopped, {kind}", stamp(e["at"]), e["reason"], False) for e in events if e.get("held_as") == "stop" and (kind := kind_of(e["reason"], e.get("reason_code"), e.get("round_cap"), e.get("reason_word"))) != "other"]
     kept = {(one.name, one.at): one for one in found if one.at >= floor}  # two qa failures can name one output
     if any(one.failed for one in kept.values()):
         for path in folder.glob("build*.md"):

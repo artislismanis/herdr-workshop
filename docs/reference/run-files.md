@@ -375,11 +375,13 @@ Not every `rounds` stop means work went back as often as it may. Three pushes th
 
 `round_cap` in the event of a stop is true for a real round cap. Workshop sets it from the full text. A denied command hides that text in the event. An event with no `round_cap` goes by its code and text.
 
+The figures, the retry rules and the Operator go by the [word](#the-word-of-a-stop) of a stop. A stop with a word skips the phrases in `PERSON`. `owners.py`, `gate_pick.py` and some cards read the code and text of every stop. The other text rules on this page are for a stop with no word.
+
 The retry rules, [the Operator](operator.md) and the cards read the code first:
 
-- A retry rule clears a stop only where the code and the text both match.
+- With no word, a retry rule clears a stop only where the code and the text both match.
 - The Operator leaves you `rounds` and `gate` stops, and `denied` questions. The one exception is in [The review cap](operator.md#the-review-cap).
-- It also leaves you any stop that holds a phrase in `PERSON`, whatever its code.
+- With no word, it also leaves you any stop that holds a phrase in `PERSON`, whatever its code.
 - The card of a review at a real round cap offers the rethink.
 - A `fresh-read` stop is for the Principal. The Operator, the retry rules and quarantine pass it by. Workshop sends no notice of it while a Principal chat runs. With no chat, [the stop is yours](../../plugins/workshop/workshop/features/fresh_read.md#the-stop).
 - For a held run, the card goes by `code_before_hold`.
@@ -394,7 +396,306 @@ A stop with the code `unknown` waits for you. The Operator takes no look at it, 
 
 A command workshop refuses before a run starts has no code. A step that waits for a set time or a free slot has none either.
 
-`CODES` in `plugins/workshop/workshop/reason_codes.py` is the list. A new stop passes its code to `Stop`, `_stop_run` or `_wait`, and a test fails where one is missing. The code also says [who settles a stop](../../plugins/workshop/workshop/features/asks.md#who-settles-each-one), so a new code needs an owner in `owners.py`.
+`CODES` in `plugins/workshop/workshop/reason_codes.py` is the list. A new stop passes its code and word to `Stop`, `_stop_run` or `_wait`. A test fails where either is missing. The code also says [who settles a stop](../../plugins/workshop/workshop/features/asks.md#who-settles-each-one), so a new code needs an owner in `owners.py`.
+
+## The word of a stop
+
+`reason_word` says more than the code does, such as `agent-gone` beside `broken`. It is in the file of the run and in the `held` event. Code reads the word, so you can reword a stop. Its group in the figures and its retry rule stay the same.
+
+A run that goes on has no word. A hold that ends by itself has none either. A stop saved by an older workshop has none, and code reads its code and text. A value that isn't in the table below counts as no word.
+
+An error from a tool gets a `raw-` word where the run stops. Workshop picks it from the code and the text of the error, once. The word holds the code and the group, as in `raw-broken-ci`. It ends in `-yours` where the text holds a phrase in `PERSON`. A `broken` word can end in `-github` instead, for a passing fault of GitHub.
+
+A route under `then` can stop a run. Each `stop` route that workshop ships holds its own `word`, and a test checks it. A `build` sent back for red CI borrows the route of `fix-ci`, and its word `ci-call`.
+
+A route [you wrote](../how-to/change-a-pipeline.md#changing-a-pipeline) or an older workshop saved has no `word`. A borrowed route gives none where the stop has another `reason_code` than the table gives that word. A stop with no word goes by its `reason_code` and text.
+
+A `workshop note` can keep the text of a stop. The file of the run then keeps the word too. The `held` event leaves that word out. The figures go by the text of that event. The event also has no word where a denied command hides the text. At a round cap, an event with a word names the step in `cap_step`.
+
+`WORDS` in `reason_codes.py` is the list. `yes` under `Only you` means no retry rule may retry that stop. The Operator may not either, with two exceptions. One is [the review cap](operator.md#the-review-cap). The other is an agent at the menu of the usage limit.
+
+| `reason_word` | `reason_code` | Group | Retry rule | Only you |
+|---|---|---|---|---|
+| `gate` | `gate` | rejected | none | no |
+| `merge-offer` | `gate` | rejected | none | no |
+| `rejected` | `gate` | rejected | none | yes |
+| `question` | `question` | question | none | no |
+| `denied` | `denied` | question | none | no |
+| `waiting` | `question` | question | none | yes |
+| `merge-ask` | `question` | question | none | no |
+| `clash-ask` | `clash` | other | none | no |
+| `trust-prompt` | `question` | setup | none | yes |
+| `needs-clarifying` | `question` | question | none | no |
+| `no-tests` | `question` | blocked | none | no |
+| `review-call` | `question` | question | none | yes |
+| `ci-call` | `question` | CI | none | no |
+| `budget` | `budget` | budget | none | no |
+| `fresh-read` | `fresh-read` | fresh read | none | no |
+| `rules-gate` | `rule` | safety | none | yes |
+| `rules-broken` | `rule` | safety | none | yes |
+| `rules-unchecked` | `rule` | safety | none | yes |
+| `protected-edit` | `rule` | safety | none | no |
+| `read-only-changed` | `rule` | safety | none | yes |
+| `left-behind` | `rule` | safety | none | no |
+| `review-edits` | `rule` | safety | none | yes |
+| `secret` | `rule` | safety | none | yes |
+| `adr-secret` | `rule` | safety | none | no |
+| `hooks-changed` | `rule` | safety | none | yes |
+| `hooks-unchecked` | `rule` | safety | none | no |
+| `work-item-changed` | `rule` | safety | none | no |
+| `no-checks` | `failed` | CI | none | no |
+| `ci-still-fails` | `failed` | round cap | none | yes |
+| `copilot-threads` | `failed` | Copilot | none | yes |
+| `step-failed` | `failed` | step failed | none | no |
+| `step-failed-changed` | `failed` | step failed | none | yes |
+| `aim-missed` | `failed` | step failed | none | yes |
+| `after-merge-failed` | `failed` | step failed | none | no |
+| `preflight` | `failed` | login | none | yes |
+| `nothing-changed` | `failed` | nothing to do | none | no |
+| `app-not-run` | `failed` | blocked | none | no |
+| `hidden-test-twice` | `failed` | proof | none | no |
+| `round-cap` | `rounds` | round cap | none | yes |
+| `tries-spent` | `rounds` | round cap | none | yes |
+| `bad-diffs` | `rounds` | round cap | none | yes |
+| `fixes-failed` | `rounds` | step failed | none | yes |
+| `three-pushes` | `rounds` | watch | none | yes |
+| `conflict-call` | `conflict` | conflict | none | yes |
+| `conflict-again` | `conflict` | stack | none | yes |
+| `merge-open` | `conflict` | conflict | none | no |
+| `base-unmerged` | `conflict` | commit refused | none | yes |
+| `restack-failed` | `conflict` | other | none | yes |
+| `agent-gone` | `broken` | agent gone | `agent gone` | no |
+| `time-limit` | `broken` | time limit | `time limit` | no |
+| `time-limit-changed` | `broken` | time limit | none | yes |
+| `qa-died` | `broken` | command died | `process died` | no |
+| `command-died` | `broken` | command died | none | no |
+| `command-died-changed` | `broken` | command died | none | yes |
+| `preflight-died` | `broken` | command died | none | yes |
+| `quiet` | `broken` | quiet | `quiet` | no |
+| `deadline` | `broken` | deadline | none | no |
+| `ci-pending` | `broken` | CI | `CI pending` | no |
+| `head-stale` | `broken` | CI | none | no |
+| `copilot-late` | `broken` | Copilot | `Copilot` | no |
+| `copilot-off` | `broken` | Copilot | none | no |
+| `scan-failed` | `broken` | tool error | none | no |
+| `publish-failed` | `broken` | tool error | none | no |
+| `rerun-failed` | `broken` | tool error | none | no |
+| `move-failed` | `broken` | commit refused | none | no |
+| `adrs-uncommitted` | `broken` | commit refused | none | no |
+| `proof-files-held` | `broken` | setup | none | no |
+| `files-not-restored` | `broken` | setup | none | no |
+| `edit-stuck` | `broken` | setup | none | no |
+| `proof-lost` | `broken` | proof | none | no |
+| `never-opens` | `broken` | nothing to do | none | no |
+| `records-uncopied` | `broken` | other | none | no |
+| `check-lost` | `broken` | other | none | no |
+| `worktree-gone` | `changed` | setup | none | no |
+| `checked-out` | `changed` | setup | none | yes |
+| `below-gone` | `changed` | stack | none | yes |
+| `someone-pushed` | `changed` | push refused | none | yes |
+| `pushed-over` | `changed` | push refused | none | no |
+| `pr-not-open` | `changed` | push refused | none | no |
+| `off-branch` | `changed` | push refused | none | no |
+| `checkout-behind` | `changed` | push refused | none | no |
+| `push-unsure` | `changed` | push refused | none | no |
+| `merge-half` | `changed` | conflict | none | no |
+| `unmerged` | `conflict` | commit refused | none | yes |
+| `proof-blocked` | `changed` | proof | none | no |
+| `proof-changed-files` | `changed` | proof | none | yes |
+| `rework-unbacked` | `changed` | report | none | no |
+| `no-report` | `report` | report | `no report` | no |
+| `api-error` | `report` | report | `API error` | no |
+| `bad-report` | `report` | report | none | no |
+| `note` | `on-hold` | your note | none | no |
+| `note-principal` | `on-hold` | other | none | no |
+| `note-spend` | `on-hold` | budget | none | no |
+| `note-cut` | `on-hold` | other | none | no |
+| `raw-broken-tool-error` | `broken` | tool error | none | no |
+| `raw-broken-tool-error-yours` | `broken` | tool error | none | yes |
+| `raw-broken-tool-error-github` | `broken` | tool error | `GitHub` | no |
+| `raw-broken-ci` | `broken` | CI | none | no |
+| `raw-broken-ci-yours` | `broken` | CI | none | yes |
+| `raw-broken-ci-github` | `broken` | CI | `GitHub` | no |
+| `raw-broken-copilot` | `broken` | Copilot | none | no |
+| `raw-broken-copilot-yours` | `broken` | Copilot | none | yes |
+| `raw-broken-copilot-github` | `broken` | Copilot | `GitHub` | no |
+| `raw-broken-conflict` | `broken` | conflict | none | no |
+| `raw-broken-conflict-yours` | `broken` | conflict | none | yes |
+| `raw-broken-conflict-github` | `broken` | conflict | `GitHub` | no |
+| `raw-broken-setup` | `broken` | setup | none | no |
+| `raw-broken-setup-yours` | `broken` | setup | none | yes |
+| `raw-broken-safety` | `broken` | safety | none | no |
+| `raw-broken-safety-yours` | `broken` | safety | none | yes |
+| `raw-broken-proof` | `broken` | proof | none | no |
+| `raw-broken-proof-yours` | `broken` | proof | none | yes |
+| `raw-broken-step-failed` | `broken` | step failed | none | no |
+| `raw-broken-step-failed-yours` | `broken` | step failed | none | yes |
+| `raw-broken-round-cap` | `broken` | round cap | none | no |
+| `raw-broken-round-cap-yours` | `broken` | round cap | none | yes |
+| `raw-broken-commit-refused` | `broken` | commit refused | none | no |
+| `raw-broken-commit-refused-yours` | `broken` | commit refused | none | yes |
+| `raw-broken-push-refused` | `broken` | push refused | none | no |
+| `raw-broken-push-refused-yours` | `broken` | push refused | none | yes |
+| `raw-broken-report` | `broken` | report | none | no |
+| `raw-broken-report-yours` | `broken` | report | none | yes |
+| `raw-broken-other` | `broken` | other | none | no |
+| `raw-broken-other-yours` | `broken` | other | none | yes |
+| `raw-failed-tool-error` | `failed` | tool error | none | no |
+| `raw-failed-tool-error-yours` | `failed` | tool error | none | yes |
+| `raw-failed-ci` | `failed` | CI | none | no |
+| `raw-failed-ci-yours` | `failed` | CI | none | yes |
+| `raw-failed-copilot` | `failed` | Copilot | none | no |
+| `raw-failed-copilot-yours` | `failed` | Copilot | none | yes |
+| `raw-failed-conflict` | `failed` | conflict | none | no |
+| `raw-failed-conflict-yours` | `failed` | conflict | none | yes |
+| `raw-failed-setup` | `failed` | setup | none | no |
+| `raw-failed-setup-yours` | `failed` | setup | none | yes |
+| `raw-failed-safety` | `failed` | safety | none | no |
+| `raw-failed-safety-yours` | `failed` | safety | none | yes |
+| `raw-failed-proof` | `failed` | proof | none | no |
+| `raw-failed-proof-yours` | `failed` | proof | none | yes |
+| `raw-failed-step-failed` | `failed` | step failed | none | no |
+| `raw-failed-step-failed-yours` | `failed` | step failed | none | yes |
+| `raw-failed-round-cap` | `failed` | round cap | none | no |
+| `raw-failed-round-cap-yours` | `failed` | round cap | none | yes |
+| `raw-failed-commit-refused` | `failed` | commit refused | none | no |
+| `raw-failed-commit-refused-yours` | `failed` | commit refused | none | yes |
+| `raw-failed-push-refused` | `failed` | push refused | none | no |
+| `raw-failed-push-refused-yours` | `failed` | push refused | none | yes |
+| `raw-failed-report` | `failed` | report | none | no |
+| `raw-failed-report-yours` | `failed` | report | none | yes |
+| `raw-failed-other` | `failed` | other | none | no |
+| `raw-failed-other-yours` | `failed` | other | none | yes |
+| `raw-changed-tool-error` | `changed` | tool error | none | no |
+| `raw-changed-tool-error-yours` | `changed` | tool error | none | yes |
+| `raw-changed-ci` | `changed` | CI | none | no |
+| `raw-changed-ci-yours` | `changed` | CI | none | yes |
+| `raw-changed-copilot` | `changed` | Copilot | none | no |
+| `raw-changed-copilot-yours` | `changed` | Copilot | none | yes |
+| `raw-changed-conflict` | `changed` | conflict | none | no |
+| `raw-changed-conflict-yours` | `changed` | conflict | none | yes |
+| `raw-changed-setup` | `changed` | setup | none | no |
+| `raw-changed-setup-yours` | `changed` | setup | none | yes |
+| `raw-changed-safety` | `changed` | safety | none | no |
+| `raw-changed-safety-yours` | `changed` | safety | none | yes |
+| `raw-changed-proof` | `changed` | proof | none | no |
+| `raw-changed-proof-yours` | `changed` | proof | none | yes |
+| `raw-changed-step-failed` | `changed` | step failed | none | no |
+| `raw-changed-step-failed-yours` | `changed` | step failed | none | yes |
+| `raw-changed-round-cap` | `changed` | round cap | none | no |
+| `raw-changed-round-cap-yours` | `changed` | round cap | none | yes |
+| `raw-changed-commit-refused` | `changed` | commit refused | none | no |
+| `raw-changed-commit-refused-yours` | `changed` | commit refused | none | yes |
+| `raw-changed-push-refused` | `changed` | push refused | none | no |
+| `raw-changed-push-refused-yours` | `changed` | push refused | none | yes |
+| `raw-changed-report` | `changed` | report | none | no |
+| `raw-changed-report-yours` | `changed` | report | none | yes |
+| `raw-changed-other` | `changed` | other | none | no |
+| `raw-changed-other-yours` | `changed` | other | none | yes |
+| `raw-conflict-tool-error` | `conflict` | tool error | none | no |
+| `raw-conflict-tool-error-yours` | `conflict` | tool error | none | yes |
+| `raw-conflict-ci` | `conflict` | CI | none | no |
+| `raw-conflict-ci-yours` | `conflict` | CI | none | yes |
+| `raw-conflict-copilot` | `conflict` | Copilot | none | no |
+| `raw-conflict-copilot-yours` | `conflict` | Copilot | none | yes |
+| `raw-conflict-conflict` | `conflict` | conflict | none | no |
+| `raw-conflict-conflict-yours` | `conflict` | conflict | none | yes |
+| `raw-conflict-setup` | `conflict` | setup | none | no |
+| `raw-conflict-setup-yours` | `conflict` | setup | none | yes |
+| `raw-conflict-safety` | `conflict` | safety | none | no |
+| `raw-conflict-safety-yours` | `conflict` | safety | none | yes |
+| `raw-conflict-proof` | `conflict` | proof | none | no |
+| `raw-conflict-proof-yours` | `conflict` | proof | none | yes |
+| `raw-conflict-step-failed` | `conflict` | step failed | none | no |
+| `raw-conflict-step-failed-yours` | `conflict` | step failed | none | yes |
+| `raw-conflict-round-cap` | `conflict` | round cap | none | no |
+| `raw-conflict-round-cap-yours` | `conflict` | round cap | none | yes |
+| `raw-conflict-commit-refused` | `conflict` | commit refused | none | no |
+| `raw-conflict-commit-refused-yours` | `conflict` | commit refused | none | yes |
+| `raw-conflict-push-refused` | `conflict` | push refused | none | no |
+| `raw-conflict-push-refused-yours` | `conflict` | push refused | none | yes |
+| `raw-conflict-report` | `conflict` | report | none | no |
+| `raw-conflict-report-yours` | `conflict` | report | none | yes |
+| `raw-conflict-other` | `conflict` | other | none | no |
+| `raw-conflict-other-yours` | `conflict` | other | none | yes |
+| `raw-rule-tool-error` | `rule` | tool error | none | no |
+| `raw-rule-tool-error-yours` | `rule` | tool error | none | yes |
+| `raw-rule-ci` | `rule` | CI | none | no |
+| `raw-rule-ci-yours` | `rule` | CI | none | yes |
+| `raw-rule-copilot` | `rule` | Copilot | none | no |
+| `raw-rule-copilot-yours` | `rule` | Copilot | none | yes |
+| `raw-rule-conflict` | `rule` | conflict | none | no |
+| `raw-rule-conflict-yours` | `rule` | conflict | none | yes |
+| `raw-rule-setup` | `rule` | setup | none | no |
+| `raw-rule-setup-yours` | `rule` | setup | none | yes |
+| `raw-rule-safety` | `rule` | safety | none | no |
+| `raw-rule-safety-yours` | `rule` | safety | none | yes |
+| `raw-rule-proof` | `rule` | proof | none | no |
+| `raw-rule-proof-yours` | `rule` | proof | none | yes |
+| `raw-rule-step-failed` | `rule` | step failed | none | no |
+| `raw-rule-step-failed-yours` | `rule` | step failed | none | yes |
+| `raw-rule-round-cap` | `rule` | round cap | none | no |
+| `raw-rule-round-cap-yours` | `rule` | round cap | none | yes |
+| `raw-rule-commit-refused` | `rule` | commit refused | none | no |
+| `raw-rule-commit-refused-yours` | `rule` | commit refused | none | yes |
+| `raw-rule-push-refused` | `rule` | push refused | none | no |
+| `raw-rule-push-refused-yours` | `rule` | push refused | none | yes |
+| `raw-rule-report` | `rule` | report | none | no |
+| `raw-rule-report-yours` | `rule` | report | none | yes |
+| `raw-rule-other` | `rule` | other | none | no |
+| `raw-rule-other-yours` | `rule` | other | none | yes |
+| `raw-github-tool-error` | `github` | tool error | none | no |
+| `raw-github-tool-error-yours` | `github` | tool error | none | yes |
+| `raw-github-ci` | `github` | CI | none | no |
+| `raw-github-ci-yours` | `github` | CI | none | yes |
+| `raw-github-copilot` | `github` | Copilot | none | no |
+| `raw-github-copilot-yours` | `github` | Copilot | none | yes |
+| `raw-github-conflict` | `github` | conflict | none | no |
+| `raw-github-conflict-yours` | `github` | conflict | none | yes |
+| `raw-github-setup` | `github` | setup | none | no |
+| `raw-github-setup-yours` | `github` | setup | none | yes |
+| `raw-github-safety` | `github` | safety | none | no |
+| `raw-github-safety-yours` | `github` | safety | none | yes |
+| `raw-github-proof` | `github` | proof | none | no |
+| `raw-github-proof-yours` | `github` | proof | none | yes |
+| `raw-github-step-failed` | `github` | step failed | none | no |
+| `raw-github-step-failed-yours` | `github` | step failed | none | yes |
+| `raw-github-round-cap` | `github` | round cap | none | no |
+| `raw-github-round-cap-yours` | `github` | round cap | none | yes |
+| `raw-github-commit-refused` | `github` | commit refused | none | no |
+| `raw-github-commit-refused-yours` | `github` | commit refused | none | yes |
+| `raw-github-push-refused` | `github` | push refused | none | no |
+| `raw-github-push-refused-yours` | `github` | push refused | none | yes |
+| `raw-github-report` | `github` | report | none | no |
+| `raw-github-report-yours` | `github` | report | none | yes |
+| `raw-github-other` | `github` | other | none | no |
+| `raw-github-other-yours` | `github` | other | none | yes |
+| `raw-unknown-tool-error` | `unknown` | tool error | none | no |
+| `raw-unknown-tool-error-yours` | `unknown` | tool error | none | yes |
+| `raw-unknown-ci` | `unknown` | CI | none | no |
+| `raw-unknown-ci-yours` | `unknown` | CI | none | yes |
+| `raw-unknown-copilot` | `unknown` | Copilot | none | no |
+| `raw-unknown-copilot-yours` | `unknown` | Copilot | none | yes |
+| `raw-unknown-conflict` | `unknown` | conflict | none | no |
+| `raw-unknown-conflict-yours` | `unknown` | conflict | none | yes |
+| `raw-unknown-setup` | `unknown` | setup | none | no |
+| `raw-unknown-setup-yours` | `unknown` | setup | none | yes |
+| `raw-unknown-safety` | `unknown` | safety | none | no |
+| `raw-unknown-safety-yours` | `unknown` | safety | none | yes |
+| `raw-unknown-proof` | `unknown` | proof | none | no |
+| `raw-unknown-proof-yours` | `unknown` | proof | none | yes |
+| `raw-unknown-step-failed` | `unknown` | step failed | none | no |
+| `raw-unknown-step-failed-yours` | `unknown` | step failed | none | yes |
+| `raw-unknown-round-cap` | `unknown` | round cap | none | no |
+| `raw-unknown-round-cap-yours` | `unknown` | round cap | none | yes |
+| `raw-unknown-commit-refused` | `unknown` | commit refused | none | no |
+| `raw-unknown-commit-refused-yours` | `unknown` | commit refused | none | yes |
+| `raw-unknown-push-refused` | `unknown` | push refused | none | no |
+| `raw-unknown-push-refused-yours` | `unknown` | push refused | none | yes |
+| `raw-unknown-report` | `unknown` | report | none | no |
+| `raw-unknown-report-yours` | `unknown` | report | none | yes |
+| `raw-unknown-other` | `unknown` | other | none | no |
+| `raw-unknown-other-yours` | `unknown` | other | none | yes |
 
 ## Test copies
 

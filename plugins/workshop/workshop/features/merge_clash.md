@@ -8,7 +8,7 @@ A PR is tried where all of these hold:
 - It is open, and its checks have passed. A draft counts.
 - It has no conflict with its base.
 
-The tick tries the pairs before it starts a merge of its own. [`land-soon`](land_soon.md) does the same. Where two trials overlap, the first to save wins. The other saves nothing.
+The tick tries the pairs before it starts a merge of its own. [`merge-soon`](merge_soon.md) does the same. Where two trials overlap, the first to save wins. The other saves nothing.
 
 A pair gets one try until one of its heads moves. Where `git` lacks a head, the tick fetches it. It never stops to ask for a login.
 
@@ -52,7 +52,7 @@ The rules go in order. The first one that favours a PR decides.
 3. It holds up more [work items](asks.md#the-list-of-open-decisions).
 4. It has the lower number.
 
-The tick works this out, so a merge you start counts from the next tick. It picks what to merge by [its own rules](land.md#merges-by-the-tick). That can be the second PR of a pair.
+The tick works this out, so a merge you start counts from the next tick. It picks what to merge by [its own rules](merge_by_tick.md#merges-by-the-tick). That can be the second PR of a pair.
 
 ## A clash holds no merge
 
@@ -60,7 +60,7 @@ The list also adds the clash to `why_now` of each entry for either PR, such as a
 
 The Principal reads the clashes before it asks you for a merge. It then asks for the PR to merge first and leaves out the other.
 
-The tick [holds a merge](land.md#merges-by-the-tick) where a gate, a stop or a question from the Principal names the PR. It never counts the line on the clash.
+The tick [holds a merge](merge_by_tick.md#merges-by-the-tick) where a gate, a stop or a question from the Principal names the PR. It never counts the line on the clash.
 
 Workshop keeps the clash off the cards of a run. So your click in a question box for a gate still counts. Each decision also keeps its number. [The card of `M`](#what-you-see) does have the clash.
 

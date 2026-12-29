@@ -185,7 +185,7 @@ class FindingTests:
                 continue
             laid = self.tools.with_files(work, tree, entry["files"])
             if kept := self.tools.in_the_way(work, run.proof_tree, laid):
-                raise Stop(f"A finding's test run would write over files that git doesn't hold for this change, such as ignored ones: {', '.join(kept)}. Move them out of {work}, then retry.", "changed")
+                raise Stop(f"A finding's test run would write over files that git doesn't hold for this change, such as ignored ones: {', '.join(kept)}. Move them out of {work}, then retry.", "changed", word="proof-blocked")
             run.proof_base, run.proof_laid, run.proof_test = laid, True, entry["test"]
             self.save(run)  # before a file moves, so a tick killed here still puts them back
             self.tools.lay_tree(work, run.proof_tree, laid)
@@ -237,4 +237,4 @@ class FindingTests:
         elif rule := step.get("then", {}).get("FAILED"):
             self._follow(run, step, rule | {"prompt": RETURN}, verdict, f"See {report}.")
         else:
-            raise Stop(f"{step['id']} failed. See {report}.", "failed")
+            raise Stop(f"{step['id']} failed. See {report}.", "failed", word="step-failed")
