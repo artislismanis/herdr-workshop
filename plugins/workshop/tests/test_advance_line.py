@@ -22,7 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from cli_patch import cli_patch  # noqa: E402
 from test_lock_queue import WAITER  # noqa: E402
 from workshop import __main__ as cli  # noqa: E402
-from workshop import launch  # noqa: E402
+from workshop import launch, line  # noqa: E402
 from workshop.store import Run, Store  # noqa: E402
 
 PLUGIN = Path(__file__).resolve().parents[1]
@@ -259,6 +259,8 @@ class Clock(Home):
 
 
 class AnyOrder(unittest.TestCase):
+    hold = Home.hold
+
     def log(self, *words):
         with open(self.root / "log", "a", encoding="utf-8") as log:
             log.write(" ".join(map(str, words)) + "\n")
@@ -273,10 +275,18 @@ class AnyOrder(unittest.TestCase):
             os._exit(0)
 
     def test_each_early_exit_leaves_a_walk_that_begins_after_it(self):
-        rng, self.nap, early = random.Random(1433), time.sleep, 0
+        rng, self.nap = random.Random(1433), time.sleep
         with mock.patch.object(launch, "code_commit", return_value=launch.STARTED), mock.patch.object(launch.time, "sleep", lambda _: self.nap(0.002)):
             for turn in range(40):
                 self.root, pids, killed = Path(tempfile.mkdtemp()), [], set()
+                lock = self.hold()
+                try:
+                    first = self.arrive("first", 0)
+                    until(lambda: line.waiting(self.root))
+                    early = self.arrive("early", 0)
+                    until(lambda: os.waitpid(early, os.WNOHANG)[0])
+                finally:
+                    fcntl.flock(lock, fcntl.LOCK_UN)  # closing it is not enough, as each fork shares it
                 for name in range(12):
                     pids.append(self.arrive(name, rng.choice((0, 0.005, 0.02))))
                     self.nap(rng.choice((0, 0, 0.002, 0.01)))
@@ -284,17 +294,16 @@ class AnyOrder(unittest.TestCase):
                         os.kill(target := rng.choice(pids), signal.SIGKILL)  # not reaped yet, so the pid is still its own
                         killed.add(pids.index(target))
                 pids.append(self.arrive("last", 0))
-                for pid in pids:
+                for pid in [first, *pids]:
                     os.waitpid(pid, 0)
                 lines = (self.root / "log").read_text(encoding="utf-8").splitlines()
-                begun = [at for at, line in enumerate(lines) if line.startswith("begin")]
-                for name in [] if killed else [*range(12), "last"]:
+                begun = [at for at, said in enumerate(lines) if said.startswith("begin")]
+                self.assertNotIn("begin early", lines)
+                for name in ["early", *([] if killed else [*range(12), "last"])]:
                     if f"begin {name}" not in lines:
-                        early += 1
                         self.assertGreater(max(begun), lines.index(f"arrive {name}"), (turn, name, lines))
                 os.waitpid(self.arrive("after", 0), 0)
                 self.assertIn("begin after", (self.root / "log").read_text(encoding="utf-8"), "what a killed one left stopped the next")
-        self.assertGreater(early, 20)
 
 
 if __name__ == "__main__":

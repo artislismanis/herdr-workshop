@@ -22,6 +22,7 @@ DEPARTURES = "departures.md"  # where the builder left the standards or the code
 STANDARDS_CHANGED = f"- This PR changes `{REPO_STANDARDS}`, and was judged by the base branch's copy. Check that change yourself."
 PAIRS_CHANGED = f"- This PR changes `{REPO_PAIRS}`, the map of hand-copied values. Check that change yourself, as dropping a pair makes a failed check pass."
 TAIL = 40  # lines of each run's output in the report
+OWN_SIDE = re.compile(r"base|head|hidden-[0-9]+")  # the proof's own runs, apart from those of a finding's test
 NOT_REACHED = "- Unverified: the hidden acceptance tests didn't run, as the proof stopped before them."
 GREEN_AT_BASE = "The test passes at the base, and a test that passes there proves nothing."
 REASON_LEFT_OUT = "its reason quotes or names a hidden test, so it isn't here."
@@ -278,12 +279,14 @@ class Proof:
         # Asked before the file is read, as the command can end in between.
         alive = bool(run.command_pid and self.tools.running(run.command_pid, run.command_started))
         result = _exit_result(finished)
+        hung = False
         if not result and alive:
             since = self._line_taken(run, hidden.command_file(self.store.files(run), run.phase, "log"))
             if since is None or self.clock() - since <= self._proof_limit(run, step):
                 return ""
             ended = finished.exists()  # looked at before the stop, which can leave a code of its own
             self.tools.stop_command(run.command_pid, started=run.command_started)
+            hung = ended  # with no code in its file, it ran past its limit rather than died
             if not ended:
                 finished.write_text("timeout\n", encoding="utf-8")
                 result = "timeout"
@@ -296,17 +299,26 @@ class Proof:
             named = ", ".join(f"{path} (blob {blob})" if blob else f"{path} (gone)" for path, blob in edited)
             lost = f"\n\nThese files changed while the base's were laid: {named}. The change's files were put back over them. `git cat-file -p <blob> > <path>` gets an edit back."
         if not result:
-            raise Stop(f"The proof's {side} run ended without a readable exit code, as after a restart of the machine, so it says nothing about the test. Retry to run it again.{lost}", "broken", word="proof-lost")
-        if edited:
+            died = f"The proof's {side} run ended without a readable exit code, as after a restart of the machine, so it says nothing about the test. Retry to run it again."
+            if edited or hung or not OWN_SIDE.fullmatch(side):  # a finding's test run gets no rule: docs/reference/operator.md
+                raise Stop(f"{died}{lost}", "broken", word="proof-lost")
+        elif edited:
             raise Stop(f"The proof's {side} run can't be trusted, as the files under it changed. Retry to run it again.{lost}", "changed", word="proof-blocked")
-        self._restore_proof(run, ended=True)
-        now = self.tools.proof_snapshot(work)
+        try:
+            self._restore_proof(run, ended=True)
+            now = self.tools.proof_snapshot(work)
+        except STOPS as failed:
+            if result:
+                raise
+            raise Stop(f"{died} Workshop couldn't check whether it {CHANGED}: {failed}", "changed", word="proof-changed-files") from failed
         if now != run.proof_tree:
             touched = ", ".join(self.tools.touched(work, run.proof_tree, now))
             raise Stop(
                 f"The proof's {side} run {CHANGED}: {touched}. The files before it are tree {run.proof_tree}, and now {now}. "
                 f"`git diff {run.proof_tree} {now}` shows the changes, `git show {run.proof_tree}:<path> > <path>` restores a file, and delete one that's new.", "changed", word="proof-changed-files"
             )
+        if not result:
+            raise Stop(died, "broken", word="proof-died")
         return result
 
     def _proof_ran(self, run: Run, step: dict[str, Any]) -> None:

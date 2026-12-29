@@ -257,15 +257,16 @@ class Commands(unittest.TestCase):
         self.tools.dead = {0}
         self.assertEqual(self.engine.advance(run).stands, "working")
 
-    def test_a_preflight_whose_process_died_stops_with_the_person(self):
+    def test_a_preflight_whose_process_died_twice_stops_and_says_so(self):
         run = self.at_qa({"qa": "make test", "preflight": "login"})
+        run.ruled["qa:process died"] = 1  # the rule has had its go
         self.tools.dead = {4242}
         run = self.engine.advance(run)
         self.assertEqual((run.stands, run.phase, run.command_pid, run.preflighting, self.tools.stopped, self.tools.commands), ("stop", "", 0, False, [4242], ["login"]))
         self.assertIn("preflight process died", run.reason)
         self.assertIn("qa never ran", run.reason)
         self.assertFalse(run.reason.startswith("login:"))
-        self.assertEqual((rules.match(run.reason, run.reason_code), operator.stopped(run)), (None, ""))
+        self.assertEqual(operator.stopped(run), run.reason)
 
     def test_a_preflight_that_ends_with_its_file_between_the_checks_still_finished(self):
         run = self.at_qa({"qa": "make test", "preflight": "login"})

@@ -45,6 +45,8 @@ def notice_title(store: Store, run: Run, owner: Run | None) -> str:
 
 def notice(store: Store, standing: Standing, now: float, notify: Callable[[str, str], None], work: Work = WORK) -> dict[str, str]:
     """One notification for each wait on you that has lasted half an hour, at any hour. Gives the rows that had theirs, as `remind` keys them, each with the day that counts as reminded."""
+    from .features.hide_tokens import hide  # here, as features load this module
+
     stops: dict[tuple[str, str, bool], tuple[int, str]] = {}
     for e in store.history():
         if e.get("held_as", e["type"]) in ("stop", "wait", "finished"):
@@ -71,7 +73,7 @@ def notice(store: Store, standing: Standing, now: float, notify: Callable[[str, 
     store.write(NOTICED, kept)  # first, so a notification that fails isn't sent every 5 minutes
     for row, run in due:
         store.write(FOCUS, {"ref": list(row.ref), "at": now})
-        notify(notice_title(store, run, row.owner), asked(run))
+        notify(notice_title(store, run, row.owner), hide(asked(run)))
     return rows
 
 
