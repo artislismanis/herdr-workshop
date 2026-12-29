@@ -60,16 +60,14 @@ The spend comes from the events of workshop, as it does in **Delivery over time*
 
 **Which trial wins?** has up to five trials. The one with the newest run is first. Its figures give the main arm, then the trial arm. A row takes a colour once its verdict is no longer `Too early`.
 
-Click a trial to open it on the **Trials** page. That page lists each trial with a run that started in the last 30 days. Click one there, or pick it at the top. You then get:
+Click a trial to open it on the **Trials** page. That page lists each trial with a run from the last 30 days. Pick one to get:
 
-- What it tests, what it expects and what counts as a win, with its [`why`](../../plugins/workshop/workshop/features/trial.md) first.
-- The gap of the deciding figure and its 95% range, against zero.
-- Its [state](../../plugins/workshop/workshop/features/trial.md#the-words-and-state-on-the-trials-page), the runs so far and about how many more it needs.
+- Its [`why`](../../plugins/workshop/workshop/features/trial.md), what it tests and what counts as a win.
+- The gap of the deciding figure and its 95% range.
+- Its [state](../../plugins/workshop/workshop/features/trial.md#the-words-and-state-on-the-trials-page) and how many more runs it needs.
 - Both arms side by side, and the verdict.
 
-The figures are those of [`workshop stats --by-arm`](../../plugins/workshop/workshop/features/trial.md#read-the-verdict).
-
-A daily look makes a false winner more likely than 5%. Pick a number of runs before the start, and act only once the trial has them.
+The figures are those of [`workshop stats --by-arm`](../../plugins/workshop/workshop/features/trial.md#read-the-verdict). A daily look raises the risk of a false winner, so [wait for your number of runs](../../plugins/workshop/workshop/features/trial.md#read-the-verdict).
 
 ## End a trial by hand
 

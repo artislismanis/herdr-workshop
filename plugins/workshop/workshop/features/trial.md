@@ -21,7 +21,7 @@ step.ai-review = { model = "opus", trial = { model = "sonnet", share = 30 } }
 - `prompt` is the prompt file of the `trial` arm. `again` is its file for later rounds. If the step has its own `again`, the trial needs `prompt` and `again`.
 - `share` is a percentage above 0 and below 100.
 - `runs` is how many runs can pass unread before a warning. It defaults to 50.
-- `why` is one line on why you run the trial, of 200 characters at most. The Trials page has it first. A change to it makes no new trial. It goes to your telemetry store, so [put nothing private in it](otel.md#which-fields-leave-your-machine).
+- `why` is one line on why you run the trial, of 200 characters at most. You see it first on the Trials page. A change to it makes no new trial. It goes to your telemetry store, so [put nothing private in it](otel.md#which-fields-leave-your-machine).
 - `decides` names the figure that decides the trial. `guards` lists the figures to check for harm. [Read the verdict](#read-the-verdict) has the names.
 - `later = true` holds the draw until the second round of the step. The first round runs as the step sets it. A run with one round counts for neither arm.
 - A run in a cell such as `M-high` never draws an arm, and takes no part in the figures. A repo with its own `pipeline` has no cell. Its runs draw, unless the next point refuses them.
@@ -148,11 +148,11 @@ With `too early` comes a rough count of runs still to come. Under rule 1, that i
 
 A verdict is advice, and the trial runs on until you end it. Set `decides` and `guards` before the first run.
 
-Each daily look makes a false winner more likely than 5%. To allow for that, pick a number of runs before the start. Act on the state only once the trial has them.
+One look at a 95% range has a 5% risk of a false winner. A daily look makes one more likely than that. So pick a number of runs before the start. Act on a result only once the trial has them.
 
 ### The words and state on the Trials page
 
-[The Trials page](../../../../docs/how-to/see-what-to-fix-next.md#compare-the-arms-of-one-trial) says what each trial tests, expects and counts as a win. Workshop writes those words from the log, so an ended trial keeps them. The start date is the UTC day of the first run that drew an arm and still counts.
+[The Trials page](../../../../docs/how-to/see-what-to-fix-next.md#compare-the-arms-of-one-trial) says what each trial tests, expects and counts as a win. Workshop writes those words from the log, so an ended trial keeps them. The start date is the UTC day the first counted run drew its arm. A run still going counts for this date.
 
 The state follows the verdict:
 
@@ -163,9 +163,9 @@ The state follows the verdict:
 | `no difference` | `Proven about the same` |
 | `too early` | `Not proven yet` |
 
-The line of the state names a guard where the verdict would differ with no guards. It gives the gap of that guard too.
+Where the guards change the verdict, you also read which guard and its gap.
 
-Some runs drew their arm before workshop logged the settings of both. A trial with only such runs names their models and efforts alone. The words fill in once a new run draws.
+Some runs drew their arm before workshop logged the settings of both. For a trial with only such runs, you read their models and efforts alone. The words fill in once a new run draws its arm.
 
 ### Which runs a verdict counts
 

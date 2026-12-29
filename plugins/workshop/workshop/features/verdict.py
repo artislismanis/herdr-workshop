@@ -46,7 +46,7 @@ EVENTS = {
                 ("tests", NAME, "what the trial tests, in words"),
                 ("expects", NAME, "what it expects, in words"),
                 ("wins", NAME, "what counts as a win, in words"),
-                ("started", NAME, "the UTC day of the first run that drew an arm and still counts, or words that none does"),
+                ("started", NAME, "the UTC day of the first run that drew an arm and still counts, one still going included, or `none yet`"),
                 ("state", NAME, ", ".join(f"`{state}`" for state in STATES.values())),
                 ("state_line", NAME, "the state, with each guard that decides it and its gap"),
                 ("gap_line", NAME, "the deciding figure with its gap and range, in words"),
@@ -74,7 +74,7 @@ class Trial:
     set_up: dict[str, dict[str, None]] = field(default_factory=lambda: {arm: {} for arm in ARMS})  # what the draws said each arm runs on
     seen: dict[str, dict[str, None]] = field(default_factory=lambda: {arm: {} for arm in ARMS})  # what the runs of each arm logged, for draws that said nothing
     first: str = ""  # when the first run that counts drew its arm
-    newest: str = ""  # when the newest run drew its arm
+    newest: str = ""  # when the newest run started
 
 
 def trials(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -94,7 +94,8 @@ def trials(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
             name = lines[-1].get("trial") or joins.get(step, "")
             mine = held.setdefault((step, name), Trial(step, name))
             if order[id(lines[0])] >= newest.get((step, name), 0):
-                newest[step, name], mine.line, mine.newest = order[id(lines[0])], lines[-1], lines[0]["at"]
+                newest[step, name], mine.line = order[id(lines[0])], lines[-1]
+            mine.newest = max(mine.newest, one.events[0]["at"])
             moved = len({e["arm"] for e in lines}) > 1
             if one.last and not moved:  # a run still going counts for the words
                 _describe(mine, lines)
@@ -189,11 +190,11 @@ def _words(one: Trial, figures: dict[str, dict[str, Any]], decides: str, guards:
     tests = f"The {one.step} step. The trial arm runs on {on['trial']}. The main arm runs on {on['main']}."
     if one.line.get("later"):
         tests += " The first round of each run is as the step sets it. The trial starts at round 2."
-    if not one.set_up["main"]:
-        tests += " Its runs logged only models and efforts. The other settings weren't logged."
+    if not one.set_up["main"] and any(one.seen.values()):
+        tests += " Other settings of this trial weren't logged."
     wins = f"The whole 95% range of the gap in {SAID[decides]} is below 0."
     if guards:
-        wins += f" No guard has its whole range above 0 or a mean over {SMALL:.0%} worse. The guards are {' and '.join(SAID[name] for name in guards)}."
+        wins += f" No guard has its whole range above 0 or a mean over {SMALL:.0%} worse. Guards: {', '.join(SAID[name] for name in guards)}."
     held = [] if _verdict(one, figures, decides, [])[0] == verdict else [name for name in guards if _verdict(one, figures, decides, [name])[0] == verdict]
     named = []
     for name in held:
@@ -206,9 +207,9 @@ def _words(one: Trial, figures: dict[str, dict[str, Any]], decides: str, guards:
     return {
         "trial_title": f"{one.step}: {on['trial']} against {on['main']}",
         "tests": tests,
-        "expects": f"The trial arm lowers the {SAID[decides]}.",
-        "wins": f"{wins} Before any verdict, each arm needs {LEAST} values of each figure named here.",
-        "started": one.first[:10] or "no run counts yet",
+        "expects": f"A lower figure on the trial arm: {SAID[decides]}.",
+        "wins": f"{wins} For a win, each arm needs {LEAST} values of each of those figures.",
+        "started": one.first[:10] or "none yet",
         "state": STATES[verdict],
         "state_line": STATES[verdict] + (f", because of {' and '.join(named)}" if named else ""),
         "gap_line": f"{SAID[decides]}: {gap}{likely}",

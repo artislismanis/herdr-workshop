@@ -229,9 +229,9 @@ class Words(unittest.TestCase):
 
     def test_what_we_expect_and_what_wins_follow_decides_and_guards(self):
         one = judged(of(SETTINGS | {"decides": "rounds", "guards": ["stops", "minutes"]}))
-        self.assertEqual(one["expects"], "The trial arm lowers the rounds of the step.")
+        self.assertEqual(one["expects"], "A lower figure on the trial arm: rounds of the step.")
         self.assertIn("the gap in rounds of the step is below 0", one["wins"])
-        self.assertIn(f"a mean over {verdict.SMALL:.0%} worse. The guards are stops for you and minutes of the run.", one["wins"])
+        self.assertIn(f"a mean over {verdict.SMALL:.0%} worse. Guards: stops for you, minutes of the run.", one["wins"])
         self.assertIn(f"each arm needs {verdict.LEAST} values", one["wins"])
         self.assertNotIn("guard", judged(of(SETTINGS | {"guards": []}))["wins"])
         with mock.patch.multiple(verdict, LEAST=7, SMALL=0.5):
@@ -244,7 +244,8 @@ class Words(unittest.TestCase):
         both = run("2", "main", ended=False)[:2] + [ev("step", "2", step="build", state="running", **drawn("trial")), ev("finished", "2", pr="")]
         going = stamp("2026-12-07T23:59:59Z", run("3", "trial", ended=False))
         self.assertEqual(judged(restarted + stamp("2026-12-02T00:00:00Z", both) + going)["started"], "2026-12-07")
-        self.assertEqual(judged(both)["started"], "no run counts yet")
+        self.assertEqual(judged(both)["started"], "none yet")
+        self.assertNotIn("weren't logged", judged(both)["tests"].replace("settings that weren't logged", ""))
 
     def test_why_comes_from_the_newest_run_and_leaves_the_trial_the_same(self):
         log = of(SETTINGS | {"why": "old words"})
@@ -256,7 +257,7 @@ class Words(unittest.TestCase):
     def test_runs_drawn_with_no_settings_get_words_and_a_new_draw_fills_them_in(self):
         log = [e for n, arm in enumerate(("main", "trial")) for e in run(str(n + 1), arm, on=old(arm))]
         one = judged(log)
-        self.assertEqual(one["tests"], "The build step. The trial arm runs on opus. The main arm runs on sonnet. Its runs logged only models and efforts. The other settings weren't logged.")
+        self.assertEqual(one["tests"], "The build step. The trial arm runs on opus. The main arm runs on sonnet. Other settings of this trial weren't logged.")
         filled = judged(log + run("3", "trial", on=drawn("trial", {"model": "opus", "share": 50})))["tests"]
         self.assertEqual(filled, "The build step. The trial arm runs on opus at high. The main arm runs on sonnet at high.")
 
@@ -319,6 +320,8 @@ class State(unittest.TestCase):
         one = judged(run("1", "main", on=drawn("main")))
         at = datetime.fromisoformat("2026-12-10T00:00:00Z").timestamp()
         self.assertEqual([verdict.logged(one, at + days * 86400 + more)["recent"] for days, more in ((0, 0), (30, 0), (30, 1))], [1, 1, 0])
+        claimed, *rest = run("1", "main", on=drawn("main"))
+        self.assertEqual(verdict.logged(judged([*stamp("2026-11-01T00:00:00Z", [claimed]), *rest]), at)["recent"], 0)  # the run started too long ago
 
 
 def judged_before(one):
