@@ -20,7 +20,7 @@ from workshop.engine_base import BASES, MERGED_PRS  # noqa: E402
 from workshop.features import merge_clash  # noqa: E402
 from workshop.shell import ToolError  # noqa: E402
 from workshop.store import FOCUS, SIZING, Run, Store  # noqa: E402
-from board_fakes import PIPELINE, Pasted, WIDE, joined, pr, run, texts  # noqa: E402
+from board_fakes import PIPELINE, Pasted, WIDE, joined, pick_first, pr, run, texts  # noqa: E402
 
 
 class Backlog(unittest.TestCase):
@@ -435,6 +435,7 @@ class Keys(unittest.TestCase):
 
     def sent(self):
         with mock.patch("workshop.board.threading.Thread") as thread:
+            pick_first(self.board)
             self.board.press(10)
             thread.call_args.kwargs["target"]()
         return self.tools.workshop.call_args.args
@@ -454,6 +455,7 @@ class Keys(unittest.TestCase):
     def test_a_blank_answer_on_a_stop_runs_it_again(self):
         self.stopped()
         self.board.press(ord("a"))
+        self.board.press(curses.KEY_DOWN)
         self.assertIn("› 1. Run it again", joined(self.board.note(80)))
         self.assertEqual(self.sent(), ("retry", "r/1"))
 
@@ -501,6 +503,7 @@ class Keys(unittest.TestCase):
         self.stopped()
         self.board.press(ord("a"))
         self.assertIn("Talk it through", joined(self.board.note(80)))
+        self.board.press(curses.KEY_DOWN)
         while self.board.asking.options[self.board.choice][1] != "talk":
             self.board.press(curses.KEY_DOWN)
         self.assertEqual(self.sent(), ("talk", "r/1"))
@@ -625,6 +628,7 @@ class Keys(unittest.TestCase):
         self.tools.workshop.side_effect = ToolError("word " * 40)
         self.stopped()
         self.board.press(ord("d"))
+        self.board.press(curses.KEY_DOWN)
         self.sent()
         self.board.clock = lambda: 5000.0
         self.assertGreater(len(self.board.note(40)), 3)
@@ -1258,6 +1262,7 @@ class Keys(unittest.TestCase):
         self.tools.workshop.side_effect = ToolError("no such run")
         self.stopped()
         self.board.press(ord("d"))
+        self.board.press(curses.KEY_DOWN)
         self.sent()
         self.assertIn("no such run", self.board.footer().text)
 
@@ -1282,6 +1287,7 @@ class Keys(unittest.TestCase):
         self.board.tab = BACKLOG
         self.board.press(ord("p"))
         self.assertEqual([label for label, _, _ in self.board.asking.options], ["one", "two"])
+        self.board.press(curses.KEY_DOWN)
         self.board.press(curses.KEY_DOWN)
         self.board.press(10)
         self.assertEqual(self.board.typed, "")
@@ -1385,17 +1391,21 @@ class Keys(unittest.TestCase):
 
     def answered(self):
         """Takes the first size, then the first risk."""
+        self.board.press(curses.KEY_DOWN)
         self.board.press(10)
         self.assertEqual(self.board.pending, [])  # nothing is prepared until the risk is chosen
+        self.board.press(curses.KEY_DOWN)
         return self.sent()
 
     def test_the_risk_is_asked_after_the_size_with_the_suggestion_first(self):
         self.asked_for_size(size="S", risk="high", risk_why="Changes the login.", risk_label=False)
         self.board.carry_on()
         self.later()
+        self.board.press(curses.KEY_DOWN)
         self.board.press(10)
         self.assertEqual((self.board.asking.question, self.sizes()), ("What's the risk?", ["high", "low", "medium"]))
         self.assertIn("Suggested high: Changes the login.", joined(self.board.note(100)))
+        self.board.press(curses.KEY_DOWN)
         self.board.press(curses.KEY_DOWN)
         self.assertEqual(self.sent(), ("prepare", "r/7", "--small", "--low-risk"))
 
@@ -1403,8 +1413,10 @@ class Keys(unittest.TestCase):
         self.asked_for_size(size="M", risk="medium", risk_label=True)
         self.board.carry_on()
         self.later()
+        self.board.press(curses.KEY_DOWN)
         self.board.press(10)
         self.assertIn("It's labelled medium risk.", joined(self.board.note(100)))
+        self.board.press(curses.KEY_DOWN)
         self.assertEqual(self.sent(), ("prepare", "r/7", "--medium", "--medium-risk"))
 
     def test_a_labelled_size_is_first_and_says_so(self):
@@ -1569,7 +1581,7 @@ class Keys(unittest.TestCase):
         self.board.seen = None
         self.board.reload()
         self.board.tab = DELIVERY
-        for moves, sent in (([], ("send-to", "r/1", "build", "Rethink it")), ([curses.KEY_DOWN], ("send-to", "r/1", "tasks", "Rethink it"))):
+        for moves, sent in (([curses.KEY_DOWN], ("send-to", "r/1", "build", "Rethink it")), ([curses.KEY_DOWN, curses.KEY_DOWN], ("send-to", "r/1", "tasks", "Rethink it"))):
             self.board.press(ord("a"))
             self.type_in("Rethink it")
             self.board.press(10)
@@ -1750,6 +1762,7 @@ class Keys(unittest.TestCase):
         self.board.seen = None
         self.board.reload()
         self.board.press(ord("a"))
+        self.board.press(curses.KEY_DOWN)
         card = joined(self.board.note(100))
         self.assertIn("› 1. Go with its recommendation", card)
         self.assertIn("Pass it as it is", card)
@@ -1777,7 +1790,7 @@ class Keys(unittest.TestCase):
     def test_up_and_down_choose_and_typing_chooses_your_own_words(self):
         self.at_gate()
         self.board.press(ord("a"))
-        for _ in range(3):
+        for _ in range(4):
             self.board.press(curses.KEY_DOWN)
         self.assertIn("› Say what to change", joined(self.board.note(100)))
         for _ in range(3):
@@ -1789,7 +1802,7 @@ class Keys(unittest.TestCase):
     def test_your_own_words_need_words(self):
         self.at_gate()
         self.board.press(ord("a"))
-        for _ in range(3):
+        for _ in range(4):
             self.board.press(curses.KEY_DOWN)
         self.board.press(10)
         self.assertIsNotNone(self.board.asking)
@@ -1808,6 +1821,7 @@ class Keys(unittest.TestCase):
         self.assertIn("Already done.", text)
         self.assertIn("Close it", text)
         self.assertIn("Skip it", text)
+        self.board.press(curses.KEY_DOWN)
         self.board.press(curses.KEY_DOWN)
         self.assertEqual(self.sent(), ("send-to", "r/1", "n"))
 
@@ -1874,6 +1888,7 @@ class Keys(unittest.TestCase):
     def test_the_next_question_opens_by_itself(self):
         self.question()
         self.board.press(ord("a"))
+        self.board.press(curses.KEY_DOWN)
         self.sent()
         self.question("2 of 2: Close 4?")
         self.board.carry_on()
@@ -1883,6 +1898,7 @@ class Keys(unittest.TestCase):
     def test_it_waits_for_the_command_to_finish(self):
         self.question()
         self.board.press(ord("a"))
+        self.board.press(curses.KEY_DOWN)
         self.sent()
         self.board.refreshing = True
         self.board.carry_on()
@@ -1892,6 +1908,7 @@ class Keys(unittest.TestCase):
     def test_a_run_thats_done_says_so_and_moves_to_what_needs_you(self):
         self.question()
         self.board.press(ord("a"))
+        self.board.press(curses.KEY_DOWN)
         self.sent()
         self.store.save(Run(repo="r", key="1", repo_path="/", base="main", pipeline=PIPELINE, stands="finished", left_as="swept"))
         self.store.save(Run(repo="r", key="2", repo_path="/", base="main", pipeline=PIPELINE, stands="wait", reason="Next"))
@@ -1906,6 +1923,7 @@ class Keys(unittest.TestCase):
         self.question()
         self.tools.workshop.side_effect = ToolError("gh down")
         self.board.press(ord("a"))
+        self.board.press(curses.KEY_DOWN)
         self.sent()
         self.board.carry_on()
         self.assertIsNone(self.board.asking)
@@ -1927,6 +1945,7 @@ class Keys(unittest.TestCase):
     def test_a_blank_answer_at_a_gate_does_what_the_box_says(self):
         self.at_gate()
         self.board.press(ord("a"))
+        self.board.press(curses.KEY_DOWN)
         self.assertIn("› 1. Start building", joined(self.board.note(80)))
         self.assertEqual(self.sent(), ("approve", "r/1"))
 
@@ -1951,6 +1970,7 @@ class Keys(unittest.TestCase):
     def test_a_drop_needs_no_reason(self):
         self.stopped()
         self.board.press(ord("d"))
+        self.board.press(curses.KEY_DOWN)
         self.assertEqual(self.sent(), ("drop", "r/1"))
 
 ONE, TWO, THREE = (f"https://github.com/o/r/pull/{number}" for number in (7, 8, 9))

@@ -257,7 +257,7 @@ def advised(options: list[tuple[str, str, str]], bottom: str) -> tuple[int, str]
 
 
 def stop_card(engine: Engine, run: Run, fits: list[str], options: list[tuple[str, str, str]], merge: list[tuple[str, str, str]], typed: str, command: str) -> Ask:
-    """A stop workshop makes itself, as a card. The first option `Engine.choices` gives is picked, with no reason to give for it, and drop it comes last, left off where there are no options so Enter never lands on it. A stop a guard made recommends nothing. Nor does a fresh read that advises no way on. A stop whose only option is to run it again also offers a send back, but not while hooks wait or on a committed secret, as a send back would accept either."""
+    """A stop workshop makes itself, as a card. The first option `Engine.choices` gives comes first, with no reason to give for it, and drop it comes last, left off where there are no options so Enter never lands on it. A stop a guard made recommends nothing. Nor does a fresh read that advises no way on. The board draws no mark on such a card, so with two or more rows it opens with none picked. A stop whose only option is to run it again also offers a send back, but not while hooks wait or on a committed secret, as a send back would accept either."""
     step = (run.current or {}).get("id", "")
     reasons = [line for line in run.reason.splitlines() if line.strip()] or [f"{run.key} stopped at {step}."]
     guard, fresh = guarded(run), read_waits(run)

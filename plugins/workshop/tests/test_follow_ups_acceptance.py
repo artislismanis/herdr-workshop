@@ -88,7 +88,7 @@ linked listed_at load_threads local local_settings lost made made_here mark mark
 missing models move_onto notes notify nudge nudges on_pr open_already open_review own own_changes own_commits pane_agent_active pane_alive pane_text
 panes parented parents patch point_review pr pr_context pr_state pr_worktree prompt prompts proof_snapshot proof_trees push pushes reached reaches
 read_file read_token read_watched reads redacted refused reloads remote_tip remove_fails remove_scratchpad remove_worktree removed replace_notes
-replies required required_checks rerequest rerequested rerun_checks reruns reset_onto resets restore_settings retarget review_notes review_open
+replies required required_checks rerequest rerequested review_panes rerun_checks reruns reset_onto resets restore_settings retarget review_notes review_open
 reviews reviews_said root rule_changes rules running same_work scratchpads scratchpads_in_use screen screens secret_checks secrets secrets_committed
 servers silent since snapshot snapshots spent split stale stale_below standing start_agent start_ci start_command start_fails started statuses
 stop_command stopped talk talks test_diff test_diffs test_edits threads_loaded threads_said timeline timeline_events tip tips title touched

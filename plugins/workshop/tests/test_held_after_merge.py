@@ -32,7 +32,7 @@ class HeldAtMerge(unittest.TestCase):
 
         self.held = {self.tools.work}
         self.merged("dev", "## After merge\n\n- x")
-        for name, stand_in in (("worktree", checkout), ("processes_in", lambda work, panes=(): ["41 hunk"] if work in self.held else [])):
+        for name, stand_in in (("worktree", checkout), ("processes_in", lambda work, panes=(), reviews=(): ["41 hunk"] if work in self.held else [])):
             mock.patch.object(self.tools, name, stand_in).start()
         self.addCleanup(mock.patch.stopall)
         run = self.engine.land(self.delivered(branch="workshop/7"))
