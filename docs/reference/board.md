@@ -9,6 +9,8 @@ status: draft
 
 `prefix+shift+b` opens the board in a `workshop` workspace at the top of the list, or goes back to it if it's open. Quitting closes that workspace. Opening it costs no tokens or API calls: it reads run files, the event log and the backlog snapshot. Its bottom line says when the installed workshop is behind `main`, from a look the `workshop sample` timer takes once a day, with the schedule on or off. Then `u` runs [`workshop update`](commands.md#commands), and the footer offers it only then. A refusal or a going back shows its reason until you press a key. `q` waits while an update runs. After an update the line says to quit and reopen the board, as the open one runs the old code. After a notification that something needs you, it opens on Now with that item picked. A click on the notification does nothing, so its text names the key.
 
+In the footer, the `s` key reads `s as a list` and the `L` key reads `L chat`.
+
 The board opens on Now: everything that needs you, across all tabs, in the order to clear it and with how long each has waited. Then comes what merges by itself, what is held, what's with agents and what's up next.
 
 ### Rows
