@@ -48,7 +48,7 @@ class Interventions:
     def answered_prompt(self, run: Run) -> Run:
         """A permission prompt stops the run, and is then answered or blocked in the pane. Once the agent has finished its step, the run goes on by itself."""
         agent = run.step_agent or run.agent
-        if run.stands != "stop" or run.hold_reason or run.phase != "prompted" or not stopped_as(run, "question") or not run.reason.startswith(f"Agent {agent} {WAITING}"):
+        if run.stands != "stop" or run.hold_reason or run.over_budget or run.phase != "prompted" or not stopped_as(run, "question") or not run.reason.startswith(f"Agent {agent} {WAITING}"):
             return run
         try:
             if self.tools.agent_status(agent) in ("working", "blocked", "gone"):
@@ -176,7 +176,7 @@ class Interventions:
         step, under_way = run.current, run.phase == "prompted" and not retry
         if step is None or step["kind"] != "agent" or run.check_of or run.independent and run.offered or step.get("fresh") and not under_way:
             return False
-        if retry and ladder.climbs(run, step, retry=True):
+        if retry and ladder.climbs(self, run, step, retry=True):
             return False
         agent, pane = (run.step_agent, run.step_pane or run.pane) if under_way and run.step_agent else (run.agent, run.pane)
         if not agent:
@@ -389,7 +389,7 @@ class Interventions:
             return run
         if run.phase == "unsent":  # its prompt can have arrived, so it could commit after the look
             self._let_go_of_step(run)
-        if note and step is not None and step["kind"] == "agent" and not ladder.climbs(run, step) and (menu or not (step.get("fresh") and self.prompt_up(run))):  # a new agent takes the note, as one at a prompt can't
+        if note and step is not None and step["kind"] == "agent" and not ladder.climbs(self, run, step) and (menu or not (step.get("fresh") and self.prompt_up(run))):  # a new agent takes the note, as one at a prompt can't
             return self.answer(run, note, who, person=False, replied=replied or not question, where=where, guided=False, settles=settles)  # done above, for a person's
         if agreed:
             return self.resume(run)
@@ -461,7 +461,7 @@ class Interventions:
             run.files_due, run.reason, run.wake_at = False, "", 0.0
             run.end_hold()
             return self.advance(run)
-        if run.over_budget and not to:
+        if run.over_budget and run.stands == "wait" and not to:  # a step that ended badly has no verdict to carry on from
             return self._carry_on(run, step, note)
         self._rearm(run)
         for one in taken:
@@ -537,6 +537,8 @@ class Interventions:
 
     def _carry_on(self, run: Run, step: dict[str, Any], note: str) -> Run:
         """A pass at a budget stop. The step had finished, so its verdict still routes the run: skipping to the next step would lose that."""
+        if run.phase and not run.spend_stopped:  # an older version's stop, whose go mustn't stop again at this same step end
+            step["carried_on"] = True
         self._rearm(run)
         self._post(run, f"Carrying on {'after' if run.phase else 'with'} {step['id']}. {self._posted(note)}".strip())  # no phase: it has yet to start
         self.store.event(run, "budget", step=step["id"], passed=True, note=self._spoken(note), by=self._by())
@@ -630,6 +632,7 @@ class Interventions:
         """Try the stopped step again. Finished steps never run twice. `who` sent it, where that isn't the person."""
         if run.stands != "stop":
             raise KeyError(f"{run.key} isn't held")
+        self._rearm(run)
         self._lose_go(run, "was resumed")
         if person:
             from .features import fresh_read  # here, as `workshop update` loads no feature file
@@ -917,7 +920,8 @@ class Interventions:
             self._post(run, f"Sent back to {to}. {self._posted(note)}".strip())
             self.store.event(run, "retried", note=self._spoken(note), by=who)
             self._lose_go(run, f"was sent back to {to}")
-            self._rearm(run)
+            if go:  # a note is no go, so a stop for spend stays the person's
+                self._rearm(run)
             self._fresh_rounds(run)
             self._new_guidance(run)
             run.work_item_changed = not afresh
@@ -1190,7 +1194,7 @@ class Interventions:
         if run.stands == "wait" and run.found_late:
             return [], "Your answer", "answer"
         if run.stands == "wait" and run.over_budget:
-            more = f", with another ${limit:.2f}" if (limit := self.budget_for(run)) else ""
+            more = ", with no more stops for spend" if run.spend_stopped else ""  # a stop an older version made can stop again
             return [(f"Carry on{more}", "override", ""), ("Run the step again", "retry", "")], "Say what to change first", "retry"
         if run.stands == "wait" and step.get("kind") == "gate":
             if step.get("proposals"):

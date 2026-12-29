@@ -9,6 +9,8 @@ from pathlib import Path
 
 from .pipeline import ID, OUTER_STATE, config, state_root
 
+THE_PRINCIPAL, A_LEAD = "the Principal", "a Lead"  # what `agent_sender` gives, as a refusal says it
+
 
 def refusal(argv: list[str]) -> str:
     """Why this command isn't run, or nothing. It is refused where a Claude session that started it is a run agent whose step doesn't grant it."""
@@ -62,6 +64,14 @@ def in_principal_tab(root: Path, found: list[tuple[str, str]] | None = None) -> 
 def sent_by_principal(root: Path) -> bool:
     """Whether the words of a command that no key or terminal gave are the Principal's. A session with no folder to read counts as its."""
     return in_principal_tab(root) or any(not cwd for _, cwd in sessions())
+
+
+def agent_sender(root: Path) -> str:
+    """Which agent sent a command that no key or terminal gave, or nothing. A workstream Lead sits in a folder below that of the Principal."""
+    if sent_by_principal(root):
+        return THE_PRINCIPAL
+    home = (root / "principal").resolve()
+    return A_LEAD if any(home in Path(cwd).resolve().parents for _, cwd in sessions()) else ""
 
 
 def sessions() -> list[tuple[str, str]]:

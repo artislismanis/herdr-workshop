@@ -124,7 +124,7 @@ Agents use your `gh` login unless you name tokens. A token limits what `gh` does
 
 ## Spend
 
-A delivery takes its budget from `max_usd`, else from its cell. Where a repo sets `pipeline`, there is no budget until you set `max_usd`. Workshop checks the spend as each step ends. One long step can pass the budget.
+A delivery takes its budget from `max_usd`, else from its cell. Where a repo sets `pipeline`, there is no budget until you set `max_usd`. Workshop checks the spend as each agent step ends, well or badly. It tells you at the budget. At twice the budget it stops the run, one time only. One long step can overshoot before workshop sees it.
 
 A cap on rounds stops endless send-backs. A delivery with a plan also gets a [fresh read](../../plugins/workshop/workshop/features/fresh_read.md) at its third one. Reconcile looks check stacks and split designs, under their own daily cap.
 
@@ -138,6 +138,6 @@ Each hour, workshop ends a stopped or waiting run whose work item is closed. It 
 
 ## Audit trail
 
-Workshop writes events, reports and costs to your own machine. With [telemetry set up](../../plugins/workshop/workshop/features/otel.md#events-in-the-telemetry-store), each tick also sends new events to your telemetry store. They hold repo names and work item keys, but [no free text](../../plugins/workshop/workshop/features/otel.md#which-fields-leave-your-machine).
+Workshop writes events, reports and costs to your own machine. With [telemetry set up](../../plugins/workshop/workshop/features/otel.md#events-in-the-telemetry-store), each tick also sends new events to your telemetry store. They hold repo names and work item keys. [The only free text sent](../../plugins/workshop/workshop/features/otel.md#which-fields-leave-your-machine) is `why`, your reason for a trial.
 
 `stats --share` writes a file with no names in it. The decision log chains its entries, and an edit breaks the chain. It [can't prove](../../plugins/workshop/workshop/features/audit.md#what-it-cant-prove) that no one rebuilt it.

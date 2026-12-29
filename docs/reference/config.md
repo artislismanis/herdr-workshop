@@ -22,8 +22,8 @@ Put these at the top of the file, above each table.
 | `max_load` | With the load on the machine above this, no new work starts | `0`, off |
 | `done_hours` | How long done work stays on the [board](board.md) | `24` |
 | `comment_prefix` | Starts each comment workshop posts. It can't be blank | `"[ai]"` |
-| `max_usd` | What one run may [spend](cost-and-trust.md#cost) before it stops for you. `0` is off | the budget of the [profile cell](#reposnameprofilescell) for a delivery, else none |
-| `budget_stop` | `false` gives a notice at the budget in place of a stop | `true` |
+| `max_usd` | The budget of one run. At 80% and 100% of it you get a [notice](cost-and-trust.md#cost). At 200% the run stops for you, once. `0` is off | the budget of the [profile cell](#reposnameprofilescell) for a delivery, else none |
+| `budget_stop` | `false` takes away the stop at twice the budget. The notices stay | `true` |
 | `prose_skill` | The skill agents load to write cards, PR text and replies | `"say-less:prose"` |
 | `update_checkouts` | `false` [leaves your main checkouts](../how-to/run-on-a-schedule.md#keep-checkouts-level) where they are | `true` |
 | `quiet_minutes` | An agent that shows nothing new for this long gets told to go on | `20` |
@@ -65,7 +65,7 @@ One table for each repo. Workshop and the board call the repo by `<name>`.
 | `scratch` | `true` lets a [live check](../how-to/deploy.md) run here. Keep real work out | off |
 | `sweeps.<sweep>` | How often a [sweep](../how-to/run-on-a-schedule.md#maintain) runs: `weekly`, `monthly` or `manual` | none |
 | `environments.<branch>` | The [place a merge to the branch goes to](../how-to/deploy.md), `prod` or `preprod`. Set it and the whole default goes, so list each branch | `prod` for `main` and `master`. `preprod` for `dev` and `preprod` |
-| `max_usd` | What one run here may spend. `0` is off | the top-level `max_usd` |
+| `max_usd` | The budget of one run here. `0` is off | the top-level `max_usd` |
 | `budget_stop` | The same as the top-level key, for this repo | the top-level `budget_stop` |
 | `prose_skill` | The same as the top-level key, for this repo | the top-level `prose_skill` |
 | `quarantine_after` | Failed runs in a row before workshop [sets a work item aside](../how-to/send-work-back.md#a-work-item-that-keeps-failing). `0` is off | `3` |
@@ -161,7 +161,7 @@ Replaces one [cell of the profile table](pipelines.md#pipelines), such as `S-low
 | `drop` | Steps to take out | `[]` |
 | `insert.<step>` | A step to add, with the step it goes after | none |
 | `rounds` | Times the work can go back to `build` | the limits of the pipeline |
-| `max_usd` | What a run may spend. A `max_usd` in the repo or at the top level goes first | off |
+| `max_usd` | The budget of a run. A `max_usd` in the repo or at the top level goes first | off |
 | `ladder` | The [efforts and models](../../plugins/workshop/workshop/features/ladder.md) a build climbs as it comes back | none |
 | `second_ai_review` | `true` has a fresh agent read each draft PR | `false` |
 | `reviewers` | The number of agents that [read the change](../../plugins/workshop/workshop/features/panel.md), from 1 to 3 | `1` |
@@ -228,6 +228,7 @@ An `agent` step takes most keys, and workshop refuses a key its kind can't take:
 | `trial.later` | `true` starts the trial at the second round | `false` |
 | `trial.decides` | The figure that decides it | `"cost"` |
 | `trial.guards` | The figures that must not get worse | `["later_bugs", "ci_failures"]` |
+| `trial.why` | One line on why you run it, of 200 characters at most. [It goes to your telemetry store](../../plugins/workshop/workshop/features/otel.md#which-fields-leave-your-machine) | none |
 
 ## `[jira]`
 

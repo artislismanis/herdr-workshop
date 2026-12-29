@@ -110,13 +110,13 @@ def back_to_build(engine: Engine, run: Run, step: dict[str, Any] | None) -> bool
     return True
 
 
-def _end_work(engine: Engine, run: Run) -> str:
-    """Ends the agent or command at work and puts the change's files back. Returns what went wrong with the files, as the run still has to stop."""
-    step, tested = run.current, run.phase.startswith("proof-")
-    if step and step["kind"] == "agent" and (tested or run.phase == "prompted"):
+def _end_work(engine: Engine, run: Run) -> tuple[str, str]:
+    """Ends the agent or command at work and puts the change's files back. Returns what went wrong with the files, as the run still has to stop, and the words of a stop for spend."""
+    step, spend = run.current, ""
+    if step and step["kind"] == "agent" and (run.phase == "prompted" or run.phase.startswith("proof-")):
         engine._retire_agent(run, always=run.stands == "working" and not run.step_agent)
-        if run.stands == "working" and not run.resumes_at and not tested:  # a stop, a usage hold or the end of a review has logged its own
-            engine._log_spent(run, step)
+        if run.stands == "working":  # a stop has had its look, and a usage hold has logged its own spend
+            spend = engine._over_budget(run, step, None) if run.resumes_at else engine._ended_badly(run, step)
         engine._let_go(run)
         if run.prompted_with:
             engine._as_before(run, step)
@@ -136,7 +136,7 @@ def _end_work(engine: Engine, run: Run) -> str:
     engine._end_github_wait(run)
     run.queued_at, run.queued_prompt, run.wake_at, run.deadline_from, run.agent_seen, run.stalled = 0.0, "", 0.0, 0.0, "", False
     run.end_hold()
-    return wrong
+    return wrong, f"{spend}\n\n" if spend else ""
 
 
 def _stopped_for(run: Run) -> str:
@@ -159,11 +159,11 @@ def _stop_check(engine: Engine, run: Run, by: str) -> str:
     name, at = f"{run.repo}/{run.key}", run.current["id"] if run.current else ""
     if run.stands != "working":
         raise ToolError(f"{name} isn't running, so there's nothing to stop. `workshop drop {name}` ends a stopped one.")
-    wrong = _end_work(engine, run)
+    wrong, spend = _end_work(engine, run)
     engine.store.event(run, "note_left", step=at, stop=True, line=0)
     again = "starts a new check" if run.check_of else "starts the review again"
     did = "The Principal stopped it" if by == CHAT else "You stopped it"
-    _stop(engine, run, f"{did} at {at} with a note.{wrong} `workshop retry {name}` {again}, or `workshop drop {name}` ends it.", by)
+    _stop(engine, run, f"{spend}{did} at {at} with a note.{wrong} `workshop retry {name}` {again}, or `workshop drop {name}` ends it.", by)
     return f"{name} is stopped, with no verdict."
 
 
@@ -239,7 +239,8 @@ def note(engine: Engine, argv: list[str], by: str = "") -> str:
         hidden_check.forget(run)
     tests = bool(step and step["kind"] == "agent" and run.phase.startswith("proof-"))  # a review's, which starts again with the note
     if going and stop or rewrite or going and (tests or run.diagnosis.get(at) == "asked"):
-        wrong = _end_work(engine, run)
+        wrong, spend = _end_work(engine, run)
+        before, stop = spend or before, stop or bool(spend)
     run.guidance.append({"text": text, "read": False, "planned": False, "by": by})
     engine._new_guidance(run)
     engine.store.event(run, "note_left", step=at, stop=stop, line=int(changed[0]) if changed else 0, by=by)
