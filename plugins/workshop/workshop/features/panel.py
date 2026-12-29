@@ -82,7 +82,7 @@ def _take_first(engine: Engine, run: Run, step: dict[str, Any]) -> None:
     model = next((e.get("model", "") for e in reversed(engine.store.events(run)) if e["type"] == "spent" and e["step"] == STEP and not e.get("check")), "")
     _take(engine, run, FIRST, text, model or step.get("model", ""))
     saved = engine.store.files(run) / _review_files(step)[1]
-    dropped = json.loads(_read(saved) or "[]")  # one with its text was moved out of the findings by the step's own check
+    dropped = json.loads(_read(saved) or "[]")  # one with its text is from an older version, which moved it out of the findings
     if FIRST in run.panel["reports"]:
         run.panel["reports"][FIRST]["findings"] += [{"kind": "blocking", "summary": one["summary"], "text": one["text"]} for one in dropped if "text" in one]
 

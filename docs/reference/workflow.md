@@ -71,7 +71,7 @@ One key picks, with no enter. Enter on its own cancels. Approve and Request chan
 
 ## When something needs you
 
-Anything that needs you says what you do next. The Principal asks you only for [a decision or a step you can take right then](operator.md#talk-to-the-principal). It also answers you, catches you up and tells you of a mistake that affects you.
+Anything that needs you says what you do next. The Principal asks you only for [a decision or a step you can take right then](operator.md#talk-to-the-principal). It also answers you, catches you up and tells you of a mistake that affects you. It ends a look with [how many decisions of yours hold up work](../../plugins/workshop/workshop/features/principal_wait.md#what-waits-on-the-person).
 
 | Word | Means | What you do |
 |---|---|---|

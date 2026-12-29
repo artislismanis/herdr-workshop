@@ -9,6 +9,7 @@ PROSE = "## Findings\n\n### F1 blocking: Lines are lost\n\nIn a.py:3.\n\nVERDICT
 TESTED = PROSE.replace("In a.py:3.\n", "In a.py:3.\n\nTest: tests/test_f1.py::test_lines\nFiles: tests/test_f1.py\n")
 COPY = "def test_lines(): assert kept()\n"
 PATH = "tests/test_f1.py"
+DROPPED = [{"id": "F1", "summary": "Lines are lost", "reason": "the caller keeps them"}]  # as an older version saved it, for a round an update lands in
 
 
 class FindingTests(Case):
@@ -19,7 +20,7 @@ class FindingTests(Case):
         super().setUp()
         self.tools.read_file = lambda path: path.read_text() if path.is_file() else None  # the copies and the checkout are real files here
 
-    def review(self, report=TESTED, commands=None, copy=COPY, also=()):
+    def review(self, report=TESTED, commands=None, copy=COPY, also=(), saved=()):
         """To the send-back of a first review, with no `qa` command."""
         commands = {"test": "pytest"} if commands is None else commands
         run = self.engine.start("repo", "DE-1", self.root, "main", to_draft(), self.source, commands=commands)
@@ -31,6 +32,8 @@ class FindingTests(Case):
             self.copy.write_text(copy)
         for fid in also:  # written by the review, so after the claim
             report = report.replace("VERDICT", self.another(fid) + "VERDICT")
+        if saved:
+            (self.kept() / "checked.json").write_text(json.dumps(saved))
         return self.finish_agent(run, run.step_agent, "ai-review", report)
 
     def land(self, text=COPY):
@@ -158,8 +161,7 @@ class FindingTests(Case):
         return set(json.loads((self.kept() / "finding-tests.json").read_text()))
 
     def test_a_dropped_finding_hands_on_no_test(self):
-        self.tools.replies = ["F1 | DROP | the caller keeps them\nF2 | KEEP | real"]
-        self.review(also=["F2"])
+        self.review(also=["F2"], saved=DROPPED)
         self.assertEqual(self.held(), {"F2"})
 
     def test_a_later_review_hands_on_new_tests_and_none_for_a_repeat(self):
@@ -229,8 +231,7 @@ class FindingTests(Case):
         self.assert_no_copy_is_left_to_hand_on()
 
     def test_a_dropped_findings_copy_is_not_kept(self):
-        self.tools.replies = ["F1 | DROP | the caller keeps them\nF2 | KEEP | real"]
-        self.review(also=["F2"])
+        self.review(also=["F2"], saved=DROPPED)
         self.assertEqual([p.name for p in (self.kept() / "finding-tests").iterdir()], ["F2"])
 
     def test_passing_the_review_by_hand_forgets_its_tests(self):

@@ -79,7 +79,7 @@ def take(ledger: Ledger, step: str, round_: int, model: str, tree: str, found: l
         entry.update(kind=finding["kind"], summary=finding["summary"])  # a `needs you` becomes `blocking` once answered
         _caused(entry, finding)
         entry["files"] = sorted({*entry["files"], *named(blocks_of.get(finding["id"], ""))})
-    for drop in dropped:  # by the check of new blocking findings, so it was one
+    for drop in dropped:  # only an older version saved these, from its check of new `blocking` findings
         entry = _entry(ledger, drop | {"kind": "blocking"}, step, round_, model)
         _caused(entry, drop)
         if entry["outcome"] not in SETTLED:

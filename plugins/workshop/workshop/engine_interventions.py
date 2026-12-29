@@ -17,10 +17,11 @@ from .pipeline import blocks, moves_branch
 from .publishers import PAGE, for_principal, forget_principal_links, name_of
 from .reason_codes import at_round_cap, code_of, leaked, moved, read_waits, stopped_as
 from .review import proposed_places, verdicts
-from .said import PERSON, PRINCIPAL, marked
+from .said import PERSON, PICK, PRINCIPAL, marked
 from .shell import AUTO_MODE, AUTO_MODE_OFFER, Unanswered, limited_by, on_screen
 from .store import Run, run_fields
 
+NOTES_CLOSED = "Closed, so no builder gets these."
 PASSABLE = ("agent", "command", "proof")  # the kinds of step a pass by hand can take
 
 
@@ -31,6 +32,8 @@ def _on_files(run: Run) -> bool:
 
 class Interventions:
     """The part of the engine that acts on a person's word."""
+
+    closed_notes: tuple[str, ...] = ()  # for the output of the order that closed them: features/note.md
 
     def answered_in_pane(self, run: Run) -> Run:
         """A person can answer in the agent's pane as well. The agent then clears its question, which is the only sign."""
@@ -437,6 +440,22 @@ class Interventions:
         if not moves_branch(step):
             run.reads.pop(step["id"], None)  # a hand pass ends what it held. A paired one is recorded again in `accept`
 
+    def _close_notes(self, run: Run) -> None:
+        """Closes each unread note that a pass by hand leaves behind the last build step, where its sender may: features/note.md."""
+        from .features import note  # here, as `workshop update` loads no feature file
+
+        built = note.build_steps(run)
+        if not built or run.step <= built[-1] or self._held_reviews(run, ""):  # held findings still send it back
+            return
+        by = self._by()
+        closed = [one for one in run.guidance if not one["read"] and (by == PERSON or one.get("by") in (PRINCIPAL, PICK))]
+        if not closed:
+            return
+        for one in closed:
+            one["read"] = True
+        self.closed_notes = tuple(one["text"] for one in closed)
+        self.store.event(run, "notes_closed", count=len(closed), by=by)
+
     def accept(self, run: Run, note: str = "", to: int = 0, past: list[dict[str, Any]] | None = None) -> Run:
         """A person takes the stopped step as good enough, even failing tests. Gates have their own approve. With `to`, the place of a later step, the run goes on from there, and each step in `past` is passed as well."""
         self._check(run, "override")
@@ -523,6 +542,7 @@ class Interventions:
                     self.save(run)
                     return run
             run.step, run.phase = run.step + 1, ""
+        self._close_notes(run)  # once the next step is known, and before `advance` can send the run back for a note
         self._move(run, "working")
         self.save(run)
         return self.advance(run)
@@ -1341,15 +1361,19 @@ class Interventions:
         why = {"listed": "it is on `never_holds`", "new": "that run only adds it to a class or dict", "stopped": "that run was stopped for you for an hour"}
         lines += [f"Held nothing: `{one['path']}`, shared with {one['run']}, as {why[one['why']]}." for one in facts["left_out"]]
         lines += [f"Passed by hand: {line['line']} Note: {' '.join(line['note'].split()) or 'none'}" for line in facts["passed_lines"]]
-        if note := facts["design_note"]:
-            from .boardview import clean  # it imports the engine, which loads this file
+        from .boardview import clean  # it imports the engine, which loads this file
 
+        if note := facts["design_note"]:
             lines += [f"Design note from round {note['round']}, sent back by {note['by']}:", *map(clean, note["text"].splitlines())]
         if run.pr:
             lines.append(f"PR: {run.pr}")
         lines += [f"  {e['at']} {e['type']} {e['step']}".rstrip() for e in facts["events"]]
         if cost := summary(self.store.events(run)):
             lines.append(cost)
+        if self.closed_notes:  # last, as the board says all from here on: features/note.md
+            lines.append(f'{NOTES_CLOSED} `workshop note {run.repo}/{run.key} "<text>"` leaves one again.')
+            for text in self.closed_notes:
+                lines += ["Closed note:", *map(clean, text.splitlines())]
         return "\n".join(lines)
 
     def _at_gate(self, run: Run) -> dict[str, Any]:

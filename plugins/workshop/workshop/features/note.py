@@ -31,6 +31,11 @@ def builds(step: dict[str, Any]) -> bool:
     return step["kind"] == "agent" and not (step.get("read_only") or step.get("interactive") or moves_branch(step) or step["id"] == PLANNER)
 
 
+def build_steps(run: Run) -> list[int]:
+    """The place of each build step the run goes through."""
+    return [at for at, one in enumerate(run.pipeline["steps"][: run.until or None]) if builds(one)]
+
+
 def _owed(run: Run, step: dict[str, Any]) -> list[dict[str, Any]]:
     """The notes this step's agent has yet to get. The planner gets each one too, which leaves it unread for the builder."""
     unread = [one for one in run.guidance if not one["read"]]
@@ -96,7 +101,7 @@ def back_to_build(engine: Engine, run: Run, step: dict[str, Any] | None) -> bool
     steps = run.pipeline["steps"]
     if not run.unread_note or run.operating or any(one.get("clash") for one in steps) or step and step["kind"] not in SHIPS and step["id"] != "pr-text":
         return False
-    found = [at for at, one in enumerate(steps[: run.until or None]) if builds(one)]
+    found = build_steps(run)
     ran = [at for at in found if at < run.step and steps[at]["id"] in run.kept()]
     if not ran or found[-1] >= run.step:
         return False
@@ -289,5 +294,10 @@ EVENTS = {
         "You or the Principal left a note for a run with `workshop note`, or the Principal left one after a clash of two plans. Its text is never logged.",
         {"step": Field("the step the run was at", mark=ID), "stop": Field("whether you ended the step", mark=NUMBER), "line": Field("the number of the done line it changed, 0 where none", mark=NUMBER)},
         {"by": Field("`pick` where the Principal left it after a clash, `principal` where it ran `workshop note` itself, else empty", "2026-12-24", mark=NAME)},
-    )
+    ),
+    "notes_closed": Event(
+        "2026-12-29",
+        "An `override` or `send-to` sent a run on past its last build step, and closed notes no builder had read. Their text is never logged.",
+        {"count": Field("how many notes it closed", mark=NUMBER), "by": Field("who sent the command, `person` or `principal`", mark=NAME)},
+    ),
 }
