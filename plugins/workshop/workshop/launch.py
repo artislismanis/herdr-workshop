@@ -132,10 +132,14 @@ def risk_for(cfg: dict[str, Any]) -> Callable[[Run], str]:
 def needs_labels_for(cfg: dict[str, Any]) -> Callable[[Run], bool]:
     return lambda run: needs_labels(cfg.get("repos", {}).get(run.repo, {}), run.work_item)
 
+def amount(value: Any) -> bool:
+    """A number, 0 or more. TOML's true is an int to Python, so it's ruled out by name."""
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0
+
 def bad_budget(cfg: dict[str, Any]) -> bool:
     """Checked at startup, as a wrong type would only fail once a step ends, outside what stops a run cleanly."""
     found = [table["max_usd"] for table in (cfg, *cfg.get("repos", {}).values()) if "max_usd" in table]
-    return any(isinstance(value, bool) or not isinstance(value, (int, float)) or not value >= 0 for value in found)
+    return not all(amount(value) for value in found)
 
 def budget_stops_for(cfg: dict[str, Any]) -> Callable[[Run], bool]:
     """A repo's budget_stop beats the top level's. False keeps the notices and never stops the run."""
