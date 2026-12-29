@@ -296,9 +296,11 @@ class Reviews:
         if lacks and delivery and delivery.begun <= run.begun:
             second_check.list_notes(self, delivery)
 
-    def _check_again(self, run: Run, what: str = "") -> Run:
+    def _check_again(self, run: Run, what: str = "", accept_hooks: bool = False) -> Run:
         """Ends a stopped check, so the tick starts a new one in a fresh checkout. `what` is what a person did to it."""
         delivery = self.store.load(run.repo, run.check_of) if self.store.exists(run.repo, run.check_of) else None  # first, as it raises where the file can't be read
+        if accept_hooks and run.hooks_pending:  # before the drop, which removes the checkout they're read from
+            self._accept_hooks(run)
         if what:
             self._intervened(run, what)
         if delivery:

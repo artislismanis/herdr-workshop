@@ -164,6 +164,8 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
             run.worktree, run.branch, run.pane, run.agent = old.worktree, old.branch, old.pane, old.agent
             if check_of:  # its checkout was for the commit before
                 run.worktree, run.pane, run.agent = "", "", ""
+                if self.store.load(repo, check_of).begun <= old.begun:  # a restart of the delivery run ends them: features/second_check.md
+                    run.hooks_accepted, run.hooks_pending, run.hooks_changed = old.hooks_accepted, old.hooks_pending, old.hooks_changed
             run.talk_pane, run.agent_kind = old.talk_pane, old.agent_kind  # the pane is still open, and the agent still holds its token
             run.step_pane, run.step_agent = old.step_pane, old.step_agent  # still open if nothing was posted, for the next fresh step to let go of
             run.review_panes, run.saves_panes = old.review_panes, old.saves_panes
