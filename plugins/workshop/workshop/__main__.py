@@ -101,7 +101,7 @@ from .said import PRINCIPAL
 from .schedule import schedule
 from .shell import ToolError, run, run_json
 from .sources import CLAIMS, CiSource, MarkdownSource, PrepareSource, PullRequestSource, ReplySource, Source, SweepSource, failures, make_source, together
-from .store import FORMAT, SIZING, Run, Store, UnknownFormat, read_state, run_fields
+from .store import FORMAT, SIZING, Run, Store, UnknownFormat, Waits, read_state, run_fields
 from .system import Meter, agents_open
 from .throttle import Throttle, usage_path
 from .tick import APPROVALS_AFTER, WATCH_CALLS, Batch, Look, advance_all, advance_talks, ask_operator, check_approvals, check_chat, check_outcomes, check_work_items, consult_operator, end_watches, hear_comments, hold_thread, look_after, look_again, look_outcomes, name_check, rerequest, restack_all, start_ready, start_sweeps, tick, timed_tick, warm_work_items, warm_watched, watch_facts, watch_prs, watched_runs
@@ -114,6 +114,7 @@ from .without_me import by_person, off_list, start_check
 JSON_COMMANDS = {"needs-you", "explain", "list", "follow-ups"}
 WORDED_COMMANDS = {"approve", "note", "override", "answer", "retry", "rethink", "send-to"}
 SETS_GOING = {"resume", "start", "merge-listed"}  # these hold no words, yet clear a stop all the same
+ACROSS = {"start", "pr", "reply", "fix-ci", "fix-conflict", "prepare", "sweep", "merge", "merge-listed"}  # refused while a run file can't be read: docs/reference/run-files.md
 SIZE_FLAGS = {"--small": "S", "--medium": "M", "--large": "L"}
 RISK_FLAGS = {f"--{level}-risk": level for level in RISKS}
 # Each command and how many arguments it needs.
@@ -527,7 +528,12 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
     what = f"{command} {argv[1]}" if named and len(argv) > 1 else command
 
     def waited(root: Path, work: Callable[[], None]) -> None:
-        take_turn(root, lambda: (engine.store.all(), still(), unmoved(), work()), what=what)  # one run file in an unknown format stops it: docs/reference/run-files.md
+        take_turn(root, lambda: (readable(), still(), unmoved(), work()), what=what)
+
+    def readable() -> None:
+        engine.store.all()  # one run file in an unknown format stops it: docs/reference/run-files.md
+        if command in ACROSS and (why := engine.store.across_held()):
+            raise Waits(why)
 
     def unmoved() -> None:
         if expected is None or engine.stop_mark(argv[1]) == expected:
@@ -599,7 +605,7 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
         return run
 
     def begun(key: str) -> None:
-        engine.store.all()
+        readable()
         if engine.store.exists(argv[1], key):
             yours(engine.store.load(argv[1], key))
         print(start_one(engine, cfg, argv[1], key, "--over-cap" in argv, "--restart" in argv))
@@ -660,7 +666,7 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
                     engine.log_go(url)
                     print(merge(engine, cfg, url, shas[url], **bound))
 
-                code = each(root, "merge", list(shas), lambda url: (engine.store.all(), typed_go.merges(engine, cfg, url, partial(go, url))))
+                code = each(root, "merge", list(shas), lambda url: (readable(), typed_go.merges(engine, cfg, url, partial(go, url))))
                 land_soon.after_merge(engine, cfg)
                 return code
             case "reply":
@@ -693,6 +699,7 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
             case "update":
                 run_update(engine, root)
             case "sweep":
+                readable()
                 if no_room(engine, cfg):
                     raise Stop("Not now: every slot is busy, or the limits are holding new work.")
                 waited(root, lambda: print(engine.explain(begin_sweep(engine, cfg, argv[1], argv[2]))))

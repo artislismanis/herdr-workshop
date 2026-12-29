@@ -7,6 +7,7 @@ import secrets
 import shutil
 from bisect import bisect_right
 from collections.abc import Callable, Iterable, Iterator
+from contextlib import suppress
 from itertools import count, product, takewhile
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -19,7 +20,7 @@ from .reason_codes import CHANGED, COMMITTED_SECRET, MOVED, REFUSED, REVIEW_CALL
 from .review import section
 from .said import FROM_PRINCIPAL, PERSON, PRINCIPAL, in_files
 from .shell import ToolError
-from .store import LABELS, Run, Store, read_state
+from .store import LABELS, Run, Store, Unreadable, read_state
 from .tools import FAILED_CHECKS
 
 
@@ -95,14 +96,25 @@ def end_go(store: Any, url: str, why: str) -> dict[str, Any] | None:
         return None
     store.write(MERGING, {other: held for other, held in store.read(MERGING).items() if other != url})
     if entry["run"]:
-        try:
-            folder = store.files(store.find(entry["run"]))
-        except KeyError:  # the run is gone, so there's nothing for it to merge
-            return entry
-        if url in listed_prs(folder, store.all()):
-            heads = merge_heads(folder)
-            (folder / MERGE_HEADS).write_text(json.dumps(heads | {"held": heads.get("held", {}) | {url: why}}, indent=2), encoding="utf-8")
+        with suppress(KeyError):  # the run is gone, so there's nothing for it to merge
+            hold_listed(store, entry["run"], url, why)
     return entry
+
+
+def hold_listed(store: Any, ref: str, url: str, why: str) -> bool:
+    """Whether the run lists this PR. With why, its list then says why the PR isn't merged. The folder is known by the file name, so a run file that can't be read loses no refusal."""
+    unread = False
+    try:
+        folder = store.files(store.find(ref))
+    except Unreadable as failed:
+        folder, unread = failed.path.with_suffix(""), True
+    if url not in listed_prs(folder, store.all()):
+        return False
+    if why:
+        heads = merge_heads(folder)
+        heads |= {"held": heads.get("held", {}) | {url: why}} | ({"unheard": True} if unread else {})  # merge_listed() has the run hear it first
+        (folder / MERGE_HEADS).write_text(json.dumps(heads, indent=2), encoding="utf-8")
+    return True
 
 
 CANCELLED = "cancelled.json"  # by PR URL: why the tick holds a PR whose merge you cancelled, until a new go. features/land.md

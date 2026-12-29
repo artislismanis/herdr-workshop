@@ -470,7 +470,7 @@ class Added(unittest.TestCase):
         engine.store.all.return_value = []
         engine.tools.pr_state = lambda *_, **__: {"body": said.body}
         engine.tools.edit_pr_body = lambda work, pr, text: setattr(said, "body", text)
-        engine.store.load.return_value = SimpleNamespace(worktree="/w", repo_path="/r")
+        engine.store.peek.return_value = SimpleNamespace(worktree="/w", repo_path="/r")
         with mock.patch.object(protected_edit, "_lines", return_value=found), mock.patch.object(protected_edit, "read_state", return_value={URL: {"repo": "r", "key": "1", "found": found}}):
             protected_edit.list_files(engine, SimpleNamespace(pr=URL, repo="r", key="1"))
         return said.body

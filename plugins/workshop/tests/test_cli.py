@@ -34,6 +34,7 @@ def merging_engine(**more):
     """A mock engine whose PRs are up to date with their base, with no merge waiting."""
     engine = mock.Mock(**more)
     engine.store.read.return_value = {}
+    engine.store.across_held.return_value = ""
     engine.tools.pr_state.return_value = {"isDraft": False, "baseRefName": "main"}
     engine.tools.against_base.return_value = {"behind": 0, "base": "base1", "branch": "main", "mergeable": "MERGEABLE"}
     engine.tools.stale_below.return_value = None
@@ -893,7 +894,7 @@ class Status(unittest.TestCase):
         state = tempfile.mkdtemp()
         engine = mock.Mock()
         run = cli.Run("r", "7", "/x", "main", {"steps": [{"id": "build"}]}, stands="stop", reason="tests fail", pr="https://pr/1", begun=5.0)
-        engine.store.all.return_value = [run]
+        engine.store.all.return_value, engine.store.left_out = [run], []
         engine.store.exists.return_value = False
         engine.store.read.return_value = {}
         engine.throttle.hold_new.return_value = "5h pace"
@@ -912,6 +913,7 @@ class Status(unittest.TestCase):
     def test_a_held_run_is_listed_as_held_with_the_run_it_waits_on_and_for_how_long(self):
         engine = mock.Mock()
         engine.store.all.return_value = [a_run("7", reason="Waits for 8.", waits_on="8", held_since=100.0, wake_at=8000.0)]
+        engine.store.left_out = []
         engine.store.read.return_value = {}
         engine.clock.return_value = 7300.0
         engine.throttle.hold_new.return_value = ""

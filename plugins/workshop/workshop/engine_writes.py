@@ -8,7 +8,7 @@ from . import engine_base
 from .engine_base import GIVE_UP, PENDING, RETRY_MOST, STOPS
 from .shell import Limited
 from .sources import Source
-from .store import Run, Store
+from .store import Run, Store, Unreadable
 
 
 class Writes:
@@ -55,6 +55,9 @@ class Writes:
                 continue
             try:
                 run = self.store.load(*work_item)
+            except Unreadable:  # the tick says which file, and the write waits for it
+                stopped.add(work_item)
+                continue
             except STOPS as failed:
                 self.store.note(entry["repo"], entry["key"], "check_failed", reason=str(failed))
                 stopped.add(work_item)

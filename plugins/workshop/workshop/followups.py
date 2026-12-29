@@ -113,9 +113,8 @@ def consult(engine: Engine, cfg: dict[str, Any], saved: Sequence[dict[str, Any]]
     looked, found = {*state.get("looked", []), *(one["id"] for one in saved if "id" in one)}, []
     for event in engine.store.history():
         ref = f"{event['repo']}/{event['key']}"
-        if event["type"] != "merged" or event["at"] <= state["since"] or ref in looked or any(f.get("id") == ref for f in found) or event["repo"] not in cfg.get("repos", {}) or not engine.store.exists(event["repo"], event["key"]):
+        if event["type"] != "merged" or event["at"] <= state["since"] or ref in looked or any(f.get("id") == ref for f in found) or event["repo"] not in cfg.get("repos", {}) or not (run := engine.store.peek(event["repo"], event["key"])):
             continue
-        run = engine.store.load(event["repo"], event["key"])
         if not (new := due(engine, run, state)):
             found.append({"id": ref, "none": True})
             continue

@@ -360,7 +360,7 @@ def _start(engine: Engine, cfg: dict[str, Any], run: Run) -> None:
         return
     checks = [r for r in engine.store.all() if r.repo == run.repo and r.check_of == run.key]
     live = [check for check in checks if not check.over]
-    if any(check.stands == "working" for check in live) or no_room(engine, cfg):
+    if any(check.stands == "working" for check in live) or no_room(engine, cfg) or engine.store.across_held():
         return
     if not run.pr:  # a restarted run's branch can have its PR open already: second_check.md
         run.pr = engine.tools.find_pr(Path(run.worktree), run.branch)

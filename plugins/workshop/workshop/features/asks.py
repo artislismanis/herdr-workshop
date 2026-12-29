@@ -41,6 +41,9 @@ ANSWERING = (*RUN_ANSWERS, "merge", "follow-ups", "finish")  # every command bes
 NAMED = re.compile(r"[\w.-]+/[\w.:-]+")
 LINK = re.compile(r"https?://\S+")
 FOLLOW_ASK = "File a follow-up work item: "
+DRAFT_ASK = "A draft PR waits for your review: "
+POST_ASK = " has a draft waiting for you to post: "
+SUGGESTION_ASK = "Add this suggestion to "
 HOLDS = re.compile(r"^[-*\s]*\**Holds up:[ \t*]*([^\s*].*)$", re.MULTILINE)
 UNREADABLE = (Stop, PipelineError, ToolError, AttributeError, KeyError, IndexError, OSError, TypeError, ValueError)
 CLEAR_YES = frozenset("accept accepted agree agreed approve approved confirm confirmed lgtm ok okay y yeah yep yes yup".split())  # one of these first is a yes, whatever follows
@@ -502,7 +505,7 @@ def run_row(engine: Engine, run: Run, events: list[dict[str, Any]], runs: list[R
         one.why_now = [engine.next_action(run)]
     elif run.stands not in ("stop", "wait"):
         one.kind = "draft"
-        one.ask = f"A draft PR waits for your review: {run.pr}" if engine.reviewable(run) else f"{run.key} has a draft waiting for you to post: {run.pr}"
+        one.ask = f"{DRAFT_ASK}{run.pr}" if engine.reviewable(run) else f"{run.key}{POST_ASK}{run.pr}"
         one.why_now = [engine.next_action(run)]
     else:
         gate = run.stands == "wait" and bool(run.current) and run.current["kind"] == "gate"
