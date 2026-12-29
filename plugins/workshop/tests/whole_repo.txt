@@ -1,4 +1,6 @@
+plugins/workshop/tests/test_acting_commands.py
 plugins/workshop/tests/test_card.py
+plugins/workshop/tests/test_command_help.py
 plugins/workshop/tests/test_config_examples.py
 plugins/workshop/tests/test_config_reference.py
 plugins/workshop/tests/test_covering.py
@@ -7,6 +9,8 @@ plugins/workshop/tests/test_doc_links.py
 plugins/workshop/tests/test_docs_refs.py
 plugins/workshop/tests/test_etags.py
 plugins/workshop/tests/test_events.py
+plugins/workshop/tests/test_feature_commands.py
+plugins/workshop/tests/test_features.py
 plugins/workshop/tests/test_finding_1315_principal_folder.py
 plugins/workshop/tests/test_fresh_read_stop_lists.py
 plugins/workshop/tests/test_github_limit.py
@@ -17,6 +21,9 @@ plugins/workshop/tests/test_moved_steps.py
 plugins/workshop/tests/test_no_old_words.py
 plugins/workshop/tests/test_output_to_file.py
 plugins/workshop/tests/test_pipeline.py
+plugins/workshop/tests/test_prepare_and_split_guides.py
+plugins/workshop/tests/test_principal_drives.py
+plugins/workshop/tests/test_principal_holds.py
 plugins/workshop/tests/test_principal_words.py
 plugins/workshop/tests/test_process_start.py
 plugins/workshop/tests/test_reason_code.py
@@ -27,6 +34,7 @@ plugins/workshop/tests/test_role_tables.py
 plugins/workshop/tests/test_run_outcome.py
 plugins/workshop/tests/test_saved_words.py
 plugins/workshop/tests/test_second_ai_review.py
+plugins/workshop/tests/test_set_up_skill.py
 plugins/workshop/tests/test_skill_evals.py
 plugins/workshop/tests/test_spend_day.py
 plugins/workshop/tests/test_stop_figures.py
@@ -39,4 +47,5 @@ plugins/workshop/tests/test_weakening_rule.py
 plugins/workshop/tests/test_where.py
 plugins/workshop/tests/test_work_item_names.py
 plugins/workshop/tests/test_work_item_telemetry.py
+plugins/workshop/tests/test_workstream_lead_commands.py
 plugins/workshop/tests/test_write_tool_rule.py
