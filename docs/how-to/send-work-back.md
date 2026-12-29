@@ -31,7 +31,7 @@ The new tests replace the old ones in `hidden-tests/` in the run folder. Finishe
 
 The step the run leaves and each step between count as passed by hand. Each gets the same checks as `workshop override`. An earlier review counts too, where its findings haven't gone back or its `PASS` is on old files.
 
-A send or an `override` can take a run past its last build step. It then [closes unread notes](../../plugins/workshop/workshop/features/note.md#a-pass-by-hand-can-close-a-note) and prints each one. You close any note, and the Principal only its own.
+A `send-to` or `override` that leaves a run past its last build step can close unread notes. It prints each one. See [which notes close](../../plugins/workshop/workshop/features/note.md#a-pass-by-hand-can-close-a-note).
 
 Where a check fails at the step the run leaves, the run stops there again. Workshop refuses the whole send and changes nothing in these cases:
 
