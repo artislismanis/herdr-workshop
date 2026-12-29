@@ -2,6 +2,7 @@
 
 import isolation  # noqa: F401
 import ast
+import errno
 import json
 import os
 import random
@@ -221,6 +222,40 @@ class Runs(Case):
             store.save(stopped)
         folder.unlink()
         self.assertEqual(store.load("repo", "DE-1").stands, "working")  # the same store, with no change to the run file
+
+    def both_aged(self):
+        """The records folders of two runs from before them, neither made."""
+        runs = [self.start(), self.engine.start("repo", "DE-2", self.root, "main", to_draft(), self.source)]
+        for run in runs:
+            write(self.store().files(run) / "answers.md", "A: kept")
+        return [self.aged(run) for run in runs]
+
+    def test_the_stop_names_the_record_that_could_not_be_written(self):
+        folder, other = self.both_aged()
+        real = shutil.copy2
+
+        def full(source, target, **how):
+            if Path(target).parent == folder:
+                raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+            return real(source, target, **how)
+
+        with mock.patch.object(record_files.shutil, "copy2", full):
+            found = {one.key: one for one in self.fresh().all()}
+        self.assertEqual((found["DE-1"].stands, found["DE-2"].stands), ("stop", "working"))
+        self.assertIn(f"No space left on device: '{self.kept() / 'answers.md'}' -> '{folder / 'answers.md'}'", found["DE-1"].reason)
+        self.assertEqual((other / "answers.md").read_text(encoding="utf-8"), "A: kept")
+
+    def test_a_records_folder_that_does_not_open_stops_each_run_and_raises_for_none(self):
+        folders = self.both_aged()
+        shut = folders[0].parent
+        self.addCleanup(shut.chmod, 0o700)
+        shut.chmod(0)
+        found = self.fresh().all()
+        self.assertEqual([one.stands for one in found], ["stop", "stop"])
+        for one, folder in zip(found, folders, strict=True):
+            self.assertIn(str(folder), one.reason)
+        shut.chmod(0o700)
+        self.assertEqual([one.stands for one in self.fresh().all()], ["working", "working"])
 
     def test_a_retry_starts_no_agent_while_the_copy_fails(self):
         run = self.start()

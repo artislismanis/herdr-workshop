@@ -30,7 +30,7 @@ def _mark(records: Path) -> Path:
 
 
 def ready(records: Path) -> bool:
-    return records.is_dir() and _mark(records).exists()
+    return os.path.isdir(records) and os.path.exists(_mark(records))  # `Path.is_dir` raises on a folder that doesn't open, and one run would stop them all
 
 
 def begin(records: Path) -> None:
@@ -67,12 +67,15 @@ def _old(run_folder: Path) -> Iterator[Path]:
 def _copy_file(source: Path, target: Path) -> None:
     """With its time, as the board and the sweep sort by it."""
     partial = target.with_name(f".{target.name}.partial")
-    partial.unlink(missing_ok=True)
-    shutil.copy2(source, partial, follow_symlinks=False)  # a file swapped for a link by now comes across as one
-    if partial.is_symlink():
-        partial.unlink()
-    else:
-        os.replace(partial, target)
+    try:
+        partial.unlink(missing_ok=True)
+        shutil.copy2(source, partial, follow_symlinks=False)  # a file swapped for a link by now comes across as one
+        if partial.is_symlink():
+            partial.unlink()
+        else:
+            os.replace(partial, target)
+    except OSError as failed:  # its own words name the partial file, or no file on a full disk
+        raise OSError(failed.errno, failed.strerror or str(failed), str(source), None, str(target)) from failed
 
 
 def _link(old: Path, new: Path) -> None:
