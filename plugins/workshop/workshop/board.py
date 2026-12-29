@@ -1170,10 +1170,7 @@ class Board:
 
             return tuple(filter(None, (asks.question(self.store, key),)))
         repo, _, bare = key.rpartition("/")
-        try:
-            run = self.store.load(repo, bare) if self.store.exists(repo, bare) else None
-        except (AttributeError, TypeError) as shape:  # what `run_from` raises for JSON that isn't a run
-            raise ValueError(f"The run file of {key} is the wrong shape, so that answer wasn't sent: {shape}") from shape
+        run = self.store.load(repo, bare) if self.store.exists(repo, bare) else None  # an `Unreadable` is a ValueError, so no answer is sent
         return self.stop_of(run, self.store.events(run)) if run and self.run_actions(run) else ()
 
     def walk(self) -> None:

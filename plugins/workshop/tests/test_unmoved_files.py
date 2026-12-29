@@ -10,7 +10,10 @@ import subprocess
 import tempfile
 import unittest
 from dataclasses import fields
+from functools import partial
 from pathlib import Path
+from types import UnionType
+from typing import Any, get_args, get_origin
 from unittest import mock
 
 from board_fakes import run as made
@@ -150,7 +153,7 @@ class Doctor(Folder):
         return real(path)
 
     def test_a_plugin_with_no_tables_checks_the_format_and_says_so(self):
-        self.put("runs/r--1.json", {"format": FORMAT})
+        self.put("runs/r--1.json", {"format": FORMAT, "repo": "r", "key": "1", "repo_path": "/r", "base": "main", "pipeline": {}})
         with mock.patch.object(old_names, "TABLES", self.home / "none"):
             found = self.looked()
             self.assertTrue(found.ok)
@@ -227,11 +230,11 @@ class NamesOnDisk(Folder):
 
     def test_a_run_has_the_names_of_its_fields(self):
         store = Store(self.root)
-        store.save(made(sender="qa", sender_who="principal", your_reviewed="abc", left_as="x", work_item_changed=True))
+        store.save(made(sender="qa", sender_who="principal", your_reviewed=True, left_as="x", work_item_changed=True))
         found = json.loads(store.path("r", "1").read_text(encoding="utf-8"))
         known = {one.name for one in fields(Run)}
         self.assertEqual({key for key in found if key not in known}, {"format"} | {key for key in made().saved() if key not in known})
-        self.assertEqual((found["format"], found["sender"], found["sender_who"], found["your_reviewed"]), (FORMAT, "qa", "principal", "abc"))
+        self.assertEqual((found["format"], found["sender"], found["sender_who"], found["your_reviewed"]), (FORMAT, "qa", "principal", True))
 
     def test_an_event_has_its_own_type(self):
         store = Store(self.root)
@@ -256,12 +259,21 @@ class NamesOnDisk(Folder):
         rng, store = random.Random(1315), Store(self.root)
         word = lambda: "".join(rng.choices("ab_ \"\\\n/é😀{}", k=rng.randrange(6)))
         deep = lambda depth=0: rng.choice([word, lambda: rng.randrange(-5, 99), lambda: rng.random() < 0.5, lambda: None, *([lambda: [deep(depth + 1) for _ in range(rng.randrange(3))], lambda: {word(): deep(depth + 1) for _ in range(rng.randrange(3))}] if depth < 2 else [])])()
-        makers = {"str": word, "bool": lambda: rng.random() < 0.5, "int": lambda: rng.randrange(-5, 10**6), "float": lambda: rng.uniform(0, 2e9),
-                  "list": lambda: [deep() for _ in range(rng.randrange(3))], "dict": lambda: {word(): deep() for _ in range(rng.randrange(3))},
-                  "NoneType": lambda: rng.choice([None, word()])}
-        blank = made()
+        makers = {"str": word, "bool": lambda: rng.random() < 0.5, "int": lambda: rng.randrange(-5, 10**6), "float": lambda: rng.uniform(0, 2e9), "NoneType": lambda: None}
+
+        def of(kind):
+            """A value that fits the type in `Run`, as a file with any other is left out."""
+            args = get_args(kind)
+            if isinstance(kind, UnionType):
+                return of(rng.choice(args))
+            if (origin := get_origin(kind) or kind) is list:
+                return [of(args[0]) if args else deep() for _ in range(rng.randrange(3))]
+            if origin is dict:
+                return {word(): of(args[1]) if args else deep() for _ in range(rng.randrange(3))}
+            return deep() if kind is Any else makers[origin.__name__]()
+
         left_out = {"repo", "key", "folder", "pipeline", "step"}
-        named = [(one.name, makers[type(getattr(blank, one.name)).__name__]) for one in fields(Run) if one.name not in left_out]
+        named = [(one.name, partial(of, one.type)) for one in fields(Run) if one.name not in left_out]
         used = set()
         for _ in range(200):
             run = made(str(rng.randrange(9)))

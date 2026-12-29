@@ -95,6 +95,19 @@ Raise `FORMAT` in `plugins/workshop/workshop/store.py` where an older workshop w
 
 A new field with a default needs no raise. An older workshop ignores the field, and its next save drops it.
 
+## A run file that can't be read
+
+Workshop leaves out a run file it can't open or parse. It leaves out one with a missing field or a wrong type too. The other runs go on. The tick, `workshop focus`, `workshop status` and `workshop doctor` give its path. A command on that run stops with the path. Workshop never writes over the file.
+
+To repair it, mend the file or put back a copy. Then run `workshop doctor`. Move the file away and workshop counts the run as gone.
+
+Until then workshop takes the run as unknown and never as over:
+
+- It takes a slot. `max_active` such files stop all new starts.
+- `workshop start` refuses its work item.
+- Neither the tick nor `workshop merge` merges a PR the run can be on. Where it can't tell which PR, it holds each one in the repo.
+- Workshop keeps each checkout and pane the run can share.
+
 ## Old names in the saved files
 
 The files hold the names of the code, on every layer. `scripts/rename/` has each old name with its new one, and code that reads a saved file knows the new one alone. `[saved.format_3]` in `843-format-3.toml` lists the names in each file:
@@ -104,7 +117,7 @@ The files hold the names of the code, on every layer. `scripts/rename/` has each
 
 `workshop doctor` reads those tables too, through `old_names.py`. It fails on an old format, on a file or folder with an old name and on an old name in the config or a pipeline of yours. A plugin installed alone has no tables. The doctor then checks the format alone, and says so.
 
-It also fails on a run or state file that is empty, cut off or can't be read, and gives the path.
+It also fails on a run or state file that is empty, cut off or can't be read, and gives the path. It fails on [a run file](#a-run-file-that-cant-be-read) with a missing field or a wrong type too.
 
 ## Moving saved runs to the new names
 

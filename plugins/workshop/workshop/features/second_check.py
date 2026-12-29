@@ -411,7 +411,9 @@ def _end_stale(engine: Engine) -> None:
     for check in engine.store.all():
         if not check.check_of or check.over:
             continue
-        run = engine.store.load(check.repo, check.check_of) if engine.store.exists(check.repo, check.check_of) else None
+        run = engine.store.peek(check.repo, check.check_of)
+        if not run and engine.store.unread(check.repo, check.check_of):
+            continue  # nothing is known of the run it checks
         over = not run or run.over or run.merged_by or run.begun > check.begun
         if run and not over:
             if _past_reviews(run):

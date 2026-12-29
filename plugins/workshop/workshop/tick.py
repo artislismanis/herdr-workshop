@@ -17,7 +17,7 @@ from .boardview import DONE_HOURS, Standing
 from .chat import CHAT
 from .checkouts import sync_checkouts
 from .engine import APPROVALS, ENVIRONMENTS, MANUAL, STOPS, SWEEP_EVERY, SWEEPS, WATCH, Engine, Stop
-from .engine_base import LANDING_LEFT, MERGING
+from .engine_base import LANDING_LEFT, MERGING, left_out_on
 from .engine_reviews import blocking_ids
 from .keep import WATCH_DAYS, Facts, cleared, comment_ids, decide, fresh, thread_of
 from .launch import HOLDING, PATIENCE, TICK_WAIT, BadFloor, acts_of, begin, begin_fix_ci, begin_fix_conflict, begin_independent, begin_reply, begin_sweep, being_prepared, chat_of, floor_of, load_held, locked, no_room, open_prs_held, overlap_held, prepare_source, queue_held, read_limits, repo_of, running, save_skipped, stack_on, work_item_pipeline, work_of, set_room
@@ -184,7 +184,7 @@ def check_work_items(engine: Engine, between: Callable[[], None] = lambda: None)
             continue
         if run.reviewing and not run.check_of and not run.claimed and not run.over:
             run = engine.watch(run)
-        if run.independent and not run.check_of and not run.over and run.stands in ("stop", "wait") and not any(r.repo == run.repo and r.reviewed_by == run.key for r in engine.store.all()):
+        if run.independent and not run.check_of and not run.over and run.stands in ("stop", "wait") and not any(r.repo == run.repo and r.reviewed_by == run.key for r in engine.store.all()) and not left_out_on(engine.store, run.repo, run.pr):
             engine.drop(run, "the delivery run it reviews has restarted", person=False)  # nothing is left to read its work item from
             continue
         if run.blocked_at and run.takes_word:  # a saved run can be done and still carry it
@@ -204,6 +204,8 @@ def check_approvals(engine: Engine) -> None:
     changed = False
     for url, entry in list(entries.items()):
         run = runs.get((entry["repo"], entry["key"]))
+        if run is None and engine.store.unread(entry["repo"], entry["key"]):
+            continue  # nothing says it has ended
         if run is None or run.over or run.merged_by:
             del entries[url]
             changed = True
@@ -310,6 +312,8 @@ def end_watches(engine: Engine, cfg: dict[str, Any]) -> None:
     changed = False
     for url, entry in list(entries.items()):
         run = runs.get((entry["repo"], entry["key"]))
+        if run is None and engine.store.unread(entry["repo"], entry["key"]):
+            continue
         over = "removed" if run is None else run.how if run.over else "merged" if run.merged_by else ""
         why = over or ("" if cfg.get("repos", {}).get(entry["repo"], {}).get("watch") else "turned off")
         if why and not entry["ended"]:
@@ -828,7 +832,7 @@ def ask_operator(engine: Engine, cfg: dict[str, Any], consulted: Iterable[tuple[
             if operators and role_settings(cfg, "operator").get("enabled") is False:
                 continue
             if kind in ("question", "stop"):
-                if not engine.store.exists(repo, key) or not still_asked(engine, run := engine.store.load(repo, key), kind, found):
+                if not (run := engine.store.peek(repo, key)) or not still_asked(engine, run, kind, found):
                     continue
             used += any(earlier)
             if kind == "decisions":
@@ -934,6 +938,8 @@ def tick(engine: Engine, cfg: dict[str, Any], consulted: Iterable[tuple[Any, ...
     engine.github_meter().probes = True  # one read a tick: features/github_limit.md
     engine.acts = acts_of(cfg)
     set_room(engine, cfg)
+    for path in engine.store.missing():
+        print(f"{path} can't be read, so its run is left out. Run `workshop doctor`.")
 
     def between() -> None:
         pause()

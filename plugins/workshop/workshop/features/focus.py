@@ -8,7 +8,7 @@ import time
 from collections.abc import Callable, Generator, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import suppress
-from functools import cached_property
+from functools import cached_property, partial
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -29,7 +29,7 @@ from ..review import findings, opens
 from ..settle import SETTLED, SNOOZED, asleep
 from ..shell import ToolError, run as sh
 from ..sources import failures, make_source, needs_labels, together
-from ..store import SNAPSHOT, TICK_HEALTH, Run, read_jsonl, run_from, stamp, utc
+from ..store import SNAPSHOT, TICK_HEALTH, Run, Unreadable, read_jsonl, read_run, stamp, utc
 from ..tools import owner_repo
 from ..without_me import UNREVIEWED
 from . import Command, install
@@ -87,6 +87,13 @@ def put_aside(look: "Look", name: str) -> Generator[ToolError, None, dict[str, A
         return {}
 
 
+def if_readable(path: Path) -> Run | None:
+    """None for a file left out, which `left_out` has a line for."""
+    with suppress(Unreadable, FileNotFoundError):
+        return read_run(path)
+    return None
+
+
 def step_of(run: Run) -> dict[str, Any]:
     return run.current or {"id": "", "kind": ""}
 
@@ -106,12 +113,23 @@ class Look:
 
     @cached_property
     def runs(self) -> list[Run]:
-        return [sound(path, lambda: run_from(path.read_text(encoding="utf-8"), path)) for path in sorted((self.engine.store.root / "runs").glob("*.json"))]
+        found = [sound(path, partial(if_readable, path)) for path in sorted((self.engine.store.root / "runs").glob("*.json"))]
+        return [run for run in found if run]
 
     @cached_property
     def going(self) -> list[Run]:
-        self.runs  # names a damaged run file, which `running` would not
+        self.runs  # names a run file in an unknown format, which `running` would not
         return running(self.engine)
+
+    @cached_property
+    def left_out(self) -> list[Path]:
+        self.runs
+        return self.engine.store.missing()
+
+    @property
+    def taken(self) -> int:
+        """The slots in use, as `slots_used` counts them."""
+        return len(self.going) + len(self.left_out)
 
     @cached_property
     def events(self) -> list[dict[str, Any]]:
@@ -291,8 +309,16 @@ def stale_tick(look: Look) -> Iterator[str]:
     yield line
 
 
+def left_out(look: Look) -> Iterator[str]:
+    for path in look.left_out:
+        yield f"{path} can't be read, so its run is left out and takes a slot: `workshop doctor`"
+
+
 def top(look: Look) -> Iterator[str]:
     item, own, run, minutes = top_of(look)
+    name, _, key = item.partition("/")
+    if any(look.engine.store.path(name, one) in look.left_out for one in (key, f"prep-{key}")):
+        return  # nothing is known of its run, and `left_out` says so
     if not item:
         if any(r.stands in BUSY for r in look.runs) or look.queued():
             yield "No top item is set: `workshop focus --top <repo>/<key>`"
@@ -467,8 +493,8 @@ def slow_step(look: Look) -> Iterator[str]:
 
 
 def cap(look: Look) -> Iterator[str]:
-    if len(look.going) > look.cap:
-        yield f"{len(look.going)} runs are going, over max_active of {look.cap}"
+    if look.taken > look.cap:
+        yield f"{look.taken} runs are going, over max_active of {look.cap}"
 
 
 def load_high(look: Look) -> Iterator[str]:
@@ -554,16 +580,16 @@ def unlabelled(look: Look) -> Iterator[str]:
 
 def queue(look: Look) -> Iterator[str]:
     waiting = len(look.queued())
-    if waiting and waiting + len(look.going) > look.cap:
-        yield f"{waiting} queued work items start by themselves: with {len(look.going)} runs going, over max_active of {look.cap}"
+    if waiting and waiting + look.taken > look.cap:
+        yield f"{waiting} queued work items start by themselves: with {look.taken} runs going, over max_active of {look.cap}"
 
 
 def free_slot(look: Look) -> Iterator[str]:
-    at_work = sum(step_of(run)["id"] != "after-merge" for run in look.going)
+    at_work = sum(step_of(run)["id"] != "after-merge" for run in look.going) + len(look.left_out)
     free = look.cap - at_work
     if free < 1 or os.getloadavg()[0] >= 0.75 * (os.cpu_count() or 1):
         return
-    if len(look.going) < look.cap and (queued := look.queued()):
+    if look.taken < look.cap and (queued := look.queued()):
         skipped = if_written(look.engine.store.root / "skipped.json")
         if any(f"{name}/{key}" not in skipped for name, key in queued):
             return
@@ -573,7 +599,8 @@ def free_slot(look: Look) -> Iterator[str]:
 
 # Worst first, which focus.md repeats. Each with what it can't tell when a read fails.
 CHECKS: tuple[tuple[Callable[[Look], Iterator[str | ToolError]], str], ...] = (
-    (stale_tick, "whether the tick gets through"), (top, "where the top item is"), (red_base, "whether a base branch is red"), (stopped, "which runs are stopped"), (lost, "which taken work items have no run"),
+    (left_out, "which run files are left out"),
+    (stale_tick, "whether the tick gets through"), (top,"where the top item is"), (red_base, "whether a base branch is red"), (stopped, "which runs are stopped"), (lost, "which taken work items have no run"),
     (quiet, "which runs are quiet"), (double, "whether two runs share a PR"), (clash, "which PRs clash"),
     (held, "which runs are held"), (not_asked, "which plans are off your list"),
     (send_backs, "which runs were sent back"), (growing, "whether a review's faults grow"), (rework, "how much rework there is"),

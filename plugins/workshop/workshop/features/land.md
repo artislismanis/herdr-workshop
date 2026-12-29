@@ -44,6 +44,8 @@ These four holds stop the tick and the Principal alike:
 
 None of them stops your own go, with one exception. Where a conflict fix follows your go, a `security` step passed by hand ends it. A stop holds the tick alone, as does [`workshop hold`](hold.md) on a run. In a stack, a hold on one layer holds each layer above it. The gate of a run doesn't hold the `merge-listed` of that run.
 
+One more hold stops your own go too. The PR can belong to [a run file that can't be read](../../../../docs/reference/run-files.md#a-run-file-that-cant-be-read).
+
 The tick and the Principal give the same reason. A new merge by the Principal is refused. A saved one waits, gives up its turn and goes in once the hold clears. `workshop status` and the board say what holds it. The Principal can pick that merge with `workshop decide`. The command then says to press `M`.
 
 A link to a PR on GitHub has more than one spelling, such as `pull/09` or `www.github.com`. Workshop puts them all in one spelling before it checks or saves the merge. The holds and an order from `merge-after` then stop the PR, and that order stops your own go too.

@@ -36,6 +36,7 @@ class StackOn(unittest.TestCase):
         found = {run.key: run for run in runs}
         engine.store.exists.side_effect = lambda name, key: key in found
         engine.store.load.side_effect = lambda name, key: found[key]
+        engine.store.peek.side_effect = lambda name, key: found.get(key)
         engine.store.stacked_on.side_effect = lambda run: Store.stacked_on(engine.store, run)
         return cli.stack_on(engine, {"stack": True} if repo is None else repo, "r", reason)
 
@@ -126,7 +127,7 @@ class StartOnAStack(unittest.TestCase):
         engine.store.rated.return_value = ""
         below = cli.Run(repo="r", key="DE-0", repo_path="/x", base="main", pipeline={"steps": []}, branch="workshop/de-0", pr="u")
         engine.store.exists.side_effect = lambda name, key: key == "DE-0"
-        engine.store.load.return_value = below
+        engine.store.load.return_value = engine.store.peek.return_value = below
         engine.store.stacked_on.return_value = []
         with cli_patch("make_source") as work_items, cli_patch("load"):
             work_items.return_value.guard.return_value = reason
@@ -213,7 +214,7 @@ class Sweeping(unittest.TestCase):
         self.engine = mock.Mock()
         self.engine.clock.return_value = self.NOW
         self.engine.store.read.return_value = {}
-        self.engine.store.all.return_value = []
+        self.engine.store.all.return_value = self.engine.store.left_out = []
         self.engine.throttle.hold_new.return_value = ""
         self.begin = cli_patch("begin_sweep").start()
         self.addCleanup(mock.patch.stopall)
@@ -349,9 +350,9 @@ class Preparing(unittest.TestCase):
 
     def test_a_work_item_being_prepared_isnt_started(self):
         self.engine.store.exists.return_value = True
-        self.engine.store.load.return_value = mock.Mock(over=False)
+        self.engine.store.peek.return_value = mock.Mock(over=False)
         self.assertTrue(cli.being_prepared(self.engine, "r", "7"))
-        self.engine.store.load.return_value = mock.Mock(over=True)
+        self.engine.store.peek.return_value = mock.Mock(over=True)
         self.assertFalse(cli.being_prepared(self.engine, "r", "7"))
 
 class Sized(unittest.TestCase):

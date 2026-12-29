@@ -98,6 +98,9 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
 
     def start(self, repo: str, key: str, repo_path: Path, base: str, pipeline: dict[str, Any], source: Source, override: bool = False, restart: bool = False, commands: dict[str, str | list[str]] | None = None, pr: str = "", claimed: bool = False, replying: bool = False, preparing: bool = False, at: int = 0, until: int = 0, environments: dict[str, str] | None = None, sweeping: str = "", fixing: bool = False, below: str = "", resolving: bool = False, budget: float = 0.0, cell: str = "", independent: bool = False, review_findings: str = "", tag_cell: str = "", check_of: str = "", commit: str = "", settings: dict[str, Any] | None = None, ladder: list[str] | None = None, room: Callable[[], None] = lambda: None, body_begun: str | None = None) -> Run:
         """`room` runs once nothing else refuses a new run, before the claim, and raises where the run may not start."""
+        for name in (f"prep-{key}", key):
+            if self.store.exists(repo, name):
+                self.store.load(repo, name)  # raises for a file that can't be read, before anything is claimed
         if self.store.exists(repo, key) and not restart:
             raise Stop(f"{key} already has a run. Use workshop resume {repo}/{key}, or start it with --restart to redo it from the top.")
         if not self.tools.identity_ok(repo_path):
@@ -430,7 +433,7 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
         self.store.event(run, "worktree_gone", path=run.worktree)
         self._let_go_of_step(run, keep=False)
         changed = self._changed_unseen(run, run.current)
-        if run.pane and not self._shares_pane(run):
+        if run.pane and not self._shares_pane(run) and not self._unread_sharer(run):
             self.tools.close_pane(run.pane)  # its agent works in a folder that's gone
         run.worktree, run.pane = "", ""
         run.proof_laid = False  # the base's files went with the folder

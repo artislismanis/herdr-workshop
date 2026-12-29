@@ -135,7 +135,7 @@ class Landing:
         if run.worktree and self._shares_checkout(run):
             self._sweep_scratchpads(run)
             delivery = self._sharing(run)
-            panes = [pane for pane in (run.step_pane, "" if self._shares_pane(run) else run.pane) if pane]
+            panes = [pane for pane in (run.step_pane, "" if self._shares_pane(run) or self._unread_sharer(run) else run.pane) if pane]
             run.tidied_from, run.worktree, run.pane, run.agent, run.step_pane, run.step_agent = run.worktree, "", "", "", "", ""
             self.save(run)
             for pane in panes:  # last, as one can be the pane this is running in
@@ -556,7 +556,7 @@ class Landing:
         stopped = run.stands in ("stop", "wait") and not run.merged_by
         if not stopped and not (run.stands == "finished" and (run.over or run.merged_by)):
             return
-        if not run.worktree or not Path(run.worktree).is_dir() or self._shares_checkout(run):
+        if not run.worktree or not Path(run.worktree).is_dir() or self._shares_checkout(run) or self._unread_sharer(run):
             return
         work, panes = Path(run.worktree), [pane for pane in (run.pane, run.step_pane) if pane]
         try:
@@ -642,6 +642,8 @@ class Landing:
         self._sweep_scratchpads(run)  # first, as the transcripts that name them are found by the checkout
         over = dropped or run.merged_by or run.how in ("merged", "closed")
         try:
+            if why := self._unread_sharer(run):
+                raise ToolError(why)
             if run.check_of:  # a throwaway checkout of a commit the clone has, with nothing in it to keep
                 if Path(run.worktree).is_dir():
                     self.tools.remove_checkout(Path(run.repo_path), Path(run.worktree))

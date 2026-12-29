@@ -674,7 +674,10 @@ def begin_sweep(engine: Engine, cfg: dict[str, Any], name: str, sweep: str) -> R
 
 def being_prepared(engine: Engine, name: str, key: str) -> bool:
     prep = f"prep-{key}"
-    return engine.store.exists(name, prep) and not engine.store.load(name, prep).over
+    if not engine.store.exists(name, prep):
+        return False
+    run = engine.store.peek(name, prep)
+    return not run or not run.over  # one that can't be read counts, as nothing says it's over
 
 def stack_on(engine: Engine, repo: dict[str, Any], name: str, reason: str, key: str = "") -> Run | None:
     """The run a blocked work item can start on top of: its one blocker's, with a PR open and its reviews over, in a repo that stacks."""
@@ -683,16 +686,19 @@ def stack_on(engine: Engine, repo: dict[str, Any], name: str, reason: str, key: 
         return None
     # A source names a blocker by its own key, and in a repo with several the run's key has the blocked work item's prefix.
     found = f"{key.partition(':')[0]}:{blocker[1]}" if "sources" in repo else blocker[1]
-    if not engine.store.exists(name, found):
-        return None
-    below = engine.store.load(name, found)
-    if not below.pr_settled or below.over or below.merged_by or below.on_a_pr:
+    below = engine.store.peek(name, found)
+    if not below or not below.pr_settled or below.over or below.merged_by or below.on_a_pr:
         return None
     depth = 1 + sum(1 for _ in engine.store.stacked_on(below))
     return below if depth < STACK_DEPTH else None
 
 def running(engine: Engine) -> list[Run]:
     return [r for r in engine.store.all() if r.stands == "working" and not r.preparing and not r.wake_at and not r.measure_ready and not r.queued_at and not r.your_turn and not r.waits_for_base]  # a talk waits on you, so it takes no slot
+
+def slots_used(engine: Engine) -> int:
+    """What counts against `max_active`. A run file left out counts as one, as its run can be at work."""
+    active = running(engine)
+    return len(active) + len(engine.store.left_out)
 
 def work_of(cfg: dict[str, Any]) -> Work:
     """Your hours, which any wait on you is counted in."""
@@ -717,7 +723,7 @@ def load_held(cfg: dict[str, Any]) -> str:
     return f"The load on this machine is {load:.1f}, above max_load of {limit}."
 
 def set_room(engine: Engine, cfg: dict[str, Any]) -> None:
-    engine.full = lambda: len(running(engine)) >= cfg.get("max_active", 2)
+    engine.full = lambda: slots_used(engine) >= cfg.get("max_active", 2)
 
     def check_waits(run: Run) -> str:
         from .features import second_check  # here, as it imports this file
@@ -732,12 +738,13 @@ class Full(Exception):
 def slots_taken(engine: Engine, cfg: dict[str, Any], but: str) -> str:
     """Which runs hold the slots, once `max_active` of them are going, or nothing. `but` is the run a restart replaces, which frees its own slot."""
     held = [ref for run in running(engine) if (ref := f"{run.repo}/{run.key}") != but]
+    held += map(str, engine.store.left_out)
     limit = cfg.get("max_active", 2)
     return f"max_active is {limit}, and these runs hold the slots: {', '.join(held) or 'none'}." if len(held) >= limit else ""
 
 def no_room(engine: Engine, cfg: dict[str, Any]) -> bool:
-    active = running(engine)
-    return len(active) >= cfg.get("max_active", 2) or bool(engine.throttle.hold_new(len(active)) or your_pile(engine, cfg) or load_held(cfg))
+    active = slots_used(engine)
+    return active >= cfg.get("max_active", 2) or bool(engine.throttle.hold_new(active) or your_pile(engine, cfg) or load_held(cfg))
 
 def open_prs_held(engine: Engine, cfg: dict[str, Any], name: str) -> str:
     """Why the repo starts no new work item, if its open PRs are at max_open_prs. From the run files, so it costs no calls."""

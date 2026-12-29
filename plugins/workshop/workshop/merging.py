@@ -23,14 +23,14 @@ from .backlog import github_repo
 from .boardview import Landing
 from .checkouts import mark_merged
 from .engine import STOPS, Engine, ci_state
-from .engine_base import CANCELLED, CI_MINUTES, CI_SETTLE, DROPPED, FAILED_CHECKS, KEY_HELD, LANDING, LANDING_LEFT, MERGE_ANSWER, MERGE_HEADS, MERGE_ROUNDS, MERGED_PRS, MERGES, MERGING, READY_POLL, UPDATES, UPDATES_CHECKED, UPDATES_POLL, VERDICTS, end_go, listed_prs, merge_heads, one_spelling, pr_key, unfinished, unproven_by
+from .engine_base import CANCELLED, CI_MINUTES, CI_SETTLE, DROPPED, FAILED_CHECKS, KEY_HELD, LANDING, LANDING_LEFT, MERGE_ANSWER, MERGE_HEADS, MERGE_ROUNDS, MERGED_PRS, MERGES, MERGING, READY_POLL, UPDATES, UPDATES_CHECKED, UPDATES_POLL, VERDICTS, end_go, left_out_on, listed_prs,merge_heads, one_spelling, pr_key, unfinished, unproven_by
 from .finishing import on_its_own
 from .keep import waiting
 from .launch import acts_of, begin_fix_conflict, repo_of, unlocked
 from .pipeline import RISKS, SIZES
 from .shell import GH_TRIES, Offline, ToolError, passes
 from .sources import ReplySource
-from .store import Run, Store, read_state, utc
+from .store import Run, Store, Unreadable, read_state, utc
 from .tools import owner_repo
 from .without_me import ASKS_CHANGES, DUE, NOT_ENDED, NO_VERDICT, RUNNING, allowed, alone, merge_check, merge_refusal, not_ready, opened_by, passed_by_hand, pr_cell, reply_pushes, review_hold, skips_review
 
@@ -136,6 +136,12 @@ def own_link(engine: Engine, cfg: dict[str, Any], url: str) -> str:
     return link
 
 
+def left_out_hold(engine: Engine, cfg: dict[str, Any], url: str) -> str:
+    """Why nobody merges this PR while the file of a run that can be on it can't be read, or nothing."""
+    found = left_out_on(engine.store, repo_of(cfg, url)[0], url)
+    return f"{url} isn't merged: {found[0]} can't be read, and its run can be on this PR. Run `workshop doctor`." if found else ""
+
+
 def refused_to(engine: Engine, cfg: dict[str, Any], url: str, person: bool) -> str:
     """Why attempt() refuses this green PR to the person, or else to the Principal, or nothing. It makes the checks of attempt() and changes nothing.
 
@@ -145,6 +151,8 @@ def refused_to(engine: Engine, cfg: dict[str, Any], url: str, person: bool) -> s
     engine.person, engine.typed = person, {}
     url = own_link(engine, cfg, url)
     name = repo_of(cfg, url)[0]
+    if why := left_out_hold(engine, cfg, url):
+        return why
     table, pending = cfg["repos"][name], engine.store.read(MERGING).get(saved_under(engine, url))
     admin, engine.typed = table.get("merge") == "admin", (pending or {}).get("typed", {})
     if alone(engine, pending):
@@ -310,6 +318,8 @@ def attempt(engine: Engine, cfg: dict[str, Any], url: str, sha: str, run: str, t
 
     bound is the target of the go where it was read before this, as for a listed PR or a second try, which is no new go.
     """
+    if why := left_out_hold(engine, cfg, url):  # first, so a go it refuses ends no saved merge of the tick
+        raise ToolError(why)
     if not tick:
         end_ticks(engine, {url: sha or None})
     repo = repo_of(cfg, url)[0]
@@ -786,6 +796,8 @@ def local_hold(engine: Engine, cfg: dict[str, Any], url: str) -> tuple[str, str]
         return "leave", "`[operator] act` leaves out " + " and ".join(sorted({"merge-finished", "merge"} - acts_of(cfg)))
     if cancelled := cancelled_hold(engine, url):
         return "held", cancelled
+    if why := left_out_hold(engine, cfg, url):  # ahead of `delivered`, as the run left out can be the one that did
+        return "held", why
     if not (run := delivered(engine.store.all(), repo_of(cfg, url)[0], url)):
         return "leave", "no finished run delivered it"
     if run.hold_reason:
@@ -1786,6 +1798,8 @@ def run_over(engine: Engine, ref: str) -> bool:
         return engine.store.find(ref).over
     except KeyError:
         return True
+    except Unreadable:
+        return False  # nothing says it's over
 
 
 def tell_run(engine: Engine, cfg: dict[str, Any], url: str, ref: str, why: str = "") -> None:
@@ -1801,6 +1815,8 @@ def tell_run(engine: Engine, cfg: dict[str, Any], url: str, ref: str, why: str =
             heads = merge_heads(folder)
             (folder / MERGE_HEADS).write_text(json.dumps(heads | {"held": heads.get("held", {}) | {url: why}}, indent=2), encoding="utf-8")
         print(merge_listed(engine, cfg, run, "" if why else url, old_go=True))
+    except Unreadable:
+        return  # the tick says which file, and its saved go stays
     except STOPS as failed:
         if url in engine.store.read(MERGING):  # it never got to merge_listed(), so its go ends here
             note_held(engine, cfg, url, " ".join(str(failed).split()))
