@@ -50,13 +50,15 @@ BY_NAME = {"queue": "queue {0}", "approve": "approve {0}", "send back": "send ba
 PASTE = re.compile(r"<pasted_content\b.*?(?:</pasted_content[^>]*>|\Z)", re.S)
 LINK = re.compile(r"https?://\S+?/(?:pull|issues)/(\d+)")
 NAMED = re.compile(ITEM)
-MARK, COUNT = r"[^\S\n]*[/\u2013\u2014-]+[^\S\n]*", r"#?[1-9]\d*"
-LOOSE = rf"(?:(?<![\w#])(?<!\w[./:-])|(?<![\w./:#-])[^\W\d]+:)({COUNT}(?:{MARK}{COUNT})*)(?:{MARK}(?!\w))?(?![\w#]|[./:-]\w)"  # `42`, `42/43` or `41-43`, where no mark ties it to a letter or another digit
 DAY, YEAR = r"\d\d?(?!\d)", r"(?:19|20)\d\d(?!\d)"
 DATE = re.compile(rf"(?<![\w#/-])(?:{YEAR}(?:[/-]{DAY})+|{DAY}(?:/{DAY})?/{YEAR}|{DAY}-{DAY}-{YEAR})")  # and `1-2000` is a range
+MARK, COUNT = r"[^\S\n]*[/\u2013\u2014-]+[^\S\n]*", rf"(?!{DATE.pattern})#?[1-9]\d*"
+FREE = r"(?<![\w#])(?<!\w[./:-])"
+SPAN = rf"({COUNT}(?:{MARK}{COUNT})*)(?:{MARK}(?!\w))?(?![\w#]|[./:-]\w)"  # `42`, `42/43` or `41-43`, where no mark ties it to a letter or another digit
+LOOSE = rf"(?:{FREE}|(?<![\w./:#-])[^\W\d]+:){SPAN}"
 REFUSAL = r"\b(?:no|nope|not|never|dont|stop|wait|hold|cancel|pause|delay|later|until|skip|undo)\b|n['\u2019]t\b"
 REFUSED = re.compile(REFUSAL, re.I)
-BARE = re.compile(rf"{LOOSE}|{ITEM}|{REFUSAL}|\b(?:{EASY}|queue|approve|merge|send|back|and|or|do|now|yet)\b|\bdo(?=n)|[\s,.!;]", re.I)  # what a line holds that is a go or a no alone
+BARE = re.compile(rf"(?:{FREE}|(?<=[^\W\d]):){SPAN}|{ITEM}|{REFUSAL}|\b(?:{EASY}|queue|approve|merge|send|back|and|or|do|now|yet)\b|\bdo(?=n)|[\s,.!;]", re.I)  # what a line holds that is a go or a no alone. A date or the word in `port:80` stays, so that line is no order
 
 
 class Go(NamedTuple):

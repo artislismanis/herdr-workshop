@@ -325,6 +325,16 @@ class TakenBack(Decisions):
                 self.assertNotIn("Run `", self.type(text))
         self.assertIn("reads as a go of its own", self.type(f"send back {last}: split it\ndon't approve {first}-{inside}"))
 
+    def test_a_later_line_is_an_order_only_where_it_holds_nothing_else(self):
+        self.gate()
+        for line in ("2026-12-29, not 5", "not #5 29/12/2026", "not 5 - 2026-12-29", "not 5 since:2026-12-29", "x.py:80 not 5", ":80 not 443"):
+            with self.subTest(line):
+                self.assertEqual(self.line(self.type(f"send back #1: fix the config\n{line}")), ["send-to", "r/1", f"fix the config\n{line}"])
+                self.type("no #1")
+        for line in ("no:2", "don't approve:1-3", "no 2/3", "no 2-", "no:#2", "no 1/2026"):
+            with self.subTest(line):
+                self.assertIn("reads as a go of its own", self.type(f"send back #1: fix the config\n{line}"))
+
     def test_a_no_on_a_number_beside_a_loose_mark_ends_its_go(self):
         for key in "123":
             self.gate(key)
