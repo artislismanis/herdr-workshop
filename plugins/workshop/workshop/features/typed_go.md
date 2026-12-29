@@ -72,7 +72,8 @@ Name the item, with one word of refusal or delay anywhere in the message. Worksh
 
 - The words are `no`, `nope`, `not`, `dont`, `never`, `stop`, `wait`, `hold` and `cancel`. So are `pause`, `delay`, `later`, `until`, `skip`, `undo` and any word that ends in `n't`.
 - Name an item as `42`, `#12`, `my-app#12`, `my-app/12` or by its link. `no 42` takes back a go given as `approve #12` too, where both are the same gate. It works after the decision got a new number.
-- `no 42/43` takes back both, and `no 41-43` takes back 42 too. A date with its year, a version or a path doesn't count.
+- `no 42/43` takes back both. `no 41-43` takes back 42 too. A range can have any width.
+- `no 42- it breaks` takes back 42, as a space comes after the mark. A number in `3-way`, `2026-12-29`, a version or a path doesn't count.
 - A number in plain talk counts as a decision number too. With a go waiting on decision 5, `wait 5 minutes` takes it back. `stop` with no item takes nothing back, and the hook says nothing.
 - Words in a marked paste don't count. Nor do words in the change after `send back`, in a link or in a name such as `my-app/no-cache`.
 - An option of a gate can hold such a word, as in `#12 do not split it`. That still picks the option, where the message holds that option alone.

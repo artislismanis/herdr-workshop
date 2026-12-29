@@ -7,7 +7,7 @@ import sys
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
-from functools import cache, partial
+from functools import cache, cached_property, partial
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -50,12 +50,13 @@ BY_NAME = {"queue": "queue {0}", "approve": "approve {0}", "send back": "send ba
 PASTE = re.compile(r"<pasted_content\b.*?(?:</pasted_content[^>]*>|\Z)", re.S)
 LINK = re.compile(r"https?://\S+?/(?:pull|issues)/(\d+)")
 NAMED = re.compile(ITEM)
-JOINED = r"(?<![\w.#/:-])#?[1-9]\d*(?:[/-]#?[1-9]\d*)+(?![\w#/-]|[.:]\w)"  # numbers such as `42/43` or `41-43`
-YEAR = re.compile(r"\b(?:19|20)\d\d\b")
-RANGE = re.compile(r"(?<![\d#])([1-9]\d{0,2})-(?=([1-9]\d{0,2})(?!\d))")
+MARK, COUNT = r"[^\S\n]*[/\u2013\u2014-]+[^\S\n]*", r"#?[1-9]\d*"
+LOOSE = rf"(?:(?<![\w#])(?<!\w[./:-])|(?<![\w./:#-])[^\W\d]+:)({COUNT}(?:{MARK}{COUNT})*)(?:{MARK}(?!\w))?(?![\w#]|[./:-]\w)"  # `42`, `42/43` or `41-43`, where no mark ties it to a letter or another digit
+DAY, YEAR = r"\d\d?(?!\d)", r"(?:19|20)\d\d(?!\d)"
+DATE = re.compile(rf"(?<![\w#/-])(?:{YEAR}(?:[/-]{DAY})+|{DAY}(?:/{DAY})?/{YEAR}|{DAY}-{DAY}-{YEAR})")  # and `1-2000` is a range
 REFUSAL = r"\b(?:no|nope|not|never|dont|stop|wait|hold|cancel|pause|delay|later|until|skip|undo)\b|n['\u2019]t\b"
 REFUSED = re.compile(REFUSAL, re.I)
-BARE = re.compile(rf"{JOINED}|{ITEM}|{REFUSAL}|\b(?:{EASY}|queue|approve|merge|send|back|and|or|do|now|yet)\b|\bdo(?=n)|[\s,.!;]", re.I)  # what a line holds that is a go or a no alone
+BARE = re.compile(rf"{LOOSE}|{ITEM}|{REFUSAL}|\b(?:{EASY}|queue|approve|merge|send|back|and|or|do|now|yet)\b|\bdo(?=n)|[\s,.!;]", re.I)  # what a line holds that is a go or a no alone
 
 
 class Go(NamedTuple):
@@ -64,7 +65,7 @@ class Go(NamedTuple):
     key: str
     said: str
     words: str = ""
-    decision: bool = False  # whether `key` is the number of a decision, typed with no `#`
+    decision: bool = False  # whether `key` is the number of a decision, typed with no `#`. In a no it can be a range, such as `41-43`
 
     @property
     def item(self) -> str:
@@ -72,6 +73,10 @@ class Go(NamedTuple):
 
     def fits(self, repo: str, key: str) -> bool:
         return not self.decision and self.key == key and self.repo.casefold() in ("", repo.casefold())
+
+    def spans(self, number: str) -> bool:
+        low, _, high = self.key.partition("-")
+        return size(low) <= size(number) <= size(high or low)
 
 
 class Message(NamedTuple):
@@ -82,6 +87,11 @@ class Message(NamedTuple):
 
 
 # The words
+
+
+def size(number: str) -> tuple[int, str]:
+    """Sorts typed digits as numbers. `int` raises on thousands of them."""
+    return len(number), number
 
 
 def go_from(act: str, found: re.Match[str], said: str, words: str = "") -> Go:
@@ -133,18 +143,20 @@ def refuses(words: str) -> bool:
 def named_in(text: str) -> list[Go]:
     text = LINK.sub(r"#\1", text)
     found = [go_from("no", one, "#" * (one["number"] is not None)) for one in NAMED.finditer(text)]
-    return list(dict.fromkeys([*found, *(Go("no", "", number, "", decision=True) for number in joined_in(text))]))
+    return list(dict.fromkeys([*found, *(Go("no", "", key, "", decision=True) for key in decisions_in(text))]))
 
 
-def joined_in(text: str) -> list[str]:
-    """Each decision in numbers joined by `/` or `-`, and each one inside a range. A year makes them a date. For a no alone, as a go has to be plain."""
+def decisions_in(text: str) -> list[str]:
+    """Each number of a decision, and each range of them whole, as its width must cost nothing. For a no alone: it has to miss none, where a go has to be plain."""
     found = []
-    for one in re.findall(JOINED, text):
-        if not YEAR.search(one):
-            found += [part for part in re.split("[/-]", one) if part.isdecimal()]
-            for ends in RANGE.findall(one):
-                low, high = sorted(map(int, ends))
-                found += map(str, range(low + 1, high))
+    for one in re.finditer(LOOSE, DATE.sub("x", text)):
+        last = ""
+        for mark, number in re.findall(rf"({MARK})?({COUNT})", one[1]):
+            if number.isdecimal():
+                found.append(number)
+                if last.isdecimal() and "/" not in mark:
+                    found.append("-".join(sorted((last, number), key=size)))
+            last = number
     return found
 
 
@@ -199,16 +211,34 @@ def to_queue(engine: Engine, cfg: dict[str, Any], one: Go) -> dict[str, Any]:
     return question_guard.work_item_facts(engine, cfg, ref) | {"kind": "work_item", "ref": ref, "stop": "", "card": "", "command": "queue", "words": ""}
 
 
-def gates(engine: Engine, one: Go) -> list[Run]:
-    return [run for run in engine.store.all() if at_gate(run) and (one.fits(run.repo, run.key) or one.fits(run.repo, run.work_item))]
+class Now:
+    """What a message is held against, each part read once and only where asked for. A hook that runs out of time takes no go back: typed_go.md."""
+
+    def __init__(self, engine: Engine) -> None:
+        self.engine = engine
+
+    @cached_property
+    def idents(self) -> dict[str, str]:
+        return asks.idents(self.engine.store)
+
+    @cached_property
+    def gates(self) -> list[Run]:
+        return [run for run in self.engine.store.all() if at_gate(run)]
+
+    @cached_property
+    def used(self) -> list[dict[str, Any]]:
+        return used_goes(self.engine)
+
+    def at_gate(self, one: Go) -> bool:
+        """Whether the item, or the decision with this number, waits at a gate. A number changes nothing here, so talk of `3 runs` reads one file."""
+        if not one.decision:
+            return bool(fitting(self.gates, one))
+        kind, *rest = self.idents.get(one.key, "").split("|")
+        return kind == "run" and any(asks.name(run) == rest[0] for run in self.gates)
 
 
-def at_open_gate(engine: Engine, one: Go) -> bool:
-    """Whether the item, or the decision with this number, waits at a gate. A number changes nothing here, so talk of `3 runs` reads one file."""
-    if not one.decision:
-        return bool(gates(engine, one))
-    kind, *rest = asks.ident_of(engine.store, one.key).split("|")
-    return kind == "run" and any(asks.name(run) == rest[0] and at_gate(run) for run in engine.store.all())
+def fitting(runs: list[Run], one: Go) -> list[Run]:
+    return [run for run in runs if one.fits(run.repo, run.key) or one.fits(run.repo, run.work_item)]
 
 
 def to_decision(engine: Engine, cfg: dict[str, Any], one: Go, found: asks.Found) -> dict[str, Any]:
@@ -249,7 +279,7 @@ def to_decision(engine: Engine, cfg: dict[str, Any], one: Go, found: asks.Found)
 
 def to_gate(engine: Engine, cfg: dict[str, Any], one: Go) -> dict[str, Any]:
     """The words are matched before any call to GitHub, as talk of an item can look like an option."""
-    if not (runs := gates(engine, one)):
+    if not (runs := fitting(Now(engine).gates, one)):
         raise ToolError(f"no run of {one.item} waits at a gate")
     if one.act == "option":
         for run in runs:
@@ -332,8 +362,9 @@ def heard(engine: Engine, cfg: dict[str, Any], event: dict[str, Any]) -> list[st
     text = str(event.get("prompt") or "").strip()
     message = read(text)
     repos = {name.casefold() for name in cfg["repos"]}
-    said = [*filter(None, (taken_back(engine, one) for one in message.backs if one.decision or one.said or one.repo.casefold() in repos))]  # else words such as `and/or`
-    if not any(one.act != "option" or at_open_gate(engine, one) for one in message.goes):  # talk of an item, or no item at all
+    now = Now(engine)
+    said = taken_back(now, [one for one in message.backs if one.decision or one.said or one.repo.casefold() in repos])  # else words such as `and/or`
+    if not any(one.act != "option" or now.at_gate(one) for one in message.goes):  # talk of an item, or no item at all
         return said
     if message.lost:
         return [*said, message.lost]
@@ -384,9 +415,20 @@ def used_goes(engine: Engine) -> list[dict[str, Any]]:
     return [e for e in engine.store.history() if e["type"] == "go_ended" and e.get("how") == "used"]
 
 
-def taken_back(engine: Engine, one: Go) -> str:
+def taken_back(now: Now, backs: list[Go]) -> list[str]:
+    """What a no did to each item it names. A range is asked of the numbers that the list and the goes hold, and never written out. A go taken back leaves `clicks`, so each file is read once."""
+    if not backs:
+        return []
+    files = [path for path in question_guard.goes_folder(now.engine).glob("*.json") if not path.name.startswith("asked-")]
+    clicks = [click for path in files if asks.sound(click := read_state(now.engine.store, f"{question_guard.GOES}/{path.name}"), question_guard.CLICK)]
+    numbers = sorted({*now.idents, *(str(click["decision"]) for click in clicks if "decision" in click)}, key=size) if any(one.decision for one in backs) else []
+    each = dict.fromkeys(item for one in backs for item in ([one._replace(key=number) for number in numbers if one.spans(number)] if one.decision else [one]))
+    return [*filter(None, (said_no(now, clicks, one) for one in each))]
+
+
+def said_no(now: Now, clicks: list[dict[str, Any]], one: Go) -> str:
     """No call to GitHub, so `#12` takes back the go in every repo it fits. The number of a decision takes back the go given by it and each for its item. It can be a count in plain talk, so it says nothing where it does nothing."""
-    ident = asks.ident_of(engine.store, one.key) if one.decision else ""
+    ident = now.idents.get(one.key, "") if one.decision else ""
     about = ident.split("|")[1:2]
 
     def fits(names: object) -> bool:
@@ -397,15 +439,15 @@ def taken_back(engine: Engine, one: Go) -> str:
             return fits(question_guard.names_of(click))
         return click.get("decision") == one.key or bool(ident) and (click["ref"] == ident or any(name in about for name in (click.get("url"), *question_guard.names_of(click))))
 
-    clicks = {path: read_state(engine.store, f"{question_guard.GOES}/{path.name}") for path in question_guard.goes_folder(engine).glob("*.json") if not path.name.startswith("asked-")}
-    ours = {path: click for path, click in clicks.items() if asks.sound(click, question_guard.CLICK) and its_go(click)}
-    if back := [click for click in ours.values() if question_guard.take_back(engine, click["kind"], click["ref"])]:
+    ours = [click for click in clicks if its_go(click)]
+    clicks[:] = [click for click in clicks if click not in ours]
+    if back := [click for click in ours if question_guard.take_back(now.engine, click["kind"], click["ref"])]:
         return f"Taken back: the go for {' and '.join(f'`{hide(question_guard.line_of(click))}`' for click in back)}."
     if ours:  # a command has it now, or died with it
         return f"The go for {one.item} is in use, or its command was killed. It doesn't count again. Tell the person."
-    if one.decision and not at_open_gate(engine, one):
+    if one.decision and not now.at_gate(one):
         return ""
-    if used := [e for e in used_goes(engine) if fits(e.get("items"))][-1:]:
+    if used := [e for e in now.used if fits(e.get("items"))][-1:]:
         return f"There is no unused go for {one.item}. The last one, `{used[0]['act']}`, was used at {used[0]['at']}. If they meant to take it back, tell them so. `workshop merge-cancel <url>` ends a merge that waits for its checks."
     return f"There is no unused go for {one.item}."
 

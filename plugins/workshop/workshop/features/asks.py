@@ -393,9 +393,14 @@ def about(store: Store, number: str) -> list[str]:
     return [] if ident.startswith("follow|") else ident.split("|")[1:2]
 
 
+def idents(store: Store) -> dict[str, str]:
+    """The decision that each number stands for, or stood for where no other has it yet. Read with no lock."""
+    state = mend(read_state(store, STATE))
+    return {number: entry["ident"] for number, entry in state.get("closed", {}).items()} | {str(row["number"]): ident for ident, row in state["rows"].items()}
+
+
 def ident_of(store: Store, number: str) -> str:
-    """The decision that a number stands for, or stood for where no other has it yet. Read with no lock."""
-    return (stood_for(mend(read_state(store, STATE)), number) or {}).get("ident", "")
+    return idents(store).get(number, "")
 
 
 def held_up(store: Store) -> set[str]:

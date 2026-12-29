@@ -12,6 +12,7 @@ import test_typed_go as base
 from test_without_me import URL
 from workshop.features import asks, question_guard, typed_go
 from workshop.shell import ToolError
+from workshop.store import Store
 
 HOUR = 3600
 SECRET = "ghp_" + "a1B2" * 9
@@ -324,6 +325,58 @@ class TakenBack(Decisions):
                 self.assertNotIn("Run `", self.type(text))
         self.assertIn("reads as a go of its own", self.type(f"send back {last}: split it\ndon't approve {first}-{inside}"))
 
+    def test_a_no_on_a_number_beside_a_loose_mark_ends_its_go(self):
+        for key in "123":
+            self.gate(key)
+        first, inside, last = sorted((self.number(key) for key in "123"), key=int)
+        one, both, all_three = {first}, {first, last}, {first, inside, last}
+        for no, ended in (("don't approve {0}- it breaks the build", one), ("stop {0}- it's broken", one), ("no {0}/", one), ("no {0} -", one), ("no {0}\u2014 it breaks", one), ("no:{0}", one), ("don't approve:{0}", one), ("no {0}/{2}- wait", both), ("no {0}/{2}/", both), ("no {0}/ {2}", both), ("no {0} /{2}", both), ("no {0}..{2}", both), ("no {0}/{2} - 2026 is too soon", both), ("no {0}- {2}", all_three), ("no {0} - {2}", all_three), ("no {0}--{2}", all_three), ("no {0}\u2013{2}", all_three), ("no {0}\n- {2} is fine", both)):
+            with self.subTest(no):
+                self.type(f"approve {first}\napprove {inside}\napprove {last}")
+                self.assertEqual(len(self.files()), 3)
+                self.assertIn("Taken back", self.type(no.format(first, inside, last)))
+                self.assertEqual({json.loads(path.read_text())["decision"] for path in self.files()}, all_three - ended)
+        for text in (f"approve {first}-", f"approve {first}/", f"approve {first} - {last}"):  # a go stays plain
+            with self.subTest(text):
+                self.type(f"no {first}-{last}")
+                self.assertNotIn("Run `", self.type(text))
+        self.assertIn("reads as a go of its own", self.type(f"send back {last}: split it\ndon't approve {first}-"))
+
+    def test_a_no_on_a_range_past_999_ends_each_go_in_it(self):
+        self.gate()
+        self.listed()
+        state = self.state()
+        next(iter(state["rows"].values()))["number"] = 1001
+        self.store.write(asks.STATE, state)
+        for no in ("don't approve 998-1002", "no 1-2000", "no 1-99999", "no 1-" + "9" * 5000):  # and 2000 is no year here
+            with self.subTest(no[:30]):
+                self.assertIn("Run `", self.type("approve 1001"))
+                self.assertIn("Taken back", self.type(no))
+                self.assertEqual(self.files(), [])
+        self.type("approve 1001")
+        self.type("no 1-1000")
+        self.assertEqual(len(self.files()), 1)
+
+    def test_a_message_reads_each_file_once_however_many_numbers_it_has(self):
+        """The hook gets 60 seconds, and a go it didn't reach by then stays."""
+        self.gate()
+        number = self.number("1")
+        read = dict.fromkeys(("question", "reasons", "background", "options", "title", "commit"), "0" * 12)
+        closed = {str(n): {"ident": f"run|r/{n}|1", "called": f'r/{n} "Fix it"', "read": read} for n in range(100, 200)}
+        self.store.write(asks.STATE, self.state() | {"closed": closed})
+
+        def reads(text):
+            self.type(f"approve {number}")
+            files, real = [], Store.read
+            with mock.patch.object(Store, "all", autospec=True, side_effect=Store.all) as every, mock.patch.object(Store, "read", autospec=True, side_effect=lambda store, file, *more: files.append(file) or real(store, file, *more)):
+                self.type(text)
+            return every.call_count, files.count(asks.STATE), len([file for file in files if question_guard.GOES in str(file)])
+
+        self.assertEqual(reads("no 1-5000"), reads(f"no {number}, 100"))
+        self.assertEqual(reads("don't touch lines 100-199"), reads("don't touch line 100"))
+        self.assertEqual(reads("no " + ", ".join(closed)), reads("no 100"))
+        self.assertEqual(reads("\n".join(f"{n} runs look stuck" for n in closed)), reads("100 runs look stuck"))
+
 
 class Merges(base.Whole, Decisions):
     """`merge 42`, with the PR on the list from the saved poll and on GitHub from the stand-in."""
@@ -409,7 +462,7 @@ class SameAsBefore(unittest.TestCase):
                 self.assertFalse(any(one.decision for one in new.goes))
 
     def test_a_link_or_a_name_holds_no_decision(self):
-        for text in ("no https://github.com/o/r/pull/12", "no my-app/no-cache", "no r#12", "no r/12", "no 1.5", "no 2026-12-29", "no 29/12/2026", "no 2026-12", "no v2", "no 10:30", "no 1.5-2", "no a/12/13", "no 12/13.py", "no 3-way", "no 2/3rds"):
+        for text in ("no https://github.com/o/r/pull/12", "no my-app/no-cache", "no r#12", "no r/12", "no 1.5", "no 2026-12-29", "no 29/12/2026", "no 2026-12", "no v2", "no 10:30", "no 1.5-2", "no a/12/13", "no 12/13.py", "no 3-way", "no 2/3rds", "no v2-", "no x.py:12", "no r/x:12", "no 2026-12-29- too late", "no 12/2026", "no 29-12-2026", "no 2026/12/29", "no 2026-12-29T10:30"):
             with self.subTest(text):
                 self.assertFalse([one for one in typed_go.read(text).backs if one.decision])
 
