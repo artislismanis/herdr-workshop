@@ -132,6 +132,8 @@ Workshop reads that from its saved runs and never asks GitHub. Where no saved ru
 
 Workshop takes no verdict from a report that changed after its agent ended the turn. It reads from the transcript when the agent last replied. It refuses a report whose change time is later than that.
 
+The tests of an agent can wait for [cores](../../../../docs/reference/commands.md#sharing-the-cores). Workshop then adds the length of that wait to the report. It keeps a hash of the whole report with that line in it. A report that still has that hash can be newer than the last reply. Workshop clears the hash before it gives the agent a new turn. The old report then has to pass the check on its change time.
+
 A reply in a talk or a session of yours never counts. `touch` can't set a change time back. A check also stops where workshop can't read the reply.
 
 The clock can step back between the report and the last reply. That stops a check with a good report.
@@ -188,6 +190,10 @@ The builder can leave the code as it is. No new check then starts, and the PR wa
 ### A stopped check
 
 A check never carries on once it stops. Where it waits on a question, run `workshop answer check-<key> "<text>"`. Where it failed or its agent is at a prompt, run `workshop retry check-<key>` or `workshop override check-<key>`. `resume` and an answer in its pane do the same. The next tick then starts a new check in a fresh checkout. The new check does not see what you typed. Of the [retry rules](../../../../docs/reference/operator.md), only pane busy applies to a check.
+
+A check also stops on [changed hooks](../../../../docs/reference/safety.md). Only your own `retry` of the check accepts them. Give it on the board or in your terminal.
+
+Later checks take them too, until the run that built the change restarts. Hooks you accepted on that run don't count.
 
 You can [stop a running check with a note](note.md#--stop-ends-a-check-or-a-review), then drop it.
 

@@ -223,6 +223,7 @@ class FakeTools:
         self.envs, self.laid, self.proof_trees, self.missing, self.lay_fails, self.blocked, self.edited_under = [], [], [], [], False, [], []
         self.dead = set()  # pids of commands that were killed
         self.lined = []  # the start and end of each wait in line for a full suite
+        self.cored = []  # the same, for each wait for cores
         self.touched_files, self.touched_between, self.held = [], (), {}  # held: name -> what HEAD holds there
         self.edited_files = []
         self.changed, self.commits, self.pushes = [], [], 0
@@ -346,7 +347,7 @@ class FakeTools:
     def answer_thread(self, work, pr, comment, thread, body):
         self.answered_threads[thread] = (comment, body)
 
-    def start_command(self, command, work, output, finished, then="", limit=0, stack_dump=0, env=None, line=None):
+    def start_command(self, command, work, output, finished, then="", limit=0, stack_dump=0, env=None, line=None, full=True):
         if line:
             line.write_text("0", encoding="utf-8")  # the line was free
         self.envs.append(env)
@@ -357,6 +358,9 @@ class FakeTools:
 
     def in_line(self, work, since, until):
         return suite.in_line(self.lined, since, until)
+
+    def waited_for_cores(self, work, since, until):
+        return suite.in_line(self.cored, since, until)
 
     def running(self, pid, started=""):
         self.running_started.append((pid, started))
@@ -437,7 +441,10 @@ class FakeTools:
     def submodule_repo(self, work):
         return ""
 
-    def processes_in(self, work, panes=()):
+    def processes_in(self, work, panes=(), reviews=()):
+        return []
+
+    def review_panes(self, pane, work, branch, saved):
         return []
 
     def panes_beside(self, panes):
@@ -653,7 +660,7 @@ class FakeTools:
     def pane_alive(self, pane):
         return pane not in self.lost
 
-    def open_review(self, pane, work, base, reload=False):
+    def open_review(self, pane, work, base, reload=False, made=None):
         self.reviews.append((pane, base))
         self.reloads.append(reload)
         return [{"path": "a.py", "hunks": [{"newRange": [1, 5]}]}]

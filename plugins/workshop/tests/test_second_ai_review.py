@@ -10,6 +10,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from random import Random
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -311,6 +312,54 @@ class Review(Case):
         self.assertIn(f"Write `{report}` again in full", self.tools.prompts[-1][1])
         self.assertTrue(self.report(run, CLEAN).offered)
 
+    def noted(self, text):
+        """A review whose report got the line on its wait, and that report."""
+        self.draft()
+        self.tick()
+        (run,) = self.reviews()
+        report = self.engine.store.files(run) / "second-ai-review.md"
+        report.write_text(text, encoding="utf-8")
+        self.tools.turn_over = report.stat().st_ctime
+        self.tools.cored = [(self.now, self.now + 90)]
+        self.now += 90
+        return run, report
+
+    def ends_with_the_old_report(self, run, report, old):
+        """The reviewer finds a fault and ends its turn, then the old report is put over it."""
+        report.write_text(BLOCKED, encoding="utf-8")
+        self.tools.turn_over = report.stat().st_ctime
+        self.change_later(report, old)
+        self.tools.statuses[run.step_agent] = "idle"
+        run = self.engine.advance(run)
+        self.assertEqual((run.stands, run.offered), ("stop", False))
+        self.assertIn("changed after its agent ended the turn", run.reason)
+
+    def test_an_old_report_put_back_after_a_retry_gives_no_verdict(self):
+        run, report = self.noted(CLEAN)
+        note, old = self.engine._note_cores, []
+
+        def then_changed(run, report):
+            note(run, report)
+            old.append(report.read_text(encoding="utf-8"))
+            self.change_later(report, old[0] + "\n")
+
+        self.tools.statuses[run.step_agent] = "idle"
+        with mock.patch.object(self.engine, "_note_cores", then_changed):
+            run = self.engine.advance(run)
+        self.assertEqual(run.stands, "stop")
+        self.assertIn("waited for cores", old[0])
+        run = self.engine.retry(run)
+        self.ends_with_the_old_report(run, report, old[0])
+
+    def test_an_old_report_put_back_after_a_new_turn_gives_no_verdict(self):
+        run, report = self.noted(CLEAN)
+        self.engine._note_cores(run, report)
+        old = report.read_text(encoding="utf-8")
+        self.assertIn("waited for cores", old)
+        self.engine._new_turn(run, run.step_agent, "Look again.")
+        self.tools.cored = []
+        self.ends_with_the_old_report(run, report, old)
+
     def test_a_reviewers_report_is_read_for_a_verdict_in_one_place(self):
         package = Path(__file__).resolve().parents[1] / "workshop"
         readers, named, senders = set(), set(), set()
@@ -567,6 +616,107 @@ class Review(Case):
         self.writer()
         (review,) = self.reviews()
         self.assertEqual((review.stands, review.offered), ("wait", True))
+
+
+def refusal(wrapped):
+    if not wrapped:
+        return Limited("used up")
+    failed = ToolError("the start failed")
+    failed.__cause__ = Limited("used up")
+    return failed
+
+
+class LimitedStart(Review):
+    @contextlib.contextmanager
+    def reading(self, failed, read=1):
+        """The start reads the PR twice, for its base and then for the guard. This fails one of the two."""
+        reads = []
+
+        def details(source, key):
+            reads.append(key)
+            if len(reads) == read:
+                raise failed
+            return {"baseRefName": "main"}
+
+        with mock.patch.object(ReviewSource, "details", details), mock.patch.object(ReviewSource, "guard", lambda source, key: source.details(key) and ""):
+            yield
+        self.assertEqual(len(reads), read)
+
+    def marks(self):
+        run = self.engine.store.load("repo", "DE-1")
+        return run.reviewed_by, run.review_head, run.of_reply
+
+    def said(self):
+        return len(self.tools.notes), [e["reason"] for e in self.engine.store.history() if e["type"] == "check_failed"]
+
+    def test_a_refused_start_is_tried_on_the_next_tick_and_says_nothing(self):
+        for read in (1, 2):
+            for wrapped in (False, True):
+                with self.subTest(read=read, wrapped=wrapped):
+                    self.doCleanups()
+                    self.setUp()
+                    self.draft()
+                    marks, said = self.marks(), self.said()
+                    with self.reading(refusal(wrapped), read):
+                        self.tick()
+                    self.assertEqual((self.reviews(), self.marks(), self.said()), ([], marks, said))
+                    self.tick()
+                    self.tick()
+                    (review,) = self.reviews()
+                    self.assertEqual(self.marks()[0], review.key)
+
+    def test_another_failure_keeps_the_mark_sends_one_notice_and_is_not_tried_again(self):
+        self.draft()
+        notes = self.said()[0]
+        with self.reading(ToolError("gh is down")):
+            self.tick()
+        self.tick()
+        self.assertEqual((self.reviews(), self.marks()[0]), ([], "rev-9"))
+        self.assertEqual(self.said(), (notes + 1, ["The second AI review didn't start: gh is down"]))
+
+    def test_a_limit_met_after_the_review_was_saved_keeps_the_mark(self):
+        self.draft()
+        with mock.patch.object(self.engine, "advance", side_effect=Limited("used up")):
+            self.tick()
+        self.assertEqual((len(self.reviews()), self.marks()[0]), (1, "rev-9"))
+
+    def test_a_second_try_replaces_an_old_review_that_already_gave_up_its_offer(self):
+        old = self.review(CLEAN)
+        delivery = self.engine.store.load("repo", "DE-1")
+        with self.reading(Limited("used up")), self.assertRaises(Limited):
+            launch.begin_independent(self.engine, self.cfg, delivery, "one")
+        run = launch.begin_independent(self.engine, self.cfg, delivery, "one")
+        self.assertEqual(run.reason, "")
+        self.assertEqual((run.key, run.stands, len(self.reviews()), self.marks()), (old.key, "working", 1, (old.key, "one", True)))
+
+    def test_any_refused_start_leaves_the_marks_as_they_were(self):
+        random = Random(1705)
+        self.full = True
+        self.draft()
+        self.tick()  # puts the patches in place and starts nothing
+        self.full = False
+        for old in (False, True):
+            if old:
+                delivery = self.engine.store.load("repo", "DE-1")
+                delivery.wants_review, delivery.reviewed_by = True, ""
+                self.engine.save(delivery)
+                self.tick()
+                self.report(self.reviews()[0], CLEAN)
+            for case in range(30):
+                by_tick = not old and random.random() < 0.5
+                delivery = self.engine.store.load("repo", "DE-1")
+                delivery.wants_review = by_tick or random.random() < 0.5
+                delivery.reviewed_by = "" if by_tick else random.choice(["", "rev-9"])
+                delivery.review_head, delivery.of_reply = random.choice(["", "h1", "h2"]), random.random() < 0.5
+                self.engine.save(delivery)
+                marks, read, wrapped = self.marks(), random.choice([1, 2]), random.random() < 0.5
+                with self.subTest(old=old, case=case, by_tick=by_tick, marks=marks, read=read, wrapped=wrapped), self.reading(refusal(wrapped), read):
+                    if by_tick:
+                        start_reviews(self.engine, self.cfg)
+                    else:
+                        with self.assertRaises((Limited, ToolError)):
+                            launch.begin_independent(self.engine, self.cfg, delivery, "h3")
+                    self.assertEqual((self.marks(), len(self.reviews())), (marks, int(old)))
 
 
 class Real(Case):

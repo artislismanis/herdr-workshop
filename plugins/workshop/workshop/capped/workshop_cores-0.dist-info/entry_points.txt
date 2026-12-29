@@ -1,0 +1,2 @@
+[pytest11]
+workshop_cores = workshop_cores

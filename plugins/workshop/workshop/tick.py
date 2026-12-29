@@ -714,6 +714,9 @@ def start_reviews(engine: Engine, cfg: dict[str, Any]) -> None:
         try:
             begin_independent(engine, cfg, run, head)
         except (Stop, PipelineError, *STOPS) as failed:
+            if limited_by(failed):
+                print(f"{run.repo}: the second AI review of {run.pr} waits for GitHub's hourly limit")
+                continue
             engine.store.event(run, "check_failed", reason=f"The second AI review didn't start: {failed}")
             engine.tools.notify(f"Workshop: the second AI review of {run.key} didn't start", f"{failed} {run.pr}")
     merged_prs = {pr["url"] for pr in engine.store.read(SNAPSHOT).get("prs", {}).get("items", []) if pr["state"] == "merged"}

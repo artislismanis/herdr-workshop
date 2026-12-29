@@ -23,7 +23,7 @@ from .gh_login import read_token
 from .keep import WATCH_DAYS
 from .pipeline import PipelineError, config, config_path, load, role_settings, state_root, whole
 from .profiles import RISK, analysis, can_prepare, cell_for, cell_of, check, choose, floor_in, preparing, raise_to, stand_in, where_of
-from .shell import ToolError
+from .shell import ToolError, limited_by
 from .sources import CLAIMS, CheckSource, CiSource, EditableSource, IndependentSource, MarkdownSource, MultiSource, PrepareSource, PullRequestSource, ReplySource, Source, SweepSource, WorkItem, bad_sources, failures, for_key, make_source, needs_labels
 from .store import SIZING, Run, Store, UnknownFormat
 from .throttle import hours_of
@@ -183,6 +183,11 @@ def bad_queue(cfg: dict[str, Any]) -> str:
             return f"repos.{name}.never_holds must be a list of files or parts, none of them empty"
     return "" if whole(cfg.get("max_load", 0), 0) else "max_load must be a whole number, 0 or more"
 
+def bad_cores(cfg: dict[str, Any]) -> str:
+    """Checked at startup, as bad_commands is, and by `workshop suite`."""
+    size, most = cfg.get("test_cores", 1), os.cpu_count() or 1
+    return "" if whole(size, 1) and size <= most else f"test_cores must be a whole number from 1 to {most}, the cores of this machine"
+
 def qa_minutes_for(cfg: dict[str, Any]) -> Callable[[Run], int]:
     """The repo's own time limit for qa, or 0 to keep the step's."""
     return lambda run: cfg.get("repos", {}).get(run.repo, {}).get("qa_minutes", 0)
@@ -221,10 +226,12 @@ def bad_commands(cfg: dict[str, Any]) -> str:
                 return f"repos.{name}.commands.touched must be a table of test file patterns, each from the repo's root, with a command that holds {{files}}"
             if "qa" not in commands:
                 return f"repos.{name}.commands.touched needs a qa command beside it, for the quick checks"
+        if "whole_repo" in commands and "qa" not in commands:
+            return f"repos.{name}.commands.whole_repo needs a qa command beside it, which runs before it"
         for step, command in commands.items():
             if step == "touched":
                 continue
-            single = step in ("ci", "ci_by_hand", "ci_status", "test")  # test is given one test's id
+            single = step in ("ci", "ci_by_hand", "ci_status", "test", "whole_repo")  # test is given one test's id
             steps = command if isinstance(command, list) and not single else [command]
             if not steps or not all(isinstance(one, str) and one.strip() for one in steps):
                 return f"repos.{name}.commands.{step} must be a command" + ("" if single else " or a list of commands") + ", none of them empty"
@@ -296,7 +303,7 @@ def bad_config(cfg: dict[str, Any]) -> str:
         return f"prose_skill in {path} must be a skill name, like say-less:prose"
     if bad_setting(cfg):
         return f"update_checkouts in {path} must be true or false"
-    if bad := bad_commands(cfg) or bad_watch(cfg) or bad_liveness(cfg) or bad_queue(cfg) or bad_roles(cfg) or bad_repo_sources(cfg):
+    if bad := bad_commands(cfg) or bad_watch(cfg) or bad_liveness(cfg) or bad_queue(cfg) or bad_cores(cfg) or bad_roles(cfg) or bad_repo_sources(cfg):
         return f"{path}: {bad}"
     try:
         hours_of(cfg.get("throttle", {}))
@@ -471,13 +478,22 @@ def begin_independent(engine: Engine, cfg: dict[str, Any], delivery: Run, head: 
     repo = cfg["repos"][name]
     path = Path(repo["path"]).expanduser()
     key = f"rev-{number}"
+    marks = delivery.reviewed_by, delivery.review_head, delivery.of_reply
     delivery.of_reply = bool(delivery.reviewed_by) or not delivery.wants_review
-    delivery.reviewed_by, delivery.review_head = key, head  # before the start, so one that fails isn't tried again every tick
+    delivery.reviewed_by, delivery.review_head = key, head  # before the start, so one that fails isn't tried again every tick. The limit undoes it: features/github_limit.md
     engine.save(delivery)
     if engine.store.exists(name, key):
         engine.replace_review(engine.store.load(name, key))
+    saved = lambda: engine.store.load(name, key) if engine.store.exists(name, key) else None
+    before = saved()
     source = IndependentSource(path, lambda: _work_item_of(engine.store, cfg, delivery))
-    run = engine.start(name, key, path, source.details(key)["baseRefName"], load("second-ai-review", path, name), source, restart=engine.store.exists(name, key), commands=repo.get("commands"), pr=delivery.pr.rstrip("/"), tag_cell=tag_cell(engine, cfg, name, delivery.pr), independent=True)
+    try:
+        run = engine.start(name, key, path, source.details(key)["baseRefName"], load("second-ai-review", path, name), source, restart=engine.store.exists(name, key), commands=repo.get("commands"), pr=delivery.pr.rstrip("/"), tag_cell=tag_cell(engine, cfg, name, delivery.pr), independent=True)
+    except Exception as failed:
+        if limited_by(failed) and saved() == before:
+            delivery.reviewed_by, delivery.review_head, delivery.of_reply = marks
+            engine.save(delivery)
+        raise
     engine.store.event(run, "second_ai_review", delivery=delivery.key, pr=delivery.pr)
     return run
 
@@ -840,11 +856,11 @@ class Turn:
         asked = time.monotonic()
         deadline = asked + patience
         if patience:
-            self._join()
+            self.join()
         told = False
         try:
             while True:
-                if self._first() and self._try():
+                if self._first() and self.try_take():
                     if not saving and code_commit() != STARTED:
                         self.release()
                         return False
@@ -859,7 +875,7 @@ class Turn:
                 time.sleep(0.2)
         finally:
             self.waited += (self.since if self.lock else time.monotonic()) - asked
-            self._leave()
+            self.leave()
 
     def release(self) -> None:
         if self.lock:
@@ -893,16 +909,18 @@ class Turn:
         """Whether the holder has had the lock that long in one go and another waits in line."""
         return time.monotonic() - self.since >= seconds and not self._first()
 
-    def _join(self) -> None:
+    def join(self, note: str = "") -> None:
         queue = self.root / QUEUE
         queue.mkdir(exist_ok=True)
-        waiting = queue / f".{os.getpid()}-{time.time_ns()}"  # hidden until it is flocked, so none takes it for dead
-        self.mine = waiting.open("w")
+        hidden = queue / f".{os.getpid()}-{time.time_ns()}"  # until it is flocked, so none takes it for dead
+        self.mine = hidden.open("w")
         fcntl.flock(self.mine, fcntl.LOCK_EX)
+        self.mine.write(note)
+        self.mine.flush()
         self.place = queue / f"{time.time_ns():020d}-{os.getpid()}"
-        waiting.rename(self.place)
+        hidden.rename(self.place)
 
-    def _leave(self) -> None:
+    def leave(self) -> None:
         if self.place:
             self.place.unlink(missing_ok=True)
             self.place = None
@@ -911,21 +929,11 @@ class Turn:
             self.mine = None
 
     def _first(self) -> bool:
-        """Whether none ahead is alive. An entry that can be flocked belongs to a process that has gone."""
-        for entry in sorted((self.root / QUEUE).glob("[0-9]*")):
-            if entry == self.place:
-                return True
-            try:
-                with entry.open("w") as ahead:
-                    fcntl.flock(ahead, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                    entry.unlink(missing_ok=True)
-            except BlockingIOError:
-                return False
-            except FileNotFoundError:
-                continue
-        return self.place is None  # no line to join
+        """Whether none ahead is alive."""
+        ahead = next(waiting(self.root / QUEUE, self.place), None)
+        return ahead == self.place if self.place else ahead is None  # with no place, there's no line to join
 
-    def _try(self) -> bool:
+    def try_take(self) -> bool:
         lock = (self.root / "lock").open("w")
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -936,6 +944,21 @@ class Turn:
         self.mark, self.spent = self.since, {}
         (self.root / HOLDER).write_text(json.dumps({"pid": os.getpid(), "what": self.what, "since": time.time()}), encoding="utf-8")
         return True
+
+def waiting(queue: Path, own: Path | None = None) -> Iterator[Path]:
+    """The places in a queue whose process lives, oldest first. One that can be flocked, bar `own`, belongs to a process that has gone, and is removed."""
+    for entry in sorted(queue.glob("[0-9]*")):
+        if entry != own:
+            try:
+                with entry.open("r") as ahead:
+                    fcntl.flock(ahead, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    entry.unlink(missing_ok=True)
+                continue
+            except BlockingIOError:
+                pass
+            except FileNotFoundError:
+                continue
+        yield entry
 
 def holder(root: Path) -> dict[str, Any]:
     """Who holds the lock, from its note. Empty where there's none, or the process on it has gone."""

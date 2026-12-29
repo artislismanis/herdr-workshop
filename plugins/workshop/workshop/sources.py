@@ -14,7 +14,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable, Iterator, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Protocol, TypeVar
 
@@ -78,6 +78,7 @@ class Item:
     labels: list[str]
     queued: bool  # tagged for delivery
     url: str = ""
+    blockers: list[str] = field(default_factory=list)  # of a Jira one: features/queue_order.md
 
 
 # Where a work item has got to. Each source shows these its own way.
@@ -674,16 +675,27 @@ class JiraSource:
     def closed(self, key: str) -> bool:
         return self._call("GET", f"issue/{key}?fields=status")["fields"]["status"]["statusCategory"]["key"] == "done"
 
+    def _blockers(self, fields: dict[str, Any]) -> list[str]:
+        """What Jira says still blocks a work item, by the fields it read."""
+        return [
+            link["inwardIssue"]["key"]
+            for link in fields.get("issuelinks", [])
+            if link["type"]["inward"] == "is blocked by"
+            and "inwardIssue" in link
+            and link["inwardIssue"]["fields"]["status"]["statusCategory"]["key"] != "done"
+            and link["inwardIssue"]["fields"]["status"]["name"] not in self.unblocked
+        ]
+
     def backlog(self, *, every: bool = False) -> list[Item]:
         # The repo's label is the scope, so new work items show before anyone is assigned.
         unclaimed = "" if every else f'labels != "{self.label}-claimed" AND '
-        asked = {"jql": f'labels = "{self.repo_name}" AND {unclaimed}statusCategory != Done ORDER BY updated DESC', "fields": "summary,labels,priority", "maxResults": 100}
+        asked = {"jql": f'labels = "{self.repo_name}" AND {unclaimed}statusCategory != Done ORDER BY updated DESC', "fields": "summary,labels,priority,issuelinks", "maxResults": 100}
         page = self._call("GET", f"search/jql?{urllib.parse.urlencode(asked)}")
         issues = page["issues"]
         while every and (token := page.get("nextPageToken")):
             page = self._call("GET", f"search/jql?{urllib.parse.urlencode(asked | {'nextPageToken': token})}")
             issues += page["issues"]
-        items = [Item(i["key"], i["fields"]["summary"], i["fields"]["labels"], self.label in i["fields"]["labels"], f"{self.base}/browse/{i['key']}") for i in issues]
+        items = [Item(i["key"], i["fields"]["summary"], i["fields"]["labels"], self.label in i["fields"]["labels"], f"{self.base}/browse/{i['key']}", self._blockers(i["fields"])) for i in issues]
         ranks = {i["key"]: int((i["fields"].get("priority") or {}).get("id", sys.maxsize)) for i in issues}
         # Queued ones as `ready` has them. Jira gives its own priorities ids from 1, the highest.
         return sorted((i for i in reversed(items) if i.queued), key=lambda i: ranks[i.key]) + [i for i in items if not i.queued]
@@ -1002,16 +1014,7 @@ class JiraSource:
             self.guarded[key] = f["labels"]
         if label_for(self.label) in f.get("labels", []) and not self.since:
             return refusal(self.label)
-        blockers = [
-            link["inwardIssue"]["key"]
-            for link in f.get("issuelinks", [])
-            if link["type"]["inward"] == "is blocked by"
-            and "inwardIssue" in link
-            and link["inwardIssue"]["fields"]["status"]["statusCategory"]["key"] != "done"
-            and link["inwardIssue"]["fields"]["status"]["name"] not in self.unblocked
-            and link["inwardIssue"]["key"] != below
-            and not self.merged(link["inwardIssue"]["key"])
-        ]
+        blockers = [blocker for blocker in self._blockers(f) if blocker != below and not self.merged(blocker)]
         if blockers and not self.since:
             return f"blocked by {', '.join(blockers)}."
 
@@ -1949,7 +1952,7 @@ class MultiSource:
         return {self.key(prefix, bare): [one if "/" in one["key"] else one | {"key": self.key(prefix, one["key"])} for one in blockers] for prefix, (bare, blockers) in read}
 
     def backlog(self, *, stored: bool = True, every: bool = False) -> list[Item]:
-        return [Item(self.key(prefix, i.key), i.title, i.labels, i.queued, i.url) for prefix, i in self._each(lambda source: _backlog(source, stored=stored, every=every))]
+        return [Item(self.key(prefix, i.key), i.title, i.labels, i.queued, i.url, [self.key(prefix, one) for one in i.blockers]) for prefix, i in self._each(lambda source: _backlog(source, stored=stored, every=every))]
 
     def create(self, title: str, body: str, into: str = "", hold: bool = False, **more: Any) -> str:
         """In the source `into` names, or the first one listed. With hold, a Markdown source keeps it from being ready work."""

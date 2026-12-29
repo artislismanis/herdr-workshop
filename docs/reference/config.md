@@ -25,6 +25,7 @@ Put these at the top of the file, above each table.
 | `max_waiting` | With this number of items waiting on you, no new work starts | `0`, off |
 | `max_load` | With the load on the machine above this, no new work starts | `0`, off |
 | `done_hours` | How long done work stays on the [board](board.md) | `24` |
+| `test_cores` | The cores that [all test runs share](commands.md#sharing-the-cores). A whole number from 1 to the cores of the machine | three quarters of them, rounded down, at least 1 |
 | `comment_prefix` | Starts each comment workshop posts. It can't be blank | `"[ai]"` |
 | `max_usd` | The budget of one run. At 80% and 100% of it you get a [notice](cost-and-trust.md#cost). At 200% the run stops for you, once. `0` is off | the budget of the [profile cell](#reposnameprofilescell) for a delivery, else none |
 | `budget_stop` | `false` takes away the stop at twice the budget. The notices stay | `true` |
@@ -79,6 +80,7 @@ One table for each repo. Workshop and the board call the repo by `<name>`.
 | `never_holds` | Files and parts that never make a work item wait | `[]` |
 | `qa_minutes` | How long `qa` may take | the limit of the step, else `45` |
 | `flaky_checks` | Checks to run once more before the builder looks | `[]` |
+| `test_runners` | More commands that run tests here, such as `["npx jest", "go test"]`. A hook [refuses an agent each one](safety.md#an-agents-test-commands) outside `workshop suite` | `[]` |
 | `merge` | `"admin"` lets you merge a PR with no review | off |
 | `key_files` | Paths and patterns of [key files](../../plugins/workshop/workshop/features/key_files.md). A PR that changes one waits for you, not the Principal. Files that set rules or change checks always count | `[]` |
 | `second_check` | A [fresh agent checks the PR](../../plugins/workshop/workshop/features/second_check.md) at each risk you list. It takes `medium` and `high` | `[]`, no check |
@@ -110,6 +112,7 @@ Commands workshop runs [as you](pipelines.md#pipelines), with no agent. Each one
 | `<step>` | The command for a step of kind `command`, by its id | off |
 | `qa` | The [checks of the repo](../how-to/write-a-qa-command.md), as text or a list | off, and workshop skips `qa` |
 | `touched.<pattern>` | The command for [tests that match](../how-to/write-a-qa-command.md#testing-only-what-a-change-touches), with `{files}` in it | off |
+| `whole_repo` | One command for [the tests that read the whole repo](../how-to/write-a-qa-command.md#tests-that-read-the-whole-repo). The builder and `qa` run it. Needs `qa` | off |
 | `test` | Runs one test, with its id in `$TEST` | off |
 | `preflight` | Runs before `qa`. If it fails, the run stops | off |
 | `logs` | Prints the logs for the `logs` sweep | off |

@@ -1565,7 +1565,7 @@ class Review(Case):
         self.assertEqual(self.tools.reviews, [("p1", "abc123")])
 
     def test_a_review_that_wont_open_leaves_the_run_delivered(self):
-        def fails(pane, work, base, reload=False):
+        def fails(pane, work, base, reload=False, made=None):
             raise ToolError("hunk didn't open a review.")
 
         self.tools.open_review = fails

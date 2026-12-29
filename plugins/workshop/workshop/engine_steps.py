@@ -18,7 +18,7 @@ from .engine_base import AGENT_MARK, AGENT_NAME, BESIDE, CHANGED, CUT_OFF, FIX_P
 from .pipeline import PARTS, PipelineError, is_security as _is_security, blocks, contract, contract_text, high_risk, interview, keeps_skills, moves_branch, prompt_text, prose_skill, shipped, standards, write_standards
 from .publishers import PAGE
 from .pr_folds import too_long
-from .proof import bug_flag, form_problems
+from .proof import EARLIER_ASK, bug_flag, form_problems
 from .reason_codes import code_of
 from .review import addressed, as_notes, drop_findings, finding_blocks, findings, layout_fault, opens, review_report, verdicts, with_needs_you, with_verdict
 from .said import FROM_PRINCIPAL
@@ -300,7 +300,7 @@ class Steps:
             return ""
         wrong = form_problems(report.read_text(encoding="utf-8", errors="replace"))
         listed = "\n".join(f"- {line}" for line in wrong)
-        return f"Workshop checked your report and its acceptance criteria table can't be used yet:\n{listed}\nPut the table right in `{report}`, keep the rest as it is, and change no code. The table is under `## Acceptance criteria`, with the columns `| Criterion | Status | Evidence |`. Each line of another table there counts as a row too, its header included. A line is left out only where its table has a `Finding` column and none of its cells says `fail`, `failed` or `unverified`. Status is `pass`, `fail` or `unverified`, and a `pass` needs evidence. Where you can't tell the status, write `unverified`." if wrong else ""
+        return f"Workshop checked your report and its acceptance criteria table can't be used yet:\n{listed}\nPut the table right in `{report}`, keep the rest as it is, and change no code. The table is under `## Acceptance criteria`, with the columns `| Criterion | Status | Evidence |`. Each line of another table there counts as a row too, its header included. A line is left out only where its table has a `Finding` column and none of its cells says `fail`, `failed` or `unverified`. A line with a `|` straight below a row counts too. Leave a blank line after the table. Status is `pass`, `fail` or `unverified`, and a `pass` needs evidence. Where you can't tell the status, write `unverified`." if wrong else ""
 
     def _long_told(self, run: Run, step: dict[str, Any]) -> str:
         """What to tell `pr-text` where its description is over the limit on words."""
@@ -750,6 +750,7 @@ class Steps:
     def _new_turn(self, run: Run, agent: str, text: str, send: Callable[[str, str], None] | None = None) -> None:
         """Sends the agent of a step under way a message. A reviewer's report is set aside first, so one planted since its last turn never counts."""
         if run.independent:
+            run.noted_report = ""
             step = run.pipeline["steps"][-1]
             report = self._report(run, step)
             cut = run.cut_report == step["id"]
@@ -874,7 +875,7 @@ class Steps:
         return True
 
     def _line_taken(self, run: Run, report: Path) -> float | None:
-        """When qa's time limit starts: when it got the line for full test suites. None while it waits."""
+        """When the time limit of a test command starts: when it got its cores, and the line for full test suites where it needs that. None while it waits."""
         try:
             taken = float(report.with_suffix(".line").read_text(encoding="utf-8"))
         except FileNotFoundError:  # started by a workshop with no line
@@ -889,7 +890,7 @@ class Steps:
         if not step or step["id"] != "qa" or (run.stands, run.phase) != ("working", "prompted") or run.preflighting or self._gone(run):
             return False
         report = self._report(run, step)
-        return not self._exit_file(run, report).exists() and self._line_taken(run, report) is None
+        return not any(path.exists() for path in (self._exit_file(run, report), report.with_suffix(".cores"))) and self._line_taken(run, report) is None
 
     def _log_qa_tests(self, run: Run, since: float | None, finished: Path) -> None:
         """qa's own run, from when it left the line. It ends when its exit code was written, as a tick can come late."""
@@ -909,24 +910,30 @@ class Steps:
         limit = self._time_limit(run, step)
         stack_dump = max(1, min(120, int(limit / 4))) if step["id"] == "qa" else 0
         line = {}
-        report.with_suffix(".line").unlink(missing_ok=True)
-        if step["id"] == "qa" and not run.commands.get("touched"):  # a few tests need no turn in the line for full suites
-            report.with_suffix(".line").write_text("", encoding="utf-8")  # empty while it waits, and no file means a qa with no line
-            line = {"line": report.with_suffix(".line")}
+        for suffix in (".line", ".cores"):
+            report.with_suffix(suffix).unlink(missing_ok=True)
+        if step["id"] == "qa":
+            report.with_suffix(".line").write_text("", encoding="utf-8")  # empty while it waits, and no file means a command that waits for nothing
+            line = {"line": report.with_suffix(".line"), "full": not run.commands.get("touched")}  # a few tests need no turn in the line for full suites
         # No agent event will wake the run.
         run.set_command(*self.tools.start_command(self._step_commands(run, step), Path(run.worktree), report, finished, "workshop advance", limit=limit, stack_dump=stack_dump, **line))
         run.phase, run.started_at = "prompted", self.clock()
         self.store.event(run, "step", step=step["id"], state="running")
 
     def _step_commands(self, run: Run, step: dict[str, Any]) -> str | list[str]:
-        """What the step runs. With `touched` set, qa's own commands are the quick checks, and the tests for this change come after them."""
-        command, touched = run.commands[step["id"]], run.commands.get("touched")
-        if step["id"] != "qa" or not touched:
+        """What the step runs. qa's own commands come first, then `whole_repo`, then the tests `touched` picks for this change."""
+        command, touched, whole_repo = run.commands[step["id"]], run.commands.get("touched"), run.commands.get("whole_repo")
+        if step["id"] != "qa" or not (touched or whole_repo):
             return command
+        commands = [command] if isinstance(command, str) else list(command)
+        if whole_repo and whole_repo not in commands:
+            commands.append(whole_repo)
+        if not touched:
+            return commands
         work = Path(run.worktree)
         changed = self.tools.touched(work, self.tools.fork_point(work, run.base), run.qa_tree or self.tools.snapshot(work))
         found = {pattern: self.tools.listed(work, pattern) for pattern in touched}
-        return [*([command] if isinstance(command, str) else command), *covering.commands(work, touched, found, changed)]
+        return [*commands, *covering.commands(work, touched, found, changed)]
 
     def _preflight(self, run: Run, step: dict[str, Any], report: Path, finished: Path, checked: Path, gone: bool) -> None:
         """A failure is a login to renew, not the code's fault, so it never follows the step's FAILED rule."""
@@ -1039,6 +1046,7 @@ class Steps:
             run.cut_report = ""
         last = self._keep_earlier(self._report(run, step))
         run.folder_ino = self.store.files(run).lstat().st_ino  # nowhere else, or a kept report could pass: features/second_check.md
+        run.noted_report = ""
         if step.get("learns") and not run.revised:  # after your guidance, the list its proposals were checked against stays
             self._release_keys(run)  # first, so the rounds show what it freed
             learn.gather(self.store, run, self.clock(), self._cleaner, self.tools.escape)
@@ -1137,7 +1145,7 @@ class Steps:
         shown = " then ".join(f"`{part}`" for part in ([command] if isinstance(command, str) else command)) if command else ""
         if step["id"] == hidden.STEP:  # only its prompt has the mark, and another's text may hold those letters
             fills["{test}"] = shown or "none is set"
-        fills["{named-test}"] = f" The repo's `test` command is {shown}. Put your test's name in place of `$TEST` and run it once. Hand over only a name that ran the test." if shown else ""
+        fills["{named-test}"] = f" The repo's `test` command is {shown}. Put your test's name in place of `$TEST` and run it once. Hand over only a name that ran the test. {EARLIER_ASK}" if shown else ""
         if "{suite}" in asked:
             fills["{suite}"] = self._suite(run)
         if "{standards}" in asked:
@@ -1189,6 +1197,8 @@ class Steps:
         sent.write_text((rest if skill else text).strip() + "\n", encoding="utf-8")
         if run.limit_cut.get("wake"):  # a restart that waited on the limit, taken off while `started_at` still says when that began
             self._wait_off_deadline(run)
+        if run.step_began[:1] != [step["id"]]:
+            run.step_began = [step["id"], self.clock()]
         looked_at = step.get("read_only") and not step.get("interactive")
         if looked_at:  # saved as sent, since it can arrive though this tick dies or herdr gives no answer: docs/reference/operator.md, "Changes left by a read-only step"
             run.phase, run.started_at = "prompted", self.clock()
@@ -1302,6 +1312,7 @@ class Steps:
             said, block = report.read_text(encoding="utf-8", errors="replace"), f"## Scanners\n\n{run.scanned}\n"
             if block not in said:
                 report.write_text(f"{said.rstrip()}\n\n{block}", encoding="utf-8")
+        self._note_cores(run, report)
         if spend := self._over_budget(run, step, verdict):
             run.phase = "finished"
             self._wait(run, spend, "budget")
@@ -1513,6 +1524,19 @@ class Steps:
                 self.store.event(run, "check_failed", reason=f"closing the agent of {step['id']}: {failed}")  # the missing report is the stop, and its rule closes the agent again
         return denied
 
+    def _note_cores(self, run: Run, report: Path) -> None:
+        """Says in the report how long the test runs of the step waited for cores. The verdict is read from its own line, so a section after it changes none."""
+        from . import cores  # here, as it imports this file
+
+        if not run.step_began or not (said := cores.waited(self.tools.waited_for_cores(Path(run.worktree), run.step_began[1], self.clock()))):
+            return
+        text = report.read_text(encoding="utf-8", errors="replace")
+        if said in text or run.independent and self._late_change(run, report, text):  # a late one is refused at the end, and the line would hide that
+            return
+        text = f"{text.rstrip()}\n\n## Waiting for cores\n\n{said}\n"
+        run.noted_report = hashlib.sha256(text.encode()).hexdigest()
+        report.write_text(text, encoding="utf-8")
+
     def _verdict_missing(self, run: Run, step: dict[str, Any]) -> bool:
         """A report whose last verdict line is absent or not one the step allows. A step with rows that decide has no line to ask for."""
         report = self._report(run, step)
@@ -1584,7 +1608,7 @@ class Steps:
         return {"peak_context": max(peaks)} if peaks else {}
 
     def _step_done(self, run: Run, step: dict[str, Any], report: Path, verdict: str) -> None:
-        run.cut_step, run.deadline_from, run.limit_cut = "", 0.0, {}
+        run.cut_step, run.deadline_from, run.step_began, run.limit_cut = "", 0.0, [], {}
         if step["id"] == "live-check":
             self._live_done(run, step)  # the runs inside decide the verdict, not the agent
             return
@@ -1619,7 +1643,8 @@ class Steps:
         elif not moves_branch(step):
             run.reads.pop(step["id"], None)  # this verdict acts now, so an older one holds nothing
         if rule is None:
-            run.heed_note = False
+            if step["id"] != "restack":  # it goes in front of the step that still has to hear your note
+                run.heed_note = False
             self._check_passed(run, step["id"])
             if step.get("publish") == "work_item":
                 self._post(run, report.read_text(encoding="utf-8"))

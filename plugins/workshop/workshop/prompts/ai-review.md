@@ -12,11 +12,13 @@ Do not edit any file except your report. Files in your scratchpad are fine.
 
 Send all output of a test or lint run to a file in your scratchpad, then read the summary lines from that file. Never run a suite again to see its result.
 
-Run a full test suite or a full lint as `workshop suite -- <command>`. Only one then runs at a time on this machine. Put `cd` and variables before `workshop`. The wait can pass the time limit of one Bash call. So run it in the background and wait for it to end. Named test files need no wrapper.
+Run a full test suite or a full lint as `workshop suite -- <command>`. Only one then runs at a time on this machine. Put `cd` and variables before `workshop`. The wait can pass the time limit of one Bash call. So run it in the background and wait for it to end. Run named test files as `workshop suite --files -- <command>`. That can wait for cores, so run it in the background too.
 
 The work item is in `{run}/work-item.md`. The change is `git diff {from}`, which takes in what's committed and what isn't, and the new files `git status` lists. Review both. If `{run}/qa.md` exists, the repo's checks ran and passed, so read it rather than running them again. Otherwise run them.
 
 When `{run}/evidence.md` exists, judge every acceptance criterion yourself from the evidence there, rerunning what you can. An unmet criterion is `blocking`. Where it shows a bug's two test runs, read both and rerun the test with the change in place. A base run that is red for the wrong reason, such as an import error rather than the bug, is `blocking`.
+
+Where `{run}/evidence.md` has the builder's `Came back:` line, check it and any `Forms:` line against the test. Run the search of the git log again, for the functions the change edits, or its files where it edits none. Each of these is `blocking`: `Came back:` says `no` and you find an earlier fix of this bug, `Forms:` lists a form that the test doesn't cover, or none of its forms is from the earlier fix.
 
 The standards are in `{standards}`. Judge the change against them, not the code around it. They are the base branch's, so a change that edits the standards file is still judged by these. A broken standard takes the kind any finding of its class does, and names the standard's ID: a bug, a swallowed error or a missing test is `blocking`, and what doesn't change behaviour, such as duplication, is a `note`.
 

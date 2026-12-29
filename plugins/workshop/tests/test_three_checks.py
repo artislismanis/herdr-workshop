@@ -145,8 +145,8 @@ class OptionalReruns(Case):
                 link = dice.choice([self.actions(number), self.actions(number, other), AZURE.format("own", number), AZURE.format("other", 3) + f"&x=/actions/runs/{number}/",
                                     f"{self.repo}/runs/{number}", f"https://ci.test/?u={self.actions(number)}", f"{self.actions(number).split('/job')[0]}?x=1", ""])
                 checks.append(self.check(dice.choice(["a", "b", "c", "d"]), link, dice.choice(["FAILURE", "SUCCESS", "CANCELLED"])))
-            red = [c for c in checks if c["state"] != "SUCCESS"]
-            runs = {("gh", str(n)) for n in (5, 7) for c in red if c["link"] == self.actions(n)}
+            failed = [c for c in checks if c["state"] == "FAILURE"]
+            runs = {("gh", str(n)) for n in (5, 7) for c in failed if c["link"] == self.actions(n)}
             with self.subTest(checks=checks, flaky=self.flaky):
                 self.assertEqual(sorted(self.rerun_once(run, checks)), sorted(runs))
 
@@ -197,14 +197,14 @@ class OptionalReruns(Case):
                 for key, state in list(jobs.items()):
                     if key[0] == number and state != "SUCCESS":
                         taken[key] = taken.get(key, 0) + (state == "FAILURE")
-                        jobs[key] = dice.choice(["SUCCESS", "FAILURE"])
+                        jobs[key] = dice.choice(["SUCCESS", "FAILURE", "CANCELLED"])
 
         self.tools.rerun_checks = rerun
         for case in range(300):
             head = f"head{case}"
             self.tools.run_head = lambda pr, link: head
             jobs.clear()
-            jobs.update({(number, job): dice.choice(["SUCCESS", "FAILURE", "SKIPPED"]) for number in "57" for job in range(dice.randint(1, 3))})
+            jobs.update({(number, job): dice.choice(["SUCCESS", "FAILURE", "SKIPPED", "CANCELLED"]) for number in "57" for job in range(dice.randint(1, 3))})
             first = {key for key, state in jobs.items() if state == "FAILURE"}
             taken.clear()
             run.reran = {}

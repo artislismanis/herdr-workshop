@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# In front of the real bats in a test run of workshop, as -j and --jobs beat every variable: docs/reference/commands.md, "Sharing the cores".
+found="" old_ifs=$IFS IFS=:
+for folder in $PATH; do
+  # Each install of workshop is skipped, as two of them would hand the call back and forth.
+  [[ $folder == */workshop/capped/bin ]] || [[ ! -x $folder/bats || -d $folder/bats ]] || { found=$folder/bats && break; }
+done
+IFS=$old_ifs
+[[ $found ]] || { echo "bats: command not found" >&2 && exit 127; }
+
+capped() {
+  if [[ $1 =~ ^[0-9]+$ && ${WORKSHOP_CORES-} =~ ^[0-9]+$ ]] && ((10#$1 > WORKSHOP_CORES)); then
+    echo "$WORKSHOP_CORES"
+  else
+    echo "$1"
+  fi
+}
+
+args=()
+while (($#)); do
+  case $1 in
+    -j | --jobs)
+      args+=("$1")
+      if (($# > 1)); then
+        args+=("$(capped "$2")")
+        shift
+      fi
+      ;;
+    -j[0-9]*) args+=("-j$(capped "${1#-j}")") ;;
+    --jobs=*) args+=("--jobs=$(capped "${1#*=}")") ;;
+    *) args+=("$1") ;;
+  esac
+  shift
+done
+exec "$found" "${args[@]}"

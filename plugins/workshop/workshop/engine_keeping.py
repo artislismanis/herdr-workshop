@@ -394,14 +394,12 @@ class Keeping:
         left = []
         if verdict == "PASS":
             self._fixed(run, head)
-            reran, refused = run.reran.get(head, []), run.refused.get(head, {})
-            was_rerun = lambda c: c["name"] in reran and RUN_ID.search(c["link"])  # by link too, as two CIs can give a check the same name
-            note = lambda c: "" if was_rerun(c) else f" (not rerun: {refused[c['name']]})" if c["name"] in refused else " (not rerun)"
-            left = [f"{'Failed' if c['state'] in FAILED_CHECKS else 'Still rerunning after a failure'}, though {run.base} doesn't require it{note(c)}: {c['name']} {c['link']}".rstrip() for c in checks if c["state"] in FAILED_CHECKS or c["name"] in reran and unfinished([c])]
+            reran = run.reran.get(head, [])
+            left = [self._optional_line(run, head, c) for c in checks if c["state"] in FAILED_CHECKS or c["name"] in reran and unfinished([c])]
         run.left_red, run.red_base = {head: left} if left else {}, {}
         report = self._report(run, step)
         if verdict == "FAILED":
-            self._write_red(run, step, checks, needed)
+            self._write_red(run, step, head, checks, needed)
         else:
             self._write_checks(report, checks, left, verdict)
         self.store.event(run, "step", step=step["id"], state="done", verdict=verdict)
@@ -440,9 +438,27 @@ class Keeping:
             return "waiting", needed, []
         return state, needed, unlisted
 
-    def _write_red(self, run: Run, step: dict[str, Any], checks: list[dict[str, str]], needed: set[str]) -> None:
+    def _optional_line(self, run: Run, head: str, c: dict[str, str], passed: bool = True) -> str:
+        """A red check the base doesn't require, as the report and the handover name it. In a failed report, only a cancelled one says whether it was rerun."""
+        state = "Cancelled" if c["state"] == "CANCELLED" else "Failed" if c["state"] in FAILED_CHECKS else "Still rerunning after a failure"
+        note = self._rerun_note(run, head, c) if passed or state == "Cancelled" else ""
+        return f"{state}, though {run.base} doesn't require it{note}: {c['name']} {c['link']}".rstrip()
+
+    def _rerun_note(self, run: Run, head: str, c: dict[str, str]) -> str:
+        """Says a check had no rerun, and why where one was refused. A cancelled one goes by its own run or build, as another can hold a check of the same name. A run file without those goes by name."""
+        why = run.refused.get(head, {}).get(c["name"])
+        if c["state"] == "CANCELLED" and head in run.reran_runs:
+            found = RERUNNABLE.search(c["link"])
+            why = run.reran_runs[head].get(c["link"][: found.end()]) if found else None
+        elif c["name"] in run.reran.get(head, []) and RUN_ID.search(c["link"]):  # by link too, as two CIs can give a check the same name
+            return ""
+        if why is None:
+            return " (not rerun)"
+        return f" (not rerun: {why})" if why else ""
+
+    def _write_red(self, run: Run, step: dict[str, Any], head: str, checks: list[dict[str, str]], needed: set[str]) -> None:
         """The report of failed checks, which the builder reads."""
-        left = [f"Failed, though {run.base} doesn't require it: {c['name']} {c['link']}".rstrip() for c in checks if needed and c["state"] in FAILED_CHECKS and c["name"] not in needed]
+        left = [self._optional_line(run, head, c, passed=False) for c in checks if needed and c["state"] in FAILED_CHECKS and c["name"] not in needed]
         left += [f"Skipped, though {run.base} requires it: {c['name']} {c['link']}".rstrip() for c in checks if c["state"] == "SKIPPED" and c["name"] in needed]
         self._write_checks(self._report(run, step), checks, left, "FAILED")
 
@@ -556,7 +572,7 @@ class Keeping:
         return True
 
     def _rerun_optional(self, run: Run, step: dict[str, Any], head: str, checks: list[dict[str, str]], deadline: float) -> bool:
-        """Each failed check the base doesn't require gets one rerun on each pushed commit, where workshop can ask its CI for one. Whether the step goes on waiting."""
+        """Each failed check the base doesn't require gets one rerun on each pushed commit, where workshop can ask its CI for one. A run with only cancelled ones is left alone. Whether the step goes on waiting."""
         if unfinished(checks):  # GitHub won't rerun a workflow that hasn't finished
             return self.clock() <= deadline
         red = [(found[0], c) for c in checks if c["state"] in FAILED_CHECKS and (found := RERUNNABLE.search(c["link"]))]
@@ -567,13 +583,17 @@ class Keeping:
                 builds.setdefault(build, []).append(c)
         waiting = False
         for red in builds.values():
+            if all(c["state"] == "CANCELLED" for c in red):
+                continue
             try:
                 self.tools.rerun_checks(Path(run.worktree), [c["link"] for c in red])
             except Offline:
                 raise
             except STOPS as failed:
                 self.store.event(run, "check_failed", reason=f"{OPTIONAL} rule: {failed}")
-                run.refused = {head: run.refused.get(head, {}) | {c["name"]: " ".join(str(failed).split()) for c in red}}
+                why = " ".join(str(failed).split())
+                run.refused = {head: run.refused.get(head, {}) | {c["name"]: why for c in red}}
+                self._note_asked(run, head, red, why)
                 continue
             self._note_rerun(run, step, head, OPTIONAL, red)
             waiting = True
@@ -591,7 +611,15 @@ class Keeping:
             self.store.event(run, "check_failed", reason=f"{OPTIONAL} rule: {failed}")
             return False
 
+    def _note_asked(self, run: Run, head: str, red: list[dict[str, str]], why: str = "") -> None:
+        """Keeps what a rule asked to rerun by run or build, and why one was refused. A head with names alone stays that way, as the runs behind them are unknown."""
+        if head in run.reran and head not in run.reran_runs:
+            return
+        asked = {c["link"][: found.end()]: why for c in red if (found := RERUNNABLE.search(c["link"]))}
+        run.reran_runs = {head: run.reran_runs.get(head, {}) | asked}
+
     def _note_rerun(self, run: Run, step: dict[str, Any], head: str, rule: str, red: list[dict[str, str]]) -> None:
+        self._note_asked(run, head, red)  # before `reran` has this head
         names = [c["name"] for c in red]
         run.reran = {head: [*run.reran.get(head, []), *names]}
         self.store.event(run, "rule_retried", step=step["id"], rule=rule, reason=", ".join(names))
@@ -742,7 +770,7 @@ class Keeping:
     def _gate_fix(self, run: Run, work: Path, what: str, why: str) -> None:
         self._wait(run, f"The {what} fix {why}. Check it, then push it or say what to change.", "gate")
         try:
-            self.tools.open_review(run.pane, work, f"origin/{run.branch}", True)
+            self._open_review(run, work, f"origin/{run.branch}", True)
         except STOPS as failed:  # the diff is in the workspace either way
             self.store.event(run, "review_failed", reason=str(failed))
 

@@ -1,5 +1,6 @@
 """Reviews: of other people's PRs, your review of a delivery and its handover, replies to comments, and the shadow verdict."""
 
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -62,6 +63,13 @@ class Reviews:
             self.store.event(run, "check_failed", reason=str(failed))
         return run
 
+    def _open_review(self, run: Run, work: Path, against: str, reload: bool) -> list[dict[str, Any]]:
+        def made(pane: str) -> None:
+            run.review_panes.append(pane)
+            self.save(run)
+
+        return self.tools.open_review(run.pane, work, against, reload, made)
+
     def review(self, run: Run, fresh: bool = False) -> str:
         """Opens the change in hunk with the reviewer's notes on it."""
         if not run.pr and run.stands not in ("stop", "wait"):  # a stopped run's card opens its diff
@@ -71,7 +79,7 @@ class Reviews:
         if self.tools.review_open(work) and not fresh:  # reloading would drop what's been added since
             return "Already open in hunk."
         # A PR shows what GitHub shows: against where it branched, not against wherever its base has got to.
-        files = self.tools.open_review(run.pane, work, self.tools.fork_point(work, run.base), fresh)
+        files = self._open_review(run, work, self.tools.fork_point(work, run.base), fresh)
         self.tools.point_review(work, run.step_pane or run.pane)  # your comments go to whoever answers for the change
         written = []
         for name, mark in (("notes.json", ""), ("security-notes.json", "security: ")):
@@ -96,11 +104,11 @@ class Reviews:
             moved = run.judged_at and (not report.exists() or report.lstat().st_ctime_ns != run.judged_at)
             why = "it changed after the verdict was taken." if moved else ""
         else:
-            why = self._late_change(run, report) if report.exists() else ""
+            why = self._late_change(run, report, text) if report.exists() else ""
         return "" if why else text, why
 
-    def _late_change(self, run: Run, report: Path) -> str:
-        """Why a report, already read, gives no verdict, or nothing: features/second_check.md."""
+    def _late_change(self, run: Run, report: Path, text: str) -> str:
+        """Why a report, already read as `text`, gives no verdict, or nothing: features/second_check.md."""
         if report.parent.is_symlink() or report.is_symlink():
             return "it or its folder is a link."
         if report.parent.lstat().st_ino != run.folder_ino:
@@ -108,7 +116,7 @@ class Reviews:
         changed = report.lstat().st_ctime if report.exists() else 0.0  # before the transcripts, which take time to read
         if not (ended := self.tools.turn_end(Path(run.worktree), self.store.files(run), run.begun)):  # not `started_at`, which moves on once a turn's cost is logged
             return "the end of its agent's turn can't be read."
-        return "it changed after its agent ended the turn." if changed > ended else ""
+        return "it changed after its agent ended the turn." if changed > ended and hashlib.sha256(text.encode()).hexdigest() != run.noted_report else ""
 
     def _suite(self, run: Run) -> str:
         """What a second AI review is told to run: less where CI passed on the very files it reads."""
@@ -288,9 +296,11 @@ class Reviews:
         if lacks and delivery and delivery.begun <= run.begun:
             second_check.list_notes(self, delivery)
 
-    def _check_again(self, run: Run, what: str = "") -> Run:
+    def _check_again(self, run: Run, what: str = "", accept_hooks: bool = False) -> Run:
         """Ends a stopped check, so the tick starts a new one in a fresh checkout. `what` is what a person did to it."""
         delivery = self.store.load(run.repo, run.check_of) if self.store.exists(run.repo, run.check_of) else None  # first, as it raises where the file can't be read
+        if accept_hooks and run.hooks_pending:  # before the drop, which removes the checkout they're read from
+            self._accept_hooks(run)
         if what:
             self._intervened(run, what)
         if delivery:
