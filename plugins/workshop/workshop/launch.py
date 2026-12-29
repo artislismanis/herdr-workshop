@@ -132,10 +132,14 @@ def risk_for(cfg: dict[str, Any]) -> Callable[[Run], str]:
 def needs_labels_for(cfg: dict[str, Any]) -> Callable[[Run], bool]:
     return lambda run: needs_labels(cfg.get("repos", {}).get(run.repo, {}), run.work_item)
 
+def amount(value: Any) -> bool:
+    """A number, 0 or more. TOML's true is an int to Python, so it's ruled out by name."""
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0
+
 def bad_budget(cfg: dict[str, Any]) -> bool:
     """Checked at startup, as a wrong type would only fail once a step ends, outside what stops a run cleanly."""
     found = [table["max_usd"] for table in (cfg, *cfg.get("repos", {}).values()) if "max_usd" in table]
-    return any(isinstance(value, bool) or not isinstance(value, (int, float)) or not value >= 0 for value in found)
+    return not all(amount(value) for value in found)
 
 def budget_stops_for(cfg: dict[str, Any]) -> Callable[[Run], bool]:
     """A repo's budget_stop beats the top level's. False keeps the notices and never stops the run."""
@@ -826,6 +830,9 @@ class Turn:
         self.mine: Any = None
         self.since = self.held = self.waited = 0.0  # when it got the lock, then the seconds it had it and waited for it, over every take
         self.longest, self.pauses = 0.0, 0  # the longest it had the lock in one go, and how often it let go to take it again
+        self.part, self.mark = "setup", 0.0  # what runs now, and since when in this hold
+        self.spent: dict[str, float] = {}  # the seconds of each part in this hold
+        self.parts: list[tuple[str, float]] = []  # those of the longest hold, the longest first
         self.away: Callable[[], AbstractContextManager[None]] = nullcontext  # goes around each pause
 
     def take(self, patience: float = 0, say: Callable[[str], None] | None = None, saving: bool = False, waiting: Callable[[], None] | None = None) -> bool:
@@ -860,8 +867,22 @@ class Turn:
                 (self.root / HOLDER).unlink(missing_ok=True)
             self.lock.close()  # the flock goes with it
             self.lock = None
-            stretch = time.monotonic() - self.since
-            self.held, self.longest = self.held + stretch, max(self.longest, stretch)
+            end = time.monotonic()
+            self._close(end)
+            stretch = end - self.since
+            self.held += stretch
+            if stretch >= self.longest:
+                self.longest, self.parts = stretch, sorted(self.spent.items(), key=lambda one: -one[1])
+
+    def at(self, part: str) -> None:
+        """The holder moves on to this part."""
+        if self.lock:
+            self._close(time.monotonic())
+        self.part = part
+
+    def _close(self, now: float) -> None:
+        self.spent[self.part] = self.spent.get(self.part, 0.0) + now - self.mark
+        self.mark = now
 
     def pause(self) -> None:
         """Lets go, for the holder to take the lock again."""
@@ -912,6 +933,7 @@ class Turn:
             lock.close()
             return False
         self.lock, self.since = lock, time.monotonic()
+        self.mark, self.spent = self.since, {}
         (self.root / HOLDER).write_text(json.dumps({"pid": os.getpid(), "what": self.what, "since": time.time()}), encoding="utf-8")
         return True
 
@@ -948,6 +970,11 @@ def locked(root: Path, work: Callable[[], None], patience: float = 0, what: str 
         HOLDING.pop()
         turn.release()
     return True
+
+def part(name: str) -> None:
+    """Names what the holder of the lock runs next, for the log of the tick."""
+    if HOLDING:
+        HOLDING[-1].at(name)
 
 @contextmanager
 def unlocked() -> Iterator[None]:
