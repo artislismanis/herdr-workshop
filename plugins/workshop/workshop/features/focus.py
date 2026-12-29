@@ -29,7 +29,7 @@ from ..review import findings, opens
 from ..settle import SETTLED, SNOOZED, asleep
 from ..shell import ToolError, run as sh
 from ..sources import failures, make_source, needs_labels, together
-from ..store import SNAPSHOT, TICK_HEALTH, Run, read_jsonl, stamp, utc
+from ..store import SNAPSHOT, TICK_HEALTH, TOP, Run, item_runs, read_jsonl, stamp, utc
 from ..tools import owner_repo
 from ..without_me import UNREVIEWED
 from . import Command, install
@@ -37,7 +37,6 @@ from .asks import held_up
 from .hide_tokens import hide
 from .plan_clash import merged
 
-TOP = "top.json"  # {"item": "repo/key"}. focus.json is the board's
 LOST = "lost.json"  # {"repo/key": when `lost` first saw it}
 # Minutes, but for the counts `send_backs`, `rework` and `growing`
 DEFAULTS = {"send_backs": 2, "quiet": 15, "held": 10, "stopped": 10, "lost": 10, "top_item": 10, "slow_step": 30, "ready": 5, "rework": 6, "growing": 6}
@@ -249,10 +248,9 @@ def top_of(look: Look) -> tuple[str, Run | None, Run | None, int | None]:
     path = look.engine.store.root / TOP
     item = if_written(path).get("item", "")
     name, _, key = item.partition("/")
-    own = next((run for k in (key, f"prep-{key}") for run in look.runs if (run.repo, run.key) == (name, k)), None)
+    own, helpers = item_runs(look.runs, name, key)
     if not own:
         return item, None, None, None
-    helpers = [r for r in look.runs if r.repo == name and r is not own and not r.over and (r.check_of == key or r.on_a_pr and own.pr and r.pr == own.pr)]
 
     def moved(run: Run) -> float:
         return max((stamp(e["at"]) for e in look.events if e["type"] in MOVES and (e["repo"], e["key"]) == (run.repo, run.key)), default=0.0)

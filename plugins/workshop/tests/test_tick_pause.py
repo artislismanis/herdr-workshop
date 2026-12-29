@@ -59,9 +59,9 @@ class Ticks(Case):
         self.toml.write_text(f'{top}\n[repos.repo]\npath = "{self.root}"\nsource = "github"\npipeline = "delivery"\n', encoding="utf-8")
 
     def sleep(self, seconds):
-        if self.line and self.line[0][0]._try():
+        if self.line and self.line[0][0].try_take():
             turn, act, keeps = self.line.pop(0)
-            turn._leave()
+            turn.leave()
             act()
             if keeps:
                 self.stuck = True
@@ -73,8 +73,8 @@ class Ticks(Case):
     def command(self, name="command", act=lambda: None, keeps=False):
         """Another process that joins the line, and with `keeps` never lets go."""
         turn = launch.Turn(self.state)
-        turn._join()
-        self.addCleanup(turn._leave)
+        turn.join()
+        self.addCleanup(turn.leave)
         self.addCleanup(turn.release)
 
         def run():

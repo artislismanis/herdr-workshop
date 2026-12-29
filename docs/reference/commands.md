@@ -249,7 +249,7 @@ An agent can be at a prompt in its pane, such as one for a permission. herdr the
 
 `workshop reset-auto <repo> <source>`: Use it on the [auto-approve record](cost-and-trust.md#auto-approve-eligibility) of a source, such as after a revert. Yours alone: every agent is denied it.
 
-`workshop suite -- <command>`: Runs a full test suite when no other one is running on this machine. Passes on its output and exit code. The line is one for every repo and worktree, in `~/.local/state/workshop-suite`. The wait can be long, so run it in the background where the caller has a time limit. The `qa` step waits in the same line, and its time limit starts when its turn does. A full `./lint.sh` waits too, and `./lint.sh <files>` and a run of named test files don't. The `test` and `preflight` commands of a repo don't either. If the running suite starts `workshop suite` again, that one runs at once. The line is free once the command ends, even if workers it started still run.
+`workshop suite [--files] -- <command>`: Runs a full test suite when no other one is running on this machine. With `--files`, it runs named test files. They can wait for cores but never for the line. Both take [cores from the pool](#sharing-the-cores). Passes on the output and exit code of the command. The line is one for every repo and worktree, in `~/.local/state/workshop-suite`. The wait can be long, so run it in the background where the caller has a time limit. The `qa` step waits in the same line, and its time limit starts when its turn does. A full `./lint.sh` waits in that line too. `./lint.sh <files>` and the `test` and `preflight` commands of a repo don't. If the running suite starts `workshop suite` again, that one runs at once. The line is free once the command ends, even if workers it started still run.
 
 `workshop suite` checks how a command starts. It takes these starts:
 
@@ -265,6 +265,31 @@ It refuses any other start with exit code 2 and lists these. Put a suite such as
 Either stop ends only the command and the processes under it. The command you pass ends at once, so its own traps do not run. Each process under it gets up to 30 seconds to clean up. The traps of a `qa` command do run. The exit code is 192, with one line on stderr that says why. At a shell prompt, you see a paused job and exit code 147 instead. The command ends all the same. The event `suite_hung` holds the run, the program, the seconds it had the line and which limit it passed. A command that waits in silence on a remote service looks hung. Set `WORKSHOP_SUITE_IDLE` to more seconds for one of those, or to 0 to turn this stop off. `WORKSHOP_SUITE_LIMIT` sets the total limit in seconds. At 0 there is none.
 
 A `<key>` can also be `repo/key`, as the board names runs, which you need when two repos each have a run with that key.
+
+### Sharing the cores
+
+A test run through `workshop suite` takes cores from one pool first. [`test_cores`](config.md#top-level-keys) sets the size of the pool. A run keeps to its cores until the command ends, even if its workers still run.
+
+`qa`, `proof`, hidden tests and finding tests take cores by themselves. A hook refuses an agent [common and listed test commands](safety.md#an-agents-test-commands) outside `workshop suite`. Named test files run like this:
+
+```bash
+workshop suite --files -- uv run pytest -n 4 tests/test_x.py
+```
+
+- A full suite waits for 4 free cores, or fewer where fewer are open to it.
+- Named files start with 1 free core or more. They ask for the count in `-n` or `--jobs`, else 4. Inside `sh -c`, which is how `qa` runs, only the options of `pytest` and `bats` count. A `tail -n 5` there asks for nothing.
+- `-n auto` starts one worker for each core of the run. A higher `-n` or `--jobs` is cut to that count.
+- The [top item](../../plugins/workshop/workshop/features/focus.md#what-workshop-focus-says) goes first, then the rest in the order they came. While it has a live run, all others share half the pool.
+- A run inside another uses the cores of the outer one.
+- Tests in a [test copy](../../plugins/workshop/workshop/features/leftovers.md#test-copies) count for the run given to `workshop test-copy`.
+
+No time limit of a step counts a wait, but the `timeout` of an [extra reviewer](../../plugins/workshop/workshop/features/panel.md) does. The report of the step says how long the wait was. Where the files of the pool can't be used, no test starts. Workshop never stops a `--files` run for a stall or for total time.
+
+These get past part of the cap:
+
+- A script that sets its own `PYTHONPATH` can start 16 workers of `pytest` on 4 cores. The run still keeps to those cores.
+- A full path to `bats` passes the cap on `--jobs`. The run still keeps to its cores.
+- A test run in your own shell takes no cores without `workshop suite`.
 
 ### JSON output
 

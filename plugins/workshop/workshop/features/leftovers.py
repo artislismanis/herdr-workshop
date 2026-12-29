@@ -12,9 +12,9 @@ from typing import Any
 from ..engine import STOPS, Engine
 from ..events import Event, Field
 from ..session_token import ID
-from ..shell import ToolError, run as shell
+from ..shell import ToolError, git_folder, run as shell
 from ..sources import make_source
-from ..store import Run, Store, write_json
+from ..store import Run, Store, copies, note_of, write_json
 from ..tools import skipped_edits, slug, submodules
 from ..transcripts import maker_ended
 from . import Command
@@ -28,18 +28,6 @@ NOTE = ("agent", "session", "repo", "work_item")
 MOUNTS = Path("/proc/self/mountinfo")
 
 
-def folder() -> Path:
-    return Path("~/.herdr/worktrees/test-copies").expanduser()
-
-
-def note_of(copy: Path) -> Path:
-    return copy.with_name(f"{copy.name}.json")
-
-
-def _git_folder(work: Path) -> Path:
-    return Path(shell("git", "rev-parse", "--path-format=absolute", "--git-common-dir", cwd=work).strip()).resolve()
-
-
 def make(cfg: dict[str, Any], argv: list[str]) -> Path:
     """A worktree at a commit, on no branch, with a file beside it that says whose it is."""
     (repo, _, key), commit, agent = argv[1].partition("/"), argv[2], " ".join(argv[3:]).strip()
@@ -50,10 +38,10 @@ def make(cfg: dict[str, Any], argv: list[str]) -> Path:
         raise ToolError("Only a Claude session can make a test copy, as workshop removes it once that session has ended.")
     main = Path(cfg["repos"][repo]["path"]).expanduser()
     try:
-        here = Path.cwd() if _git_folder(Path.cwd()) == _git_folder(main) else main  # so HEAD is the caller's own
+        here = Path.cwd() if git_folder(Path.cwd()) == git_folder(main) else main  # so HEAD is the caller's own
     except ToolError:  # not in a repo
         here = main
-    copy = folder() / f"{slug(f'{repo}-{key}')}-{uuid.uuid4().hex[:8]}"
+    copy = copies() / f"{slug(f'{repo}-{key}')}-{uuid.uuid4().hex[:8]}"
     copy.parent.mkdir(parents=True, exist_ok=True)
     write_json(note_of(copy), dict(zip(NOTE, (agent, session, repo, key))))  # first, or a tick can take the copy for a person's
     try:
@@ -93,7 +81,7 @@ def consult(engine: Engine, cfg: dict[str, Any]) -> dict[str, Any]:
 
     over = [[run.repo, run.key] for run in runs.values() if run.stands != "working" and run.worktree and Path(run.worktree).is_dir() and closed(run.repo, run.key)]
     stays = {}
-    for copy in sorted(folder().glob("*")):
+    for copy in sorted(copies().glob("*")):
         try:
             if copy.is_dir():
                 _clear(engine, cfg, copy, runs, closed)
@@ -153,7 +141,7 @@ def _clear(engine: Engine, cfg: dict[str, Any], copy: Path, runs: dict[tuple[str
     """Removes a test copy whose agent and work item are done. Raises with why it stays."""
     note = _read_note(copy)
     repo, key = note["repo"], note["work_item"]
-    if repo not in cfg["repos"] or copy.is_symlink() or not (copy / ".git").is_file() or _git_folder(copy) != _git_folder(main := Path(cfg["repos"][repo]["path"]).expanduser()):
+    if repo not in cfg["repos"] or copy.is_symlink() or not (copy / ".git").is_file() or git_folder(copy) != git_folder(main := Path(cfg["repos"][repo]["path"]).expanduser()):
         raise ToolError("it isn't a worktree of the repo that the file beside it names")
     work_item = runs.get((repo, key))
     if not (work_item and (work_item.merged_by or work_item.how == "merged")) and not (over := closed(repo, key)):

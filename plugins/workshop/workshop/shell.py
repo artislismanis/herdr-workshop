@@ -89,11 +89,16 @@ def passes(failed: BaseException) -> bool:
     return isinstance(failed, Offline) or isinstance(failed, ToolError) and bool(PASSING.search(str(failed)))
 
 
-def limited_by(failed: BaseException | None) -> Limited | None:
-    """The used-up limit behind a failure, however it was wrapped on its way up."""
-    while failed and not isinstance(failed, Limited):
+def caused_by(failed: BaseException | None, kinds: type | tuple[type, ...]) -> Any:
+    """The error of one of `kinds` behind a failure, however it was wrapped on its way up, or None."""
+    while failed and not isinstance(failed, kinds):
         failed = failed.__cause__ or failed.__context__
     return failed
+
+
+def limited_by(failed: BaseException | None) -> Limited | None:
+    """The used-up limit behind a failure."""
+    return caused_by(failed, Limited)
 
 
 def github_held() -> bool:
@@ -294,6 +299,11 @@ def run(*argv: str, cwd: Path | str | None = None, stdin: str | None = None, env
     if meter:
         meter.answered(argv, done.stdout)
     return done.stdout
+
+
+def git_folder(work: Path) -> Path:
+    """The git folder that a checkout shares with all its worktrees, so it tells one repo from another."""
+    return Path(run("git", "rev-parse", "--path-format=absolute", "--git-common-dir", cwd=work).strip()).resolve()
 
 
 def run_json(*argv: str, cwd: Path | str | None = None, env: dict[str, str] | None = None, timeout: float | None = UNNAMED, plain_io: bool = False) -> Any:

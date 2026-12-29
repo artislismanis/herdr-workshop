@@ -12,6 +12,7 @@ plugins/workshop/tests/test_events.py
 plugins/workshop/tests/test_feature_commands.py
 plugins/workshop/tests/test_features.py
 plugins/workshop/tests/test_finding_1315_principal_folder.py
+plugins/workshop/tests/test_fresh_read_older_checks.py
 plugins/workshop/tests/test_fresh_read_stop_lists.py
 plugins/workshop/tests/test_github_limit.py
 plugins/workshop/tests/test_isolation.py

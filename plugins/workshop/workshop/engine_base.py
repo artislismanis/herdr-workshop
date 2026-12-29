@@ -212,7 +212,7 @@ def step_prompt(run: Run, step: dict[str, Any], method: str, fills: dict[str, st
     if tests is not None:  # None keeps the mark, so the engine can see what the text asks for
         text = text.replace("{tests}", tests)  # before the fills, as it has marks of its own
     text += told
-    if run.heed_note and "feedback.md" not in text:
+    if run.heed_note and step["id"] != "restack" and "feedback.md" not in text:
         sent = {PERSON: MIXED_SENT if mixed else PERSON_SENT, PRINCIPAL: PRINCIPAL_SENT}
         text += f"\n\n{sent.get(run.sender_who, PLAIN_SENT)}"
     if holds_principal_words(records):
@@ -354,8 +354,8 @@ def holds_principal_words(folder: str, *names: str) -> bool:
 
 
 # Every prompt that speaks of a full suite holds this line, so one swap covers them all.
-FULL_SUITE = "Run a full test suite or a full lint as `workshop suite -- <command>`. Only one then runs at a time on this machine. Put `cd` and variables before `workshop`. The wait can pass the time limit of one Bash call. So run it in the background and wait for it to end. Named test files need no wrapper."
-NAMED_TESTS = "Never run the full test suite or a full lint on this machine, whatever else here or in the repo's docs tells you to: CI runs them all on the PR. Where you're told to run the repo's checks, run the test files that cover the change, by name."
+FULL_SUITE = "Run a full test suite or a full lint as `workshop suite -- <command>`. Only one then runs at a time on this machine. Put `cd` and variables before `workshop`. The wait can pass the time limit of one Bash call. So run it in the background and wait for it to end. Run named test files as `workshop suite --files -- <command>`. That can wait for cores, so run it in the background too."
+NAMED_TESTS = "Never run the full test suite or a full lint on this machine, whatever else here or in the repo's docs tells you to: CI runs them all on the PR. Where you're told to run the repo's checks, run the test files that cover the change, by name, as `workshop suite --files -- <command>`."
 
 OWN_TESTS = (
     "Run a small set of tests. These are the ones you wrote or changed, and any a report says failed. "
@@ -364,17 +364,25 @@ OWN_TESTS = (
     "A line on how to run a full suite does not ask you to run one."
 )
 
+# The guard on an agent's test calls refuses these commands outside the pool of cores: docs/reference/safety.md, "An agent's test commands".
+IN_POOL = (
+    "Run each test command listed below as `workshop suite --files -- <command>`. Put `cd`, variables and `timeout` before `workshop`. "
+    "Where the wrapper refuses the command, put it in a script in your scratchpad and give `bash <script>` as the command. "
+    "It can wait for cores, so run it in the background and wait for it to end."
+)
 
 WHOLE_REPO = (
     "Before you end a turn in which you changed files, also run the command below from the repo root. "
-    "Its tests read the whole repo, so a change anywhere can break them. It is no full suite, so run it as written, with no wrapper. "
-    "It can outlast the time limit of one Bash call. So run it in the background and wait for it to end."
+    "Its tests read the whole repo, so a change anywhere can break them. It is no full suite, so don't leave it to CI. "
+    "It can outlast the time limit of one Bash call."
 )
 
 
 def own_tests(commands: dict[str, Any]) -> str:
     """The builder's limit on tests, with the repo's `touched` and `whole_repo` commands as the config has them."""
     said = OWN_TESTS
+    if commands.get("touched") or commands.get("whole_repo"):
+        said += f"\n\n{IN_POOL}"
     if touched := commands.get("touched"):
         listed = "\n".join(f"- `{pattern}`: `{command}`" for pattern, command in touched.items())
         said += f"\n\nRun them with these commands, from the repo root. Change only `{{files}}`: put the test files of this set there. Give each command those that match its pattern:\n\n{listed}"
