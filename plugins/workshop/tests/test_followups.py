@@ -63,6 +63,19 @@ class Followups(Case):
         self.store.event(run, "merged", by="someone", approved=True)
         return run
 
+    def on_a_pr(self, key="pr-1", held=("2",), ledger=None, origin="DE-1"):
+        """A reply run on the PR of `origin`, which held these findings back. The PR has merged."""
+        run = Run(repo="repo", key=key, repo_path=str(self.root), base="main", pipeline=to_draft(), replying=True, stands="finished", left_as="merged")
+        self.store.save(run)
+        found = ledger or {"1": ("pre-existing", "open"), "2": ("pre-existing", "open")}
+        findings.save(self.store.record(run, findings.FILE), {k: {"id": k, "kind": kind, "summary": f"Finding {k}", "files": [], "step": "ai-review", "outcome": out} for k, (kind, out) in found.items()})
+        findings.save(self.store.files(run) / findings.OLD_FAULTS, [{"finding": k, "step": "ai-review", "id": k, "summary": f"Finding {k}", "origin": origin} for k in held])
+        self.store.event(run, "ended", state="merged")
+        return run
+
+    def drafted(self):
+        return [(g["key"], d["finding"]) for g in self.listing() for d in g["drafts"] if d["state"] == "waiting"]
+
     def tick(self, *replies, cfg=CFG):
         self.tools.replies.extend(json.dumps(r) for r in replies)
         done = consult_operator(self.engine, cfg)
@@ -91,6 +104,58 @@ class Followups(Case):
         self.tick(TWO)
         self.assertEqual(len(self.tools.asked), 1)
         self.assertEqual(len(self.listing()[0]["drafts"]), 2)
+
+    def test_a_run_on_a_pr_gives_a_draft_for_what_it_held_back_alone_beside_the_first_run(self):
+        self.merged()
+        self.on_a_pr()
+        self.tick(TWO, {"drafts": [draft("pr-1:1"), draft("pr-1:2")]})
+        self.assertEqual(self.drafted(), [("DE-1", "1"), ("DE-1", "2"), ("DE-1", "pr-1:2")])
+        with mock.patch.object(self.engine, "outlet") as outlet:
+            outlet.return_value.rating.return_value = ["size:S", "risk:low"]
+            outlet.return_value.hand_on_new.return_value = "DE-2"
+            followups.decide(self.engine, CFG, "file", ["3"])
+        self.assertEqual(outlet.return_value.hand_on_new.call_args.args[0], "DE-1")  # a tracker knows no `pr-1`
+
+    def test_a_file_of_a_run_on_a_pr_that_cant_be_read_keeps_its_fault_for_a_later_tick(self):
+        for name in ("run", "ledger", "held"):
+            with self.subTest(name):
+                self.setUp()
+                run = self.on_a_pr()
+                self.merged()
+                path = {"run": self.store.path("repo", "pr-1"), "ledger": self.store.record(run, findings.FILE), "held": self.store.files(run) / findings.OLD_FAULTS}[name]
+                whole = path.read_text(encoding="utf-8")
+                path.write_text("{", encoding="utf-8")
+                self.tick(TWO)
+                self.assertEqual((self.drafted(), followups.read_state(self.engine)["looked"]), ([("DE-1", "1"), ("DE-1", "2")], ["repo/DE-1"]))
+                path.write_text(whole, encoding="utf-8")
+                self.tick({"drafts": [draft("pr-1:2")]})
+                self.assertEqual(self.drafted()[2:], [("DE-1", "pr-1:2")])
+
+    def test_what_an_earlier_round_on_the_pr_held_back_is_drafted_too(self):
+        run = self.on_a_pr(ledger={"2": ("pre-existing", "open"), "3": ("pre-existing", "open")}, held=("2", "3"))
+        for path in (self.store.record(run, findings.FILE), self.store.files(run) / findings.OLD_FAULTS):
+            self.engine._keep_earlier(path)
+        findings.save(self.store.record(run, findings.FILE), {"2": {"id": "2", "kind": "pre-existing", "summary": "Another", "files": [], "step": "ai-review", "outcome": "open"}, "3": {"id": "3", "kind": "pre-existing", "summary": "Finding 3", "files": [], "step": "ai-review", "outcome": "fixed"}})
+        findings.save(self.store.files(run) / findings.OLD_FAULTS, [{"finding": "2", "step": "ai-review", "id": "2", "summary": "Another", "origin": "DE-1"}])
+        self.assertEqual({k: e["summary"] for k, e in followups.due(self.engine, run, {}).items()}, {"pr-1:2": "Another", "pr-1:2:findings-1": "Finding 2"})
+
+    def test_a_second_look_at_any_merge_changes_nothing(self):
+        random = Random(1623)
+        for case in range(60):
+            with self.subTest(case=case):
+                self.setUp()
+                ids = ("1", "2", "3")
+                found = lambda: {k: (random.choice(("pre-existing", "note", "blocking")), random.choice(("open", "accepted", "fixed"))) for k in ids}  # noqa: E731
+                first, second, held = found(), found(), [k for k in ids if random.random() < 0.6]
+                for make in random.sample([lambda: self.merged(ledger=first), lambda: self.on_a_pr(held=held, ledger=second)], 2):
+                    make()
+                want = [("DE-1", k) for k in ids if first[k] in (("pre-existing", "open"), ("note", "accepted"))] + [("DE-1", f"pr-1:{k}") for k in held if second[k] == ("pre-existing", "open")]
+                every = {"drafts": [draft(f"{at}{k}") for at in ("", "pr-1:") for k in ids]}
+                self.tick(every, every)
+                self.assertCountEqual(self.drafted(), want)
+                asked, state = len(self.tools.asked), followups.read_state(self.engine)
+                self.assertEqual(self.tick(every, every), [])
+                self.assertEqual((len(self.tools.asked), followups.read_state(self.engine)), (asked, state))
 
     def test_a_draft_that_repeats_an_open_work_item_is_left_out_but_an_unknown_key_is_offered(self):
         self.tracker.open = ["DE-9"]
