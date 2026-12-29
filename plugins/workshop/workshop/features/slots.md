@@ -8,7 +8,7 @@
 
 A tick looks at the slots once it has started what it can. It logs a `slots` event when the answer changes. The minutes are as exact as the time between ticks. A slot that frees and fills between two ticks counts as full.
 
-The first held work item that isn't blocked gives the reason. A queue a tick can't read gives one too. At `max_open_prs`, the saved links say what is blocked.
+The first held work item that isn't blocked gives the reason. A queue a tick can't read gives one too. At `max_open_prs`, saved links from GitHub and Jira say what is blocked.
 
 A `held` event with a `blocked by` reason counts as `blocked`. A ready work item can have waited behind it.
 

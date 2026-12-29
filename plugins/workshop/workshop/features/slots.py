@@ -17,15 +17,22 @@ GAP = 30 * 60  # seconds with no tick after which nobody knows if a slot was fre
 DAYS = 14  # the days the text lists, as `--json` has them all
 
 
+def linked(snapshot: dict[str, Any]) -> dict[str, Any]:
+    """The saved backlog with the Jira blockers among its links. Only `look` uses it, so the order of the queue stays the same."""
+    repos = snapshot.get("repos", {})
+    return snapshot | {"repos": {name: held | {"links": held.get("links", {}) | {item["key"]: [{"key": key} for key in item["blockers"]] for item in held.get("items", []) if "blockers" in item}} for name, held in repos.items()}}
+
+
 def look(engine: Engine, cfg: dict[str, Any]) -> tuple[str, str]:
     """The slots as a tick leaves them. A limit is named without its figures, or each tick would log a new reason."""
     active = len(running(engine))
     if active >= cfg.get("max_active", 2):
         return "full", ""
     limits = {"usage limits": engine.throttle.hold_new(active), "max_waiting": your_pile(engine, cfg), "max_load": load_held(cfg)}
-    queue = functools.cache(lambda: queue_of(engine, cfg))
+    snapshot = engine.store.read(SNAPSHOT)
+    queue = functools.cache(lambda: queue_of(engine, cfg, linked(snapshot)))
     if holding := [name for name, held in limits.items() if held]:
-        repos = engine.store.read(SNAPSHOT).get("repos", {})
+        repos = snapshot.get("repos", {})
         queued = ((name, item["key"]) for name in cfg["repos"] for item in repos.get(name, {}).get("items", []) if item["column"] == "queued")
         waiting = [f"{name}/{key}" for name, key in queued if not engine.store.exists(name, key) and not being_prepared(engine, name, key)]
         if not waiting:
