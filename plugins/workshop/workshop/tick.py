@@ -878,20 +878,25 @@ def keep_tick(engine: Engine, failed: Exception | None = None) -> None:
         print(f"workshop: can't save how the tick ended: {type(unsaved).__name__}: {unsaved}")
 
 @contextmanager
-def keeps_health(engine: Engine) -> Iterator[list[bool]]:
+def keeps_health(engine: Engine, cfg: dict[str, Any], root: Path) -> Iterator[list[bool]]:
     """Saves how the tick inside it ended. A tick that adds nothing to the list and raises nothing saves nothing."""
+    from .features import install  # here, as features load this module
+
+    commit = install.began(cfg)
     got_through: list[bool] = []
     try:
         yield got_through
     except Exception as failed:
         keep_tick(engine, failed)
+        install.ended(engine, root, commit, failed)
         raise
     if got_through:
         keep_tick(engine)
+        install.ended(engine, root, commit)
 
 def timed_tick(engine: Engine, cfg: dict[str, Any], root: Path) -> None:
     """Reads that change nothing run outside the lock, so what you ask for meanwhile waits less. The board polls after, even when the workshop is full. Nothing runs while a host doesn't resolve."""
-    with ends_on_sigterm(), keeps_health(engine) as got_through:
+    with ends_on_sigterm(), keeps_health(engine, cfg, root) as got_through:
         # Outside the lock, as a lookup has no timeout of its own.
         if name_check(engine, cfg):
             return

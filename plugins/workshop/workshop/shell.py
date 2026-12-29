@@ -89,11 +89,16 @@ def passes(failed: BaseException) -> bool:
     return isinstance(failed, Offline) or isinstance(failed, ToolError) and bool(PASSING.search(str(failed)))
 
 
-def limited_by(failed: BaseException | None) -> Limited | None:
-    """The used-up limit behind a failure, however it was wrapped on its way up."""
-    while failed and not isinstance(failed, Limited):
+def caused_by(failed: BaseException | None, kinds: type | tuple[type, ...]) -> Any:
+    """The error of one of `kinds` behind a failure, however it was wrapped on its way up, or None."""
+    while failed and not isinstance(failed, kinds):
         failed = failed.__cause__ or failed.__context__
     return failed
+
+
+def limited_by(failed: BaseException | None) -> Limited | None:
+    """The used-up limit behind a failure."""
+    return caused_by(failed, Limited)
 
 
 def github_held() -> bool:

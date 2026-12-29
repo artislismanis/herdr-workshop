@@ -97,6 +97,37 @@ You get one notice with the commit and the reason. The log gets one `check_faile
 
 The tick leaves a commit marked as failed alone until `main` has a newer one. You can still try it with `workshop update`. [`workshop focus`](focus.md#the-lines-worst-first) gives the reason [in quotes](principal_wait.md#quotes-mark-text-from-an-agent), cut at 500 characters.
 
+### Two crashes in a row
+
+A fault can first show after the install. Workshop goes back once two ticks crash in a row on a commit the tick installed. It installs the newest earlier commit that had a good tick. With none on record, it installs the one that was in place before.
+
+A good tick starts the count again. These leave the count as it is:
+
+- A `ToolError` or an `OSError`, such as a failed command or a full disk
+- A `Stop`, a `PipelineError`, a time limit or an answer that is no JSON
+- Any error raised from one of those, or while handling one
+- A tick with no lock or no DNS
+
+You get one notice with both commits and the error. The log gets one `check_failed` event. On the way back, the tick marks the bad commit as failed. A newer failed commit on `main` keeps that mark instead.
+
+### When the commit stays
+
+A crashed tick still tries a newer `main` first. Where that installs, nothing goes back. Nothing goes back either where you moved the clone. Where the lock stays taken, the next crash tries again.
+
+Workshop goes back once for each install by the tick. It leaves a commit from `workshop update` or a pull by hand. It also leaves one with no record that the tick installed it.
+
+The bad commit also stays where the older one can't read the run files. Going back can fail too, and the notice then names the commit in place. Workshop tries neither case again.
+
+The count is in `workshop-tick-crashes.json`. Where that file is damaged or can't be written, the crash doesn't count.
+
+### What two crashes can't catch
+
+- A fault that stops workshop before the tick starts. The doctor looks for that during the install.
+- A fault in the code that goes back. That code comes from the bad commit.
+- A fault the tick catches for one run or one feature.
+- A crash of the board, `advance` or any other command.
+- A state file whose meaning changed. The older commit can misread it, as workshop checks only run files.
+
 ### A cut-off install
 
 The tick marks the commit in `workshop-install-failed.json` before the clone moves. A stopped machine or a killed tick leaves that mark.
