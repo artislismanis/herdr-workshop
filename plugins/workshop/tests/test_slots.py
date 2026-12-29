@@ -3,6 +3,7 @@
 import isolation  # noqa: F401
 import contextlib
 import io
+import random
 import sys
 import tempfile
 import time
@@ -137,7 +138,7 @@ class Slots(unittest.TestCase):
     def test_a_look_says_if_a_ready_work_item_waits_and_why(self):
         self.assertEqual(slots.look(self.engine, self.cfg), ("empty", ""))
         self.store.write("skipped.json", {"a/2": "blocked by #3.", "a/4": "other"})
-        self.assertEqual(slots.look(self.engine, self.cfg), ("held", "a/2: blocked by #3."))
+        self.assertEqual(slots.look(self.engine, self.cfg), ("held", "a/4: other"))
         self.engine.throttle.hold_new.return_value = "47% used"
         self.assertEqual(slots.look(self.engine, self.cfg), ("empty", ""))
         self.poll(a="")
@@ -145,6 +146,47 @@ class Slots(unittest.TestCase):
         self.run_file("1", stands="wait")
         self.run_file("2", stands="working")
         self.assertEqual(slots.look(self.engine, self.cfg), ("full", ""))
+
+    def test_a_queue_of_only_blocked_work_items_reads_blocked(self):
+        self.store.write("skipped.json", {"a/2": "blocked by #3.", "b/4": "blocked by ABC-1, ABC-2."})
+        self.assertEqual(slots.look(self.engine, self.cfg), ("blocked", ""))
+        self.store.write("skipped.json", {"a/2": "blocked by #3.", "a/queue": "no answer"})
+        self.assertEqual(slots.look(self.engine, self.cfg), ("held", "a/queue: no answer"))
+
+    def test_a_blocked_work_item_at_the_open_pr_cap_reads_blocked(self):
+        self.store.write("skipped.json", {"a/2": "1 open PRs, at max_open_prs"})
+        self.assertEqual(slots.look(self.engine, self.cfg), ("held", "a/2: 1 open PRs, at max_open_prs"))
+        self.store.write(SNAPSHOT, {"repos": {"a": {"items": [], "links": {"2": [{"key": "3"}]}}}})
+        self.assertEqual(slots.look(self.engine, self.cfg), ("blocked", ""))
+
+    def test_an_older_held_look_at_a_blocked_work_item_counts_as_blocked(self):
+        looks = [("held", "a/2: blocked by #3."), ("blocked", ""), ("held", "a/4: other"), ("empty", "")]
+        events = [{"type": "slots", "at": f"2026-12-23T12:{n}0:00Z", "state": state, "reason": reason, "gap": 0} for n, (state, reason) in enumerate(looks)]
+        events.append({"type": "slots", "at": "2026-12-23T12:40:00Z", "state": "full", "reason": "", "gap": 0})
+        self.assertEqual(slots.figures(events), {"2026-12-23": {"empty": 10.0, "blocked": 20.0, "held": {"a/4: other": 10.0}}})
+        self.assertIn("  2026-12-23: 10 with the queue empty, 20 with each work item blocked, 10 while a ready work item waited", slots.stats_lines(events))
+
+    def test_each_free_minute_goes_to_exactly_one_state(self):
+        rng = random.Random(1665)
+        looks = [("full", ""), ("empty", ""), ("blocked", ""), ("held", "max_load"), ("held", "a/2: blocked by #3."), ("held", "a/4: other")]
+        for _ in range(200):
+            at, events, free = NOON, [], {}
+            for _ in range(rng.randint(2, 12)):
+                state, reason = rng.choice(looks)
+                gap, lasts = rng.choice((0, 0, 60 * rng.randint(31, 600))), rng.randint(1, 900)
+                events.append({"type": "slots", "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(at + gap)), "state": state, "reason": reason, "gap": gap})
+                at += gap
+                for minute in range(lasts if state != "full" else 0):
+                    day = time.strftime("%Y-%m-%d", time.gmtime(at + minute * 60))
+                    free[day] = free.get(day, 0) + 1
+                at += lasts * 60
+            # The last look ends the one before it, and has no minutes of its own.
+            last = events[-1]
+            if last["state"] != "full":
+                for minute in range(lasts):
+                    free[time.strftime("%Y-%m-%d", time.gmtime(at - (lasts - minute) * 60))] -= 1
+            found = {day: spent["empty"] + spent["blocked"] + sum(spent["held"].values()) for day, spent in slots.figures(events).items()}
+            self.assertEqual(found, {day: minutes for day, minutes in free.items() if minutes}, events)
 
     def test_a_tick_records_the_slots(self):
         names = ("advance_all", "ask_operator", "check_work_items", "check_approvals", "finish_merges", "watch_prs", "check_outcomes", "start_reviews", "check_chat", "start_ready", "start_sweeps", "note_herdr")
@@ -172,10 +214,10 @@ class Slots(unittest.TestCase):
         events = self.store.history()
         events[-1]["at"] = "2026-12-23T12:20:00Z"
         self.assertEqual([(e["state"], e["gap"]) for e in events], [("empty", 0), ("held", 0), ("full", 0), ("empty", 4200), ("full", 0)])
-        found = {"2026-12-22": {"empty": 60.0, "held": {}}, "2026-12-23": {"empty": 80.0, "held": {"max_load": 90.0}}}
+        found = {"2026-12-22": {"empty": 60.0, "blocked": 0, "held": {}}, "2026-12-23": {"empty": 80.0, "blocked": 0, "held": {"max_load": 90.0}}}
         self.assertEqual(slots.figures(events), found)
         self.assertEqual(stats_data(events)["free_slots"], found)
-        self.assertIn("  2026-12-23: 80 with the queue empty, 90 while a ready work item waited\n    90 max_load", stats(events))
+        self.assertIn("  2026-12-23: 80 with the queue empty, 0 with each work item blocked, 90 while a ready work item waited\n    90 max_load", stats(events))
 
     def test_a_log_with_no_look_has_no_minutes(self):
         self.assertEqual((slots.figures([]), slots.stats_lines([])), ({}, []))

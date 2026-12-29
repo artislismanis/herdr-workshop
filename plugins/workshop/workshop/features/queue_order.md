@@ -44,4 +44,4 @@ A tick asks GitHub or Jira for the links before each start. The order and the te
 
 One call reads a hundred open work items. A look reads the newest 200 at most. Where the read fails, the last links stay.
 
-Workshop saves no links for Jira. The board shows a Jira wait once a tick skips the work item. Jira links leave the order of the queue as it was.
+On Jira, workshop reads and saves the blockers with the backlog. The count of [free slots](slots.md) alone uses them. The board shows a Jira wait once a tick skips the work item. Jira links leave the order of the queue as it was.

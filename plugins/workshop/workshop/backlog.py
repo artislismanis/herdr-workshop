@@ -101,7 +101,7 @@ def poll(cfg: dict[str, Any], store: Store, clock: Callable[[], float] = time.ti
     for name, repo in cfg["repos"].items():
         try:
             source = make_source(name, repo, cfg.get("jira", {}))
-            found = [{"key": i.key, "title": i.title, "url": i.url, "column": column(i, labels)} | ({"priority": True} if PRIORITY in i.labels else {}) | ({"unrated": True} if i.queued and needs_labels(repo, i.key) and PrepareSource(source, labels).missing(i.labels) and takes_labels(source, i.key) else {}) | ({"analysis": True} if labels.get("analysis", "analysis") in i.labels else {}) | rated(source, labels, i) for i in source.backlog()]
+            found = [{"key": i.key, "title": i.title, "url": i.url, "column": column(i, labels)} | ({"priority": True} if PRIORITY in i.labels else {}) | ({"unrated": True} if i.queued and needs_labels(repo, i.key) and PrepareSource(source, labels).missing(i.labels) and takes_labels(source, i.key) else {}) | ({"analysis": True} if labels.get("analysis", "analysis") in i.labels else {}) | rated(source, labels, i) | ({"blockers": i.blockers} if i.blockers else {}) for i in source.backlog()]
             failed = failures(source)  # of a repo's several sources, each that couldn't be read keeps its last good list
             found += [item for item in before.get(name, {}).get("items", []) if item["key"].partition(":")[0] in failed]
             links = links_of(source, name, before.get(name, {}).get("links", {}))
