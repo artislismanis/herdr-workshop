@@ -113,7 +113,7 @@ class Together:
             self.store.event(run, "check_failed", reason=f"checks beside the reviews: {failed}")
             return ""
         if answer == "no":
-            self._write_red(run, ci, checks, needed)
+            self._write_red(run, ci, ours, checks, needed)
             self.store.event(run, "step", step=ci["id"], state="done", verdict="FAILED", beside=True)
             return "failed"
         if findings and answer == "later":

@@ -2,6 +2,7 @@
 import isolation  # noqa: F401
 import contextlib
 import io
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -26,6 +27,11 @@ def check(name, state="SUCCESS", link=RUN):
 
 NEEDED = check("test")
 RED = check("evals", "FAILURE", OTHER_RUN)
+BESIDE = "https://github.com/o/r/actions/runs/7/job/9"  # another job of the same run
+THIRD_RUN = "https://github.com/o/r/actions/runs/11/job/12"
+STOPPED = check("deploy", "CANCELLED", OTHER_RUN)
+CANCELLED = "- Cancelled, though main doesn't require it"
+FAILED = "- Failed, though main doesn't require it"
 
 
 class OptionalChecks(Case):
@@ -51,10 +57,14 @@ class OptionalChecks(Case):
         return [e[field] for e in self.engine.store.history() if e.get("held_as", e["type"]) == kind]
 
     def assert_done(self, run, *named):
+        self.assert_left(run, *(f"- Failed, though main doesn't require it{note}: {name} {link}" for name, link, note in named))
+
+    def assert_left(self, run, *lines):
+        """Passed, with these lines in the report of `ci`, the handover and what reached the work item."""
         self.assertEqual((run.stands, self.report(run).strip().splitlines()[-1]), ("finished", "VERDICT: PASS"))
         handover = self.engine.handover(run)
         said = [line for line in handover.splitlines() if "doesn't require it" in line]
-        self.assertEqual(said, [f"- Failed, though main doesn't require it{note}: {name} {link}" for name, link, note in named])
+        self.assertEqual(said, list(lines))
         for line in said:
             self.assertIn(line, self.report(run))
             self.assertIn(line, self.source.reports[-1])
@@ -268,6 +278,78 @@ class OptionalChecks(Case):
             self.tools.heads[0] = "b" * 40  # someone pushed, and you pulled it
             watch_prs(self.engine, cfg)
             self.assertEqual(fix.call_count, 1)
+
+    def test_a_run_with_only_cancelled_checks_is_left_alone(self):
+        run = self.seen(NEEDED, STOPPED, check("docs", "CANCELLED", BESIDE))
+        self.assertEqual(self.tools.reruns, [])
+        self.assert_left(run, f"{CANCELLED} (not rerun): deploy {OTHER_RUN}", f"{CANCELLED} (not rerun): docs {BESIDE}")
+
+    def test_a_cancelled_one_beside_a_failed_one_shares_its_one_rerun(self):
+        checks = (NEEDED, check("lint", "FAILURE", BESIDE), STOPPED)
+        run = self.seen(*checks, run=self.seen(*checks))
+        self.assertEqual(self.tools.reruns, [[BESIDE, OTHER_RUN]])
+        self.assert_left(run, f"{FAILED}: lint {BESIDE}", f"{CANCELLED}: deploy {OTHER_RUN}")
+
+    def test_only_the_run_with_a_failed_check_is_rerun(self):
+        self.seen(NEEDED, RED, check("deploy", "CANCELLED", THIRD_RUN))
+        self.assertEqual(self.tools.reruns, [[OTHER_RUN]])
+
+    def test_a_cancelled_required_one_goes_back_with_no_rerun(self):
+        self.assert_went_back(self.seen(check("test", "CANCELLED"), STOPPED))
+
+    def test_a_failed_report_says_a_cancelled_optional_one_had_no_rerun(self):
+        run = self.seen(check("test", "FAILURE"), STOPPED)
+        self.assert_went_back(run)
+        self.assertEqual([line for line in self.report(run).splitlines() if "require" in line], [f"{CANCELLED} (not rerun): deploy {OTHER_RUN}"])
+
+    def test_a_rerun_you_cancel_gets_no_second_one(self):
+        run = self.seen(NEEDED, check("evals", "CANCELLED", OTHER_RUN), run=self.seen(NEEDED, RED))
+        self.assertEqual(self.tools.reruns, [[OTHER_RUN]])
+        self.assert_left(run, f"{CANCELLED}: evals {OTHER_RUN}")
+
+    def test_a_cancelled_one_takes_nothing_from_another_run_with_its_name(self):
+        stopped = check("evals", "CANCELLED", THIRD_RUN)
+        for why, failed in (("", ""), (" (not rerun: too old)", "too old")):
+            with self.subTest(refused=failed):
+                self.setUp()
+                asked = []
+
+                def rerun(work, links):
+                    asked.append(links)
+                    if failed:
+                        raise ToolError(failed)
+
+                self.tools.rerun_checks = rerun
+                run = self.seen(NEEDED, RED, stopped)
+                if not failed:  # a refusal leaves nothing to wait for
+                    run = self.seen(NEEDED, RED, stopped, run=run)
+                self.assertEqual(asked, [[OTHER_RUN]])
+                self.assert_left(run, f"{FAILED}{why}: evals {OTHER_RUN}", f"{CANCELLED} (not rerun): evals {THIRD_RUN}")
+
+    def test_a_refused_rerun_gives_the_cancelled_one_its_reason(self):
+        self.tools.rerun_checks = mock.Mock(side_effect=ToolError("too old"))
+        run = self.seen(NEEDED, check("lint", "FAILURE", BESIDE), STOPPED)
+        self.assert_left(run, f"{FAILED} (not rerun: too old): lint {BESIDE}", f"{CANCELLED} (not rerun: too old): deploy {OTHER_RUN}")
+
+    def test_at_the_time_limit_a_cancelled_one_is_named_and_the_run_finishes(self):
+        run = self.seen(NEEDED, STOPPED, check("slow", "IN_PROGRESS"), seconds=61 * 60)
+        self.assert_left(run, f"{CANCELLED} (not rerun): deploy {OTHER_RUN}")
+
+    def test_a_saved_run_with_only_names_goes_by_name(self):
+        for later in ((), (check("late", "FAILURE", THIRD_RUN),)):  # one that fails after the upgrade is still rerun
+            with self.subTest(later=later):
+                self.setUp()
+                run = self.seen(NEEDED, RED)
+                saved = self.engine.store.path(run.repo, run.key)
+                old = json.loads(saved.read_text(encoding="utf-8"))
+                del old["reran_runs"]
+                saved.write_text(json.dumps(old), encoding="utf-8")
+                checks = (NEEDED, check("evals", "CANCELLED", OTHER_RUN), *later)
+                run = self.seen(*checks, run=self.engine.store.load(run.repo, run.key))
+                if later:
+                    run = self.seen(*checks, run=run)
+                self.assertEqual(len(self.tools.reruns), 1 + len(later))
+                self.assert_left(run, f"{CANCELLED}: evals {OTHER_RUN}", *(f"{FAILED}: late {THIRD_RUN}" for _ in later))
 
 
 if __name__ == "__main__":
