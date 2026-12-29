@@ -273,7 +273,7 @@ class Interventions:
         self._leave_edit(old)
         for step in run.pipeline["steps"]:
             report = self._report(run, step)
-            self._set_unfinished_aside(run, step, old.cut_report == step["id"])
+            self._set_unfinished_aside(old, step, old.cut_report == step["id"])  # `old`, as a save of `run` would lose the worktree
             self._keep_earlier(report)
             for suffix in (".exit", ".preflight"):
                 report.with_suffix(suffix).unlink(missing_ok=True)
@@ -435,8 +435,10 @@ class Interventions:
         run.ended(step["id"], "passed by hand")
         if _sorts_findings(step):
             try:
-                self._restore_proof(run)  # a pass can land while a finding's test runs
-                self._put_by(run, step)
+                try:
+                    self._restore_proof(run)  # a pass can land while a finding's test runs
+                finally:
+                    self._put_by(run, step)
                 self._record_findings(run, step, "waved", self._said(note or "passed by hand"), theirs=note)
                 self._forget_tests(run, step)
             except STOPS as failed:  # the numbers never stop a pass
@@ -903,7 +905,10 @@ class Interventions:
             self._log_answer(run, "rejected")
         by = gate["id"] if gate else run.current["id"] if stopped and run.current else "your-review"
         fixing = stopped and what == "retry" and to == fix_step(run)
-        found = [one["id"] for one in (run.current, *self._held_reviews(run, by)) if self._report(run, one).exists()] if fixing else []  # the reviews whose findings go along, as after their own verdicts
+        reviews = [run.current, *self._held_reviews(run, by)] if fixing else []
+        for one in reviews:
+            self._put_by(run, one)
+        found = [one["id"] for one in reviews if self._report(run, one).exists()]  # the reviews whose findings go along, as after their own verdicts
         if stopped:
             read = work_item_copy.live(work_item_copy.covered(self.store, run, self.source_for(run)), run.key)  # before anything changes, so a work item that can't be read leaves the run as it was
             if afresh:

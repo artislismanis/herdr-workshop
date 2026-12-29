@@ -73,8 +73,12 @@ class Reviews:
         # A PR shows what GitHub shows: against where it branched, not against wherever its base has got to.
         files = self.tools.open_review(run.pane, work, self.tools.fork_point(work, run.base), fresh)
         self.tools.point_review(work, run.step_pane or run.pane)  # your comments go to whoever answers for the change
-        written = []
+        from .features import pre_existing  # here, as feature files are imported late
+
+        written, private = [], _review_files(run.current)[0] if run.current and pre_existing.withheld(self, run) else ""
         for name, mark in (("notes.json", ""), ("security-notes.json", "security: ")):
+            if name == private:
+                continue
             notes = kept / name
             if not notes.exists() and not run.on_a_pr:  # a re-review that stopped leaves only the earlier rounds'. A PR's could be posted again.
                 notes = max(self._numbered(notes).items(), default=(0, notes))[1]

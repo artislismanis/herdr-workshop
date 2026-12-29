@@ -90,11 +90,28 @@ def save(engine: Engine, run: Run, new: dict[str, Any], same: Callable[[str], bo
                 entry["told"] = True
 
 
+def summaries(store: Store, repo: str) -> set[str]:
+    """Each summary a fault of this repo was found under."""
+    return {words for entry in load(store) if entry["repo"] == repo for words in (entry["summary"], *(summary for summary, _ in entry["also"]))}
+
+
+def record(engine: Engine, run: Run, step: dict[str, Any]) -> list[dict[str, Any]]:
+    """What the checks of this review saved. A damaged file counts as empty, so its faults still leave the report: "A damaged `checked.json`" in pre_existing.md."""
+    try:
+        return _review_record(engine.store.files(run), step)[1]
+    except (OSError, ValueError):
+        return []
+
+
+def clear_notes(engine: Engine, run: Run, step: dict[str, Any]) -> None:
+    if (notes := engine.store.files(run) / _review_files(step)[0]).exists():
+        notes.write_text("[]\n", encoding="utf-8")
+
+
 def quiet(engine: Engine, run: Run, step: dict[str, Any], text: str, gone: set[str]) -> str:
     """The report without these findings and without its free text, which can hint at them. The line notes, the copies of the tests and the output of their runs go too."""
     files = engine.store.files(run)
-    if (notes := files / _review_files(step)[0]).exists():
-        notes.write_text("[]\n", encoding="utf-8")
+    clear_notes(engine, run, step)
     for id in gone:
         key = record_key(step, id)
         engine._forget_copy(run, key)
@@ -114,7 +131,7 @@ def quiet(engine: Engine, run: Run, step: dict[str, Any], text: str, gone: set[s
     }
     said = [f"## {title}\n\n{part}".rstrip() for title, part in parts.items() if part or title == "Findings"]
     left = "\n\n".join([*said, *(f"VERDICT: {word}" for word in verdicts(text)[-1:])]) + "\n"
-    return drop_findings(left, [d for d in _review_record(files, step)[1] if "reason" in d])
+    return drop_findings(left, [d for d in record(engine, run, step) if "reason" in d])
 
 
 def show(store: Store, as_json: bool) -> str:

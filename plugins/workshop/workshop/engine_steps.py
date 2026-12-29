@@ -225,11 +225,13 @@ class Steps:
         return clean
 
     def _outward(self, run: Run) -> str:
-        """All a stop sends after a denial, or at a reviewer in `run.quiet`, so that no word of an agent goes with it. "" at any other."""
+        """All a stop sends after a denial, or where a private fault can be in its words, so that no word of an agent goes with it. "" at any other."""
+        from .features import pre_existing  # here, as `workshop update` loads no feature file
+
         work = run.worktree or run.tidied_from
         commands = self.tools.denied_commands(Path(work)) if work else {}
         if not commands:
-            return ON_BOARD if run.current and run.current.get("id") in run.quiet else ""
+            return ON_BOARD if pre_existing.withheld(self, run) else ""
         rules = self._deny_rules(run)
         labels = dict.fromkeys(denied_label(tool, kind, commands.get(call, ""), rules) for call, tool, kind in self.tools.denied_calls(Path(work), 0, float("inf")))
         now = run.denied_step.get(run.current["id"], []) if run.current else []  # first, as the cap would else drop what stopped it

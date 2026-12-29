@@ -52,13 +52,29 @@ These parts stay:
 - The risk
 - The verdict
 
-What workshop posts doesn't say that there is an entry. A question from that reviewer goes on the work item without its words. You read it on the board.
+What workshop posts doesn't say that there is an entry.
+
+## A listed fault the reviewer writes again
+
+The reviewer can write a listed fault back as a `note`. Workshop takes it out if it has the same summary. In the same round, the same id is enough. One written back as `blocking` or `needs you` stays. It stops the change or goes to you.
+
+To check a note, workshop reads the list. If it can't, the run stops. Mend the list and retry.
+
+## A question goes out without its words
+
+In these cases, workshop posts a question from a reviewer without its words. You read it on the board.
+
+- That reviewer has a fault on the list
+- Its report has an old security fault that workshop has yet to check
+- The repo is public, and workshop can't read a report from that reviewer
 
 ## A review that ends with no check
 
-You can pass or drop a run before workshop checks its report. A review can also stop halfway. Workshop then saves each old security fault in the report with no check. It clears the report the same way.
+A run can move past a review before workshop checks its report. You can pass or drop the run, or send the work back. The PR can merge first. A review can also stop halfway. In each case, workshop saves each old security fault with no check. It then clears the report as above.
 
-If it can't save one, it moves the report to a file that ends in `.unsaved`. No later step reads that file.
+If it can't save a fault, it renames the report. The new name is like `ai-review.md.1.unsaved`. It clears the line notes too. No later step reads the renamed report.
+
+Until the run moves past the review, the report has the fault in it. Hunk gets no line notes from that review. The learning sweep skips the report.
 
 ## A list workshop can't read
 

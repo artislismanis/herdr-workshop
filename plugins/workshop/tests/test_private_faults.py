@@ -394,6 +394,111 @@ class Checked(base.Old):
                 self.assertEqual(private_faults.quiet(self.engine, self.run_, step, once, set()), once)
 
 
+class Unread(base.Old):
+    """A review that stopped before workshop checked its report, or whose reviewer writes a listed fault back."""
+
+    VISIBILITY = "PUBLIC"
+    CARD = f"Ask: Is the {MARK} known?\nWhy now: The export needs it.\nOption 1: Yes, and it stays.\nOption 2: No, and it goes.\nRecommendation: 1, I read the code.\n"
+
+    def stopped(self, step="ai-review", *more, verdict="PASS"):
+        self.start(step)
+        (self.folder / f"{step}.md").write_text(f"## Findings\n\n{finding(summary=f'Security: {MARK}')}{''.join(more)}VERDICT: {verdict}\n", encoding="utf-8")
+        side = "security-notes.json" if step == "security" else "notes.json"
+        (self.folder / side).write_text(json.dumps([{"file": "a.py", "line": 3, "note": f"pre-existing: {MARK}"}]), encoding="utf-8")
+        self.engine._stop_run(self.run_, "you stopped it", "rule")
+        self.engine.save(self.run_)
+
+    def in_hunk(self):
+        self.engine.review(self.run_)
+        return json.dumps(self.tools.review_notes)
+
+    def posted(self):
+        return "".join(path.read_text(encoding="utf-8") for path in self.inbox.rglob("*") if path.is_file())
+
+    def test_a_pass_where_the_save_fails_leaves_no_line_note(self):
+        for step in ("ai-review", "security"):
+            with self.subTest(step):
+                self.setUp()
+                self.stopped(step)
+                self.engine.store.state_path(private_faults.FILE).write_text("{", encoding="utf-8")
+                self.run_ = self.engine.accept(self.run_, "fine")
+                self.assertTrue(list(self.folder.glob("*.unsaved")))
+                self.run_.stands = "stop"  # so hunk opens
+                self.assertNotIn(MARK, self.in_hunk())
+
+    def test_hunk_gets_no_line_note_before_the_check(self):
+        self.stopped()
+        self.assertNotIn(MARK, self.in_hunk())
+        (self.folder / "ai-review.md").write_text(f"## Findings\n\n{finding()}VERDICT: PASS\n", encoding="utf-8")
+        self.assertIn(MARK, self.in_hunk())
+
+    def test_work_sent_back_from_a_stopped_review_is_cleared_first(self):
+        self.stopped("ai-review", finding("(a.py:2) ", "blocking", "F2", summary="New"), verdict="CHANGES_NEEDED")
+        self.run_ = self.engine.retry(self.run_, "Fix F2.", to="build")
+        self.assertEqual((self.run_.current["id"], [f["summary"] for f in findings(self.said())]), ("build", ["New"]))
+        self.assertEqual(len(private_faults.load(self.engine.store)), 1)
+
+    def test_the_sweep_leaves_a_report_no_check_has_read(self):
+        for summary, swept in ((f"Security: {MARK}", False), (MARK, True)):
+            with self.subTest(summary):
+                self.setUp()
+                self.stopped(verdict="CHANGES_NEEDED")
+                (self.folder / "ai-review.md").write_text(f"## Findings\n\n{finding(summary=summary)}VERDICT: CHANGES_NEEDED\n", encoding="utf-8")
+                sweep = Run(repo="repo", key="sweep-learn-1", repo_path=str(self.repo), base="main", pipeline={"steps": []}, sweeping="learn")
+                self.engine.store.save(sweep)
+                learn.gather(self.engine.store, sweep, self.now, self.engine._cleaner, self.engine.tools.escape)
+                self.assertEqual(MARK in "".join(p.read_text(encoding="utf-8") for p in self.engine.store.files(sweep).rglob("*") if p.is_file()), swept)
+
+    def test_a_question_keeps_its_words_here_until_a_report_shows_no_such_fault(self):
+        for report, public, out in (("", True, False), ("## Findings\n\nVERDICT: PASS\n", True, True), ("", False, True)):
+            with self.subTest(report=report, public=public), mock.patch("workshop.followups.public", return_value=public):
+                self.setUp()
+                self.start("ai-review")
+                (self.folder / "ask.md").write_text(self.CARD, encoding="utf-8")
+                self.turn(report)
+                self.assertEqual((self.run_.stands, MARK in self.run_.reason, MARK in self.posted()), ("wait", True, out))
+
+    def test_a_listed_one_written_back_as_a_note_goes_and_as_blocking_stays(self):
+        for id, summary in (("F1", f"Security: {MARK}"), ("F1", f"The {MARK}"), ("F7", f"Security: {MARK}")):
+            with self.subTest(id=id, summary=summary):
+                self.setUp()
+                self.start("security").review(finding(summary=f"Security: {MARK}"), verdict="CHANGES_NEEDED")
+                self.assertEqual((self.run_.current["id"], self.run_.quiet), ("security", ["security"]))  # asked to put its verdict right
+                self.review(finding(kind="note", id=id, summary=summary), finding(kind="note", id="F9", summary="Slow rows"))
+                self.assertEqual(self.run_.current["id"], "pr-text")
+                self.assertEqual([f["summary"] for f in findings(self.said("security"))], ["Slow rows"])
+                self.assertNotIn(MARK, self.engine.handover(self.run_))
+        self.setUp()
+        self.start("security").review(finding(summary=MARK), verdict="CHANGES_NEEDED")
+        self.review(finding(kind="blocking", summary=MARK), verdict="CHANGES_NEEDED")
+        self.assertEqual((self.kind("security"), self.run_.current["id"]), ("blocking", "build"))
+
+    def test_a_listed_one_is_no_note_in_a_later_round_and_a_broken_list_stops_that_round(self):
+        for broken in (False, True):
+            with self.subTest(broken=broken):
+                self.setUp()
+                self.start("security").review(finding(summary=MARK), finding("(a.py:2) ", id="F2", summary="New"), verdict="CHANGES_NEEDED")
+                self.turn("done")
+                if self.run_.current["id"] == "ai-review":
+                    self.turn("## Findings\n\nVERDICT: PASS\n")
+                if broken:
+                    self.engine.store.state_path(private_faults.FILE).write_text("{", encoding="utf-8")
+                self.review(finding(kind="note", id="F3", summary=MARK))
+                self.assertEqual((self.run_.current["id"], self.run_.stands), ("security", "stop") if broken else ("pr-text", "working"), self.run_.reason)
+                self.assertNotIn(MARK, self.run_.reason + self.posted() + ("" if broken else self.said("security")))
+
+    def test_a_restart_of_a_run_on_a_pr_that_is_cut_off_keeps_its_worktree(self):
+        self.stopped()
+        source = self.engine.source_for(self.run_)
+        self.run_.fixing, self.run_.cut_report = True, "ai-review"
+        self.engine.save(self.run_)
+        with mock.patch.object(self.engine, "_keep_earlier", side_effect=OSError("disk full")), self.assertRaises(OSError):
+            self.engine.start("repo", "old-bug", self.repo, "main", self.run_.pipeline, source, commands=self.COMMANDS, restart=True, pr="https://github.com/a/b/pull/7", fixing=True)
+        after = self.engine.store.load("repo", "old-bug")
+        self.assertEqual((after.worktree, after.quiet), (self.run_.worktree, ["ai-review"]))
+        self.assertTrue(after.worktree)
+
+
 class PrivateRepo(base.Old):
     def test_an_old_one_gets_a_work_item_and_no_entry(self):
         self.start("security").raised()

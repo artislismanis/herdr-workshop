@@ -7,13 +7,13 @@ from typing import Any
 
 from .. import findings as ledger, followups, hidden
 from ..engine import Engine
-from ..engine_base import STOPS, _review_record, _sorts_findings
+from ..engine_base import STOPS, _review_record, _sorts_findings, next_number
 from ..engine_finding_tests import record_key, side_of
 from ..engine_steps import SECURITY_NOTE
 from ..events import ID, Event, Field
 from ..pipeline import is_security
 from ..proof import cannot_run, finding_tests
-from ..review import as_kind, fenced, finding_blocks, findings, review_report, with_own_lines
+from ..review import as_kind, fenced, finding_blocks, findings, opens, review_report, with_own_lines
 from ..store import Run
 from . import private_faults
 
@@ -97,9 +97,12 @@ def checked(engine: Engine, run: Run, step: dict[str, Any], text: str, saved: li
 
 
 def _exposed(run: Run, step: dict[str, Any], old: list[dict[str, str]]) -> bool:
-    """Whether a security fault here can be read by anyone. A repo that won't say counts as public."""
-    if not any(_is_fault(step, finding) for finding in old):
-        return False
+    """Whether a security fault here can be read by anyone."""
+    return any(_is_fault(step, finding) for finding in old) and _public(run)
+
+
+def _public(run: Run) -> bool:
+    """A repo that won't say counts as public."""
     try:
         return followups.public(run)
     except (*STOPS, TypeError, AttributeError):
@@ -114,6 +117,24 @@ def apart(run: Run, step: dict[str, Any], found: list[dict[str, str]]) -> set[st
     """The ids of the old security faults in a public repo, which go to no work item."""
     old = [f for f in found if f["kind"] == "pre-existing" and _is_fault(step, f)]
     return {f["id"] for f in old} if not run.reviewing and _exposed(run, step, old) else set()
+
+
+def holds_fault(run: Run, text: str) -> bool:
+    """Whether this report of the current step has an old security fault that its check takes out."""
+    step = run.current
+    return bool(step and _sorts_findings(step) and apart(run, step, findings(text) or []))
+
+
+def withheld(engine: Engine, run: Run) -> bool:
+    """Whether the words of this step stay here, as they can name an old security fault. A question can come before the report that would rule one out."""
+    step = run.current
+    if not step or step["id"] in run.quiet:
+        return bool(step)
+    if run.reviewing or not _sorts_findings(step):
+        return False
+    report = engine._report(run, step)
+    text = report.read_text(encoding="utf-8", errors="replace") if opens(report) else ""
+    return engine._ask_file(run).exists() and _public(run) if findings(text) is None else holds_fault(run, text)
 
 
 def _list(engine: Engine, run: Run, step: dict[str, Any], finding: dict[str, str], whole: str, block: str, saved: list[dict[str, Any]]) -> None:
@@ -136,37 +157,43 @@ def _list(engine: Engine, run: Run, step: dict[str, Any], finding: dict[str, str
 
 
 def hush(engine: Engine, run: Run, step: dict[str, Any]) -> None:
-    """Takes each finding with an entry out of the report of a reviewer in `run.quiet`, and the reviewer's free text."""
+    """Takes each finding with an entry out of the report of a reviewer in `run.quiet`, and the reviewer's free text. One written back as a `note` goes too, and one that sends work back stays."""
     report = engine._report(run, step)
     if step.get("id") not in run.quiet or not report.exists():
         return
     text = report.read_text(encoding="utf-8", errors="replace")
-    there = {f["id"]: (f["summary"], f["kind"]) for f in findings(text) or []}
-    held = {d["id"]: (d["summary"], "pre-existing") for d in _review_record(engine.store.files(run), step)[1] if d.get(LISTED)}
-    if (left := private_faults.quiet(engine, run, step, text, {id for id, was in held.items() if there.get(id, was) == was})) != text:
+    there = findings(text) or []
+    held = {(d["id"], d["summary"]) for d in private_faults.record(engine, run, step) if d.get(LISTED)}
+    ids, words = {id for id, _ in held}, {summary for _, summary in held}
+    notes = [f for f in there if f["kind"] == "note"]
+    words |= private_faults.summaries(engine.store, run.repo) if notes else set()
+    gone = ids - {f["id"] for f in there} | {f["id"] for f in there if f["kind"] == "pre-existing" and (f["id"], f["summary"]) in held}
+    gone |= {f["id"] for f in notes if f["id"] in ids or f["summary"] in words}
+    if (left := private_faults.quiet(engine, run, step, text, gone)) != text:
         report.write_text(left, encoding="utf-8")
 
 
 def put_by(engine: Engine, run: Run, step: dict[str, Any]) -> None:
-    """Lists the old security faults no check has read, as others read a report from here on. Where that fails, the report goes under a name that nothing reads."""
+    """Lists the old security faults no check has read, as others read a report from here on. Where that fails, the report gets a name that nothing reads. Its line notes go too."""
     report = engine._report(run, step)
-    if run.reviewing or not _sorts_findings(step) or not report.exists():
+    if run.reviewing or not _sorts_findings(step) or not opens(report):
         return
     text = report.read_text(encoding="utf-8", errors="replace")
-    saved = _review_record(engine.store.files(run), step)[1]
+    saved = private_faults.record(engine, run, step)
     answered = {(d["id"], d["summary"]) for d in saved if "lines" in d}
     unread = [f for f in findings(text) or [] if (f["id"], f["summary"]) not in answered]
     gone, blocks = apart(run, step, unread), finding_blocks(text)
     try:
         for finding in (f for f in unread if f["id"] in gone):
             _list(engine, run, step, finding, blocks[finding["id"]], _bare(blocks[finding["id"]], saved), saved)
-    except STOPS as failed:
-        kept = report.rename(report.with_name(f"{report.name}.unsaved"))
+        if gone:
+            report.write_text(private_faults.quiet(engine, run, step, text, gone), encoding="utf-8")
+        hush(engine, run, step)
+    except (*STOPS, TypeError, AttributeError) as failed:
+        there = (re.search(r"\.(\d+)\.unsaved$", path.name) for path in report.parent.glob(f"{report.name}.*.unsaved"))
+        kept = report.rename(report.with_name(f"{report.name}.{next_number(int(found[1]) for found in there if found)}.unsaved"))
+        private_faults.clear_notes(engine, run, step)
         engine.store.event(run, "check_failed", reason=f"private list: {failed} The report is in {kept}.")
-        return
-    if gone:
-        report.write_text(private_faults.quiet(engine, run, step, text, gone), encoding="utf-8")
-    hush(engine, run, step)
 
 
 def _bare(block: str, saved: list[dict[str, Any]]) -> str:

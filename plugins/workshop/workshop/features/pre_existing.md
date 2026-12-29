@@ -67,7 +67,7 @@ If the reviewer made a commit, or an edit workshop can't put back, the reason st
 
 Retry the run to start the review with a new file. Workshop keeps the damaged one beside it, as in `checked-1.json`.
 
-You can also pass or drop the run. Workshop then logs `check_failed`, and doesn't record how the findings of that review ended.
+You can also pass or drop the run. Workshop then logs `check_failed`, and doesn't record how the findings of that review ended. An old security fault of a public repo still goes on [the private list](private_faults.md#a-review-that-ends-with-no-check).
 
 ## The work item for an old fault
 
