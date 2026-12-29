@@ -43,8 +43,9 @@ def starts(engine: Engine, run: Run) -> str:
     return ""
 
 
-def _deliveries(engine: Engine, run: Run) -> list[Run]:
-    return [other for other in engine.store.all() if other.repo == run.repo and pr_key(other.pr) == pr_key(run.pr) and delivers(other) and not (other.over or other.merged_by)]
+def _deliveries(engine: Engine, run: Run, over: bool = False) -> list[Run]:
+    """The delivery runs behind the PR of this run. With `over`, also those that ended."""
+    return [other for other in engine.store.all() if other.repo == run.repo and pr_key(other.pr) == pr_key(run.pr) and delivers(other) and (over or not (other.over or other.merged_by))]
 
 
 def _done(engine: Engine, delivery: Run) -> list[str]:

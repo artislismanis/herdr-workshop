@@ -85,7 +85,11 @@ The finding keeps its label, and a line under it says so. After the merge, works
 
 Workshop knows such a work item by the mark in its description. The mark is a line of its own: `Workshop's mark for this fault:` and a code of 12 characters. Never change those words, as open work items already hold them. A mark in a comment or within a sentence doesn't count.
 
-For a run on a PR, workshop checks the work item of that PR. It lists each fault it files nothing for in `old-faults.json`. Once the PR merges, workshop drafts them under that work item.
+A run on a PR goes by the work item of that PR. Once the PR merges, workshop drafts the follow-up under that work item.
+
+Workshop lists each fault that this rule holds back in `old-faults.json`. After a restart, the new reviews can miss such a fault. Workshop drafts its follow-up all the same.
+
+Agents can write that file. Each entry must hold the key of the run that built the PR. With any other key, the run gets no follow-ups and `check_failed` says why.
 
 ## An old security fault in a public repo gets a draft
 

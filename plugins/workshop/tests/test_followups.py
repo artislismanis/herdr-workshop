@@ -24,6 +24,7 @@ from workshop.store import Run, now, stamp  # noqa: E402
 from workshop.tick import ask_operator, consult_operator  # noqa: E402
 
 CFG = {"repos": {"repo": {"source": "github", "path": "."}}}
+PR = "https://github.com/acme/repo/pull/1"
 
 
 def draft(finding, **more):
@@ -56,7 +57,7 @@ class Followups(Case):
         self.store.write(followups.STATE, {"since": "2000-01-01T00:00:00Z"})
 
     def merged(self, key="DE-1", ledger=None, step="security"):
-        run = Run(repo="repo", key=key, repo_path=str(self.root), base="main", pipeline=to_draft(), merged_by="someone")
+        run = Run(repo="repo", key=key, repo_path=str(self.root), base="main", pipeline=to_draft(), merged_by="someone", pr=PR)
         self.store.save(run)
         found = ledger or {"1": ("note", "accepted"), "2": ("pre-existing", "open")}
         findings.save(self.store.record(run, findings.FILE), {k: {"id": k, "kind": kind, "summary": f"Finding {k}", "files": [], "step": step, "round": 1, "model": "", "outcome": out, "reason": "", "settled": 1, "tree": "", "logged": True} for k, (kind, out) in found.items()})
@@ -65,7 +66,7 @@ class Followups(Case):
 
     def on_a_pr(self, key="pr-1", held=("2",), ledger=None, origin="DE-1"):
         """A reply run on the PR of `origin`, which held these findings back. The PR has merged."""
-        run = Run(repo="repo", key=key, repo_path=str(self.root), base="main", pipeline=to_draft(), replying=True, stands="finished", left_as="merged")
+        run = Run(repo="repo", key=key, repo_path=str(self.root), base="main", pipeline=to_draft(), replying=True, stands="finished", left_as="merged", pr=PR)
         self.store.save(run)
         found = ledger or {"1": ("pre-existing", "open"), "2": ("pre-existing", "open")}
         findings.save(self.store.record(run, findings.FILE), {k: {"id": k, "kind": kind, "summary": f"Finding {k}", "files": [], "step": "ai-review", "outcome": out} for k, (kind, out) in found.items()})
@@ -131,7 +132,39 @@ class Followups(Case):
                 self.tick({"drafts": [draft("pr-1:2")]})
                 self.assertEqual(self.drafted()[2:], [("DE-1", "pr-1:2")])
 
+    def test_an_origin_that_is_no_delivery_run_behind_the_pr_drafts_nothing_and_says_why(self):
+        for origin, pr in (("DE-1/evil", PR), ("DE-2", PR), ("OPS-7", PR), ("pr-1", PR), ("", PR), (["DE-1"], PR), ("DE-1", "https://example.test/odd")):
+            with self.subTest(origin=origin, pr=pr):
+                self.setUp()
+                self.store.save(Run(repo="repo", key="DE-1", repo_path=str(self.root), base="main", pipeline=to_draft(), merged_by="someone", pr=pr))
+                self.store.save(Run(repo="repo", key="DE-2", repo_path=str(self.root), base="main", pipeline=to_draft(), merged_by="someone", pr=PR.replace("/1", "/2")))
+                self.store.save(Run(repo="other", key="OPS-7", repo_path=str(self.root), base="main", pipeline=to_draft(), merged_by="someone", pr=PR))
+                run = self.on_a_pr(origin=origin)
+                run.pr = pr
+                self.store.save(run)
+                crafted = self.store.files(self.store.load("repo", "DE-1")) / "evil.json"
+                crafted.write_text(self.store.path("other", "OPS-7").read_text(encoding="utf-8"), encoding="utf-8")
+                self.tick({"drafts": [draft("pr-1:2")]})
+                self.assertEqual((self.drafted(), len(self.tools.asked)), ([], 0))
+                (failed,) = [e for e in self.store.history() if e["type"] == "check_failed"]
+                self.assertTrue(failed["reason"].startswith("follow-ups: "), failed)
+
+    def test_a_restarted_run_drafts_what_its_last_round_lacks_and_each_fault_once(self):
+        run = self.merged(ledger={"1": ("pre-existing", "open"), "2": ("pre-existing", "open"), "3": ("pre-existing", "open"), "4": ("pre-existing", "fixed"), "5": ("pre-existing", "open"), "6": ("pre-existing", "open")})
+        held = [{"finding": k, "step": "security", "id": k, "summary": f"Finding {k}", "origin": "DE-1"} for k in "12346"]
+        findings.save(self.store.files(run) / findings.OLD_FAULTS, held)
+        for path in (self.store.record(run, findings.FILE), self.store.files(run) / findings.OLD_FAULTS):
+            self.engine._keep_earlier(path)
+        entry = {"kind": "pre-existing", "files": [], "step": "security", "outcome": "open"}
+        now = {"1": entry | {"id": "1", "summary": "Another"}, "2": entry | {"id": "2", "summary": "Finding 2", "outcome": "fixed"}, "7": entry | {"id": "7", "summary": "Finding 3"}}
+        findings.save(self.store.record(run, findings.FILE), now)
+        want = {"1": "Another", "7": "Finding 3", "1:findings-1": "Finding 1", "6": "Finding 6"}
+        self.assertEqual({k: e["summary"] for k, e in followups.due(self.engine, run, {}).items()}, want)
+        self.tick({"drafts": [draft(k) for k in [*want, "2", "3", "4", "5"]]})
+        self.assertCountEqual(self.drafted(), [("DE-1", k) for k in want])
+
     def test_what_an_earlier_round_on_the_pr_held_back_is_drafted_too(self):
+        self.merged()
         run = self.on_a_pr(ledger={"2": ("pre-existing", "open"), "3": ("pre-existing", "open")}, held=("2", "3"))
         for path in (self.store.record(run, findings.FILE), self.store.files(run) / findings.OLD_FAULTS):
             self.engine._keep_earlier(path)

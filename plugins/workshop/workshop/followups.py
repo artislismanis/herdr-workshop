@@ -11,7 +11,7 @@ from typing import Any
 
 from . import findings as ledger, operator, leaks
 from .engine import STOPS, Engine
-from .engine_base import RETRY_AFTER, delivers
+from .engine_base import RETRY_AFTER, delivers, pr_key
 from .pipeline import RISKS, SIZES, role_settings
 from .shell import ToolError, run_json
 from .sources import GitHubSource, PrepareSource, WorkItem, _backlog, failures, make_source, needs_labels, owner, together
@@ -61,30 +61,37 @@ def follow_ups_of(state: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def due(engine: Engine, run: Run, state: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    """The findings of a run that nobody settled for good and no follow-up work item covers yet: a `note` of `security` accepted, or a `pre-existing` one still open. Of a run on a PR, only the faults it held back."""
-    if run.on_a_pr:
-        return _held_back(engine, run)
+    """The findings of a run that nobody settled for good and no follow-up work item covers yet: a `note` of `security` accepted, or a `pre-existing` one still open. Of a run on a PR, only the faults it held back. Of any other, those from before a restart too."""
+    found = {} if run.on_a_pr else ledger.load(engine.store.record(run, ledger.FILE))
     held = {d["finding"] for d in follow_ups_of(state) if (d["repo"], d["key"]) == (run.repo, run.key)}
     held |= {d["finding"] for d in old_faults(engine, run)}
-    found = ledger.load(engine.store.record(run, ledger.FILE))
-    return {k: e for k, e in found.items() if k not in held and e.get("step") in SOURCES and ((e["kind"], e["outcome"]) == ("pre-existing", "open") or (e["step"], e["kind"], e["outcome"]) == ("security", "note", "accepted"))}
+    left = {k: e for k, e in found.items() if e.get("step") in SOURCES and ((e["kind"], e["outcome"]) == ("pre-existing", "open") or (e["step"], e["kind"], e["outcome"]) == ("security", "note", "accepted"))}
+    return {k: e for k, e in (left | _held_back(engine, run, found)).items() if k not in held}
 
 
-def _held_back(engine: Engine, run: Run) -> dict[str, dict[str, Any]]:
-    """The open faults a run on a PR filed nothing for, each under a key no other run uses. A restart puts the files of a round aside, so those count too. One that can't be read raises."""
+def _held_back(engine: Engine, run: Run, listed: ledger.Ledger) -> dict[str, dict[str, Any]]:
+    """The open faults a run filed nothing for that `listed` lacks, each under a key of its own. A restart puts the files of a round aside, so those count too. One that can't be read raises, as does an `origin` that isn't a run behind this PR: agents can write that file."""
+    from .features.own_rework import _deliveries  # here, as `workshop update` loads no feature file
+
     def rounds(path: Path) -> list[Path]:
         return [path, *(earlier for _, earlier in sorted(engine._numbered(path).items(), reverse=True))]
 
     filings = [d for path in rounds(engine.store.files(run) / ledger.OLD_FAULTS) for d in _saved(path, [])]
     filed = {(d["finding"], d["summary"]) for d in filings if d.get("work_item")}
     origins = {name: d["origin"] for d in filings if "origin" in d and (name := (d["finding"], d["summary"])) not in filed}
+    if not origins:
+        return {}
+    behind = {other.key for other in _deliveries(engine, run, over=True) if pr_key(other.pr)} if run.on_a_pr else {run.key}
+    if not behind.issuperset(origins.values()):
+        raise ToolError(f"{ledger.OLD_FAULTS} has an `origin` that is no delivery run behind this PR")
     found: dict[str, dict[str, Any]] = {}
+    said = {entry["summary"] for entry in listed.values()}
     for path in rounds(engine.store.record(run, ledger.FILE)):
         for key, entry in _saved(path, {}).items():
             origin = origins.pop((key, entry["summary"]), "")  # the newest round has the last word
-            if origin and (entry["kind"], entry["outcome"]) == ("pre-existing", "open"):
-                name = f"{run.key}:{key}"
-                found[f"{name}:{path.stem}" if name in found else name] = entry | {"origin": origin}
+            if origin and entry["summary"] not in said and (entry["kind"], entry["outcome"]) == ("pre-existing", "open"):
+                name = f"{run.key}:{key}" if run.on_a_pr else key
+                found[f"{name}:{path.stem}" if name in found or name in listed else name] = entry | {"origin": origin}
     return found
 
 
@@ -279,7 +286,7 @@ def file_old(engine: Engine, run: Run, step: dict[str, Any], finding: dict[str, 
         raise ToolError("no single delivery run is behind this PR, so there is no work item to file it from")
     if marked(engine._work_item(origins[0])[0]):
         held = {"finding": key, "step": step["id"], "id": finding["id"], "summary": finding["summary"], "origin": origins[0].key}
-        if run.on_a_pr and held not in filings:
+        if held not in filings:
             _save_filings(engine, run, [*filings, held])
         return None
     shown = public(run)
