@@ -193,8 +193,12 @@ def pr_stop(engine: Engine, url: str, checks: list[dict[str, str]]) -> str:
         return f"{url} has checks failed. Merge once they pass."
     if below := next((r.below for r in engine.store.all() if pr_key(r.pr) == pr_key(url) and r.below), ""):
         return f"{url} sits on the PR for {below}. Merge that one first."
-    if order := next((r for r in engine.store.all() if pr_key(r.pr) == pr_key(url) and r.merge_after), None):
-        return f"{order.key} merges only after: {order.merge_after} Once that's true, clear it with workshop merge-after {order.repo}/{order.key}."
+    if ordered := {pr_key(r.pr): r for r in engine.store.all() if r.merge_after}:
+        lands = [url] if pr_key(url) in ordered else takewhile(lambda one: pr_key(one) != pr_key(url), engine.tools.open_stack(url))  # not open_below, as the commits of a closed layer merge too
+        if layer := next((one for one in lands if pr_key(one) in ordered), ""):
+            order = ordered[pr_key(layer)]
+            why = f"{order.key} merges only after: {order.merge_after} Once that's true, clear it with workshop merge-after {order.repo}/{order.key}."
+            return why if layer == url else f"{url} isn't merged: {layer}, below it in the stack, would merge with it. {why}"
     if threads := engine.tools.open_threads(url):
         return f"{url} has {threads} open thread{'s' * (threads > 1)}. Resolve them first."
     if stale := engine.tools.stale_below(url):  # before any update, as GitHub would merge it along with this one
