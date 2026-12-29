@@ -12,7 +12,7 @@ from typing import Any
 from .chat import Chat
 from .engine import STOPS, Engine
 from .engine_base import PR_BODY
-from .review import read_agent_file
+from .review import parse_replies, read_agent_file
 from .launch import chat_of, review_settings, waited
 from .shell import run, run_json
 from .store import Run
@@ -138,11 +138,16 @@ def awaits_go(engine: Engine, run: Run) -> bool:
     """A reply run with its fixes and replies drafted, waiting on your go to send them."""
     return run.replying and engine.review_ready(run) and (not run.replied or run.with_you)
 
+def gone_out(engine: Engine, run: Run) -> tuple[float, int, int]:
+    """What changes once a new round begins, or a go or the tick sends any of it."""
+    return run.begun, run.sent, sum(e["type"] in ("pr_body_updated", "replied") for e in engine.store.events(run))
+
 def finish_reply(engine: Engine, run: Run, path: str, root: Path) -> int:
     """Shows everything that would leave this machine, then one go for all of it."""
     body = engine.store.files(run) / PR_BODY
+    shown = gone_out(engine, run)  # ahead of the reads, so a send between the two counts
     try:
-        read_agent_file(body.with_name("replies.json"))  # or a yes would post nothing and call it replied
+        replies = parse_replies(read_agent_file(body.with_name("replies.json")))  # a link or a big file raises, or a yes would post nothing and call it replied
         text = read_agent_file(body)
     except STOPS as failed:
         print(failed)
@@ -153,26 +158,31 @@ def finish_reply(engine: Engine, run: Run, path: str, root: Path) -> int:
     print("\n".join(["Fixes to push:", *changed]) if changed else "No fixes to push.")
     if text is not None:
         print(f"\nNew PR description, from {body}:\n{text.strip()}")
-    replies = engine.replies(run)
-    print(f"\n{len(replies)} repl{'y' if len(replies) == 1 else 'ies'} to post:")
-    for reply in replies:
+    left = replies[run.sent:]
+    print(f"\n{len(left)} repl{'y' if len(left) == 1 else 'ies'} to post:")
+    for reply in left:
         print(f"\n  On {reply.get('about') or reply['comment'] or 'the PR'}:\n  {reply['reply']}" + ("\n  (and the commit it's fixed in)" if reply.get("fixed") else ""))
     print("\nTo change any of it, tell the agent here, or edit the fixes in the worktree.\n")
     print("[y] push, post and ask for another look, [n] cancel: ", end="", flush=True)
     if pick() != "y":
         return 0
     outcome = [""]
+    done = [False]
 
     def act() -> None:
         try:
-            engine.send_replies(engine.store.load(run.repo, run.key))
-            outcome[0] = "Pushed, posted and asked for another look."
+            now = engine.store.load(run.repo, run.key)
+            if gone_out(engine, now) != shown:
+                outcome[0] = "The run moved on while this was open, so nothing was sent. Open it again."
+                return
+            engine.send_replies(now, text, replies)
+            outcome[0], done[0] = "Pushed, posted and asked for another look.", True
         except STOPS as failed:
             outcome[0] = str(failed)
 
     waited(root, act)
     print(outcome[0])
-    if not engine.store.load(run.repo, run.key).replied:
+    if not done[0]:
         return 1  # the popup stays, so the reason can be read
     time.sleep(SHOWN_SECONDS)
     step_away(engine, run, root)

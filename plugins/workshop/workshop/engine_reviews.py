@@ -10,7 +10,7 @@ from . import app_evidence, autoapprove, causes, hidden, shadow
 from .engine_base import MERGE_HEADS, MERGES, MERGING, PR_BODY, Stop, SECOND_CHECK, SECOND_VERDICTS, STOPS, _review_files, _risk_line, commit_key, hidden_notes, last_verdict, second_verdicts, verdict_key
 from .engine_landing import unpushed_line
 from .pipeline import approvals_source, is_security as _is_security
-from .review import as_notes, check_verdict, finding_blocks, findings, layout_fault, load_notes, load_replies, opens, place, read_agent_file, review_report, risk_view, section, stat_of, verdicts
+from .review import as_notes, check_verdict, finding_blocks, findings, layout_fault, load_notes, load_replies, opens, place, review_report, risk_view, section, stat_of, verdicts
 from .said import PERSON
 from .shell import ToolError
 from .store import Run
@@ -464,8 +464,11 @@ class Reviews:
         owner = next((r.key for r in self.store.all() if r.repo == run.repo and r.pr == run.pr and not r.on_a_pr and not r.over), run.key)
         self._hold_approvals(run.repo, owner, run.pr)
 
-    def send_replies(self, run: Run) -> Run:
-        """Your go: fixes first, so a reply that says fixed is true when it lands. Sent ones are recorded, so a retry doesn't repeat them."""
+    def send_replies(self, run: Run, text: str | None, replies: list[dict[str, Any]]) -> Run:
+        """Your go: fixes first, so a reply that says fixed is true when it lands. Sent ones are recorded, so a retry doesn't repeat them.
+
+        `text` and `replies` are what you were shown, as an agent can write either file while you read: docs/how-to/review-a-pr.md.
+        """
         if not run.replying or run.stands != "finished":
             raise KeyError(f"{run.key} has no replies waiting")
         self._look_alikes(run)  # or the count below is 0, and a reply says fixed for a commit that never left
@@ -481,15 +484,15 @@ class Reviews:
         run.left_unpushed = 0
         from .features import protected_edit  # here, as `workshop update` loads no feature file
 
-        if (text := read_agent_file(body := self.store.files(run) / PR_BODY)) is not None:
+        if text is not None:
             self.tools.edit_pr_body(work, run.pr, protected_edit.with_files(self, run, text))
             self.store.event(run, "pr_body_updated", sent_by="go")
-            self._keep_earlier(body)  # sent once, so a retry or a later round doesn't send it again
+            self._keep_earlier(self.store.files(run) / PR_BODY)  # sent once, so a retry or a later round doesn't send it again
         else:
             protected_edit.list_files(self, run)
         source = self.source_for(run)
         fix = self.tools.head(work)[:7]
-        for reply in self.replies(run)[run.sent:]:
+        for reply in replies[run.sent:]:
             source.reply(run.key, reply["comment"], self._marked(reply["reply"]) + (f"\n\nFixed in {fix}." if reply.get("fixed") else ""))
             run.sent += 1
             self.save(run)

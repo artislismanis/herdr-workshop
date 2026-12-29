@@ -1,10 +1,12 @@
 """What a second AI review found and a reply run did about it goes on the PR in one comment: features/late_findings.md."""
 
 import isolation  # noqa: F401
+import io
 import json
 import random
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from functools import partial
 from pathlib import Path
 from unittest import mock
@@ -13,9 +15,12 @@ import test_land
 import test_principal_words
 import test_reply_landing as landing
 from test_reply_pushes import OnRealGit, git
+from cli_patch import cli_patch
+from fakes import send_as_shown
 from workshop import __main__ as cli, launch
 from workshop.engine_base import LATE_FINDINGS, PENDING, PR_BODY
 from workshop.features import late_findings
+from workshop.finishing import finish_reply
 from workshop.followups import private_in
 from workshop.review import findings
 from workshop.shell import ToolError
@@ -242,7 +247,7 @@ class Hold(Late):
     def test_a_fix_that_waits_for_your_go_gets_its_comment_after_it(self):
         self.ends(draft=False)
         self.assertEqual((self.look(), self.now_().with_you), ([], True))
-        self.engine.send_replies(self.now_())
+        send_as_shown(self.engine, self.now_())
         self.assertEqual((self.now_().owes_comment, self.now_().owes_replies), (True, True))
         self.tools.pr["isDraft"] = True
         self.assertEqual((self.tick(), self.saved()), ([], ("held", "reply-9 isn't finished with it")))
@@ -282,7 +287,7 @@ class Retries(Late):
         self.assertEqual((self.now_().findings_told, self.now_().with_you, self.later()), ("gave up", True, []))
         told = [body for title, body in zip(self.tools.notes, self.tools.bodies) if "couldn't comment on the PR" in title]
         self.assertEqual((len(told), test_land.URL in told[0]), (1, True))
-        self.engine.send_replies(self.now_())
+        send_as_shown(self.engine, self.now_())
         self.assertEqual((len(self.later()), self.now_().owes_comment), (1, False))
 
     def test_a_kill_after_the_post_leaves_one_comment_and_the_next_tick_ends_the_hold(self):
@@ -425,8 +430,21 @@ class Draft(Drafted):
         self.tools.body = "Their words"
         self.left_alone()
         self.assertIn("someone changed the description", self.waits()[0])
-        self.engine.send_replies(self.now_())
+        send_as_shown(self.engine, self.now_())
         self.assertEqual((self.posted, [e["sent_by"] for e in self.kinds("pr_body_updated")]), ([("Their words", NEW)], ["go"]))
+
+    def test_a_y_sends_nothing_once_the_tick_has_posted_the_draft(self):
+        self.drafts()
+        run, out = self.now_(), io.StringIO()
+
+        def pick():
+            self.look()
+            return "y"
+
+        with redirect_stdout(out), cli_patch("pick", pick):
+            code = finish_reply(self.engine, run, run.worktree, self.engine.store.root)
+        self.assertEqual((code, self.posted, self.kinds("replied")), (1, [(BEGUN, NEW)], []))
+        self.assertIn("Open it again", out.getvalue())
 
     def test_a_draft_that_looks_to_hold_private_text_waits_for_your_go_and_the_log_names_the_kind_alone(self):
         home, email = "a path under the home folder", "an email address"
@@ -437,7 +455,7 @@ class Draft(Drafted):
                 self.left_alone()
                 (why,) = self.waits()
                 self.assertEqual((kind in why, held in why), (True, False))
-                self.engine.send_replies(self.now_())
+                send_as_shown(self.engine, self.now_())
                 self.assertEqual(self.posted, [(BEGUN, f"{NEW}\n\nSee {held}")])
 
     def test_line_endings_and_blank_space_at_the_end_are_no_change(self):
@@ -516,7 +534,7 @@ class Draft(Drafted):
                 self.drafts(begun=begun)
                 self.left_alone()
                 self.assertIn(why, self.waits()[0])
-                self.engine.send_replies(self.now_())
+                send_as_shown(self.engine, self.now_())
                 self.look()
                 self.assertEqual((self.posted, self.started()), ([(begun, NEW)], 1))
 
@@ -581,7 +599,7 @@ class Draft(Drafted):
                 self.left_alone()
                 self.assertIn("it ended with a reply for you", self.waits()[0])
                 self.assertEqual(self.tick(), [])
-                self.engine.send_replies(self.now_())
+                send_as_shown(self.engine, self.now_())
                 self.assertEqual(self.posted, [(BEGUN, NEW)])
 
     def test_a_run_saved_with_no_record_of_its_draft_or_first_text_waits(self):

@@ -31,7 +31,7 @@ from workshop.stats import stats_data  # noqa: E402
 from workshop.store import Run, Store  # noqa: E402
 from workshop.tools import Tools  # noqa: E402
 from cli_patch import cli_patch  # noqa: E402
-from fakes import Case, FakeSource, FakeThrottle, FakeTools, acted, to_draft, edited  # noqa: E402
+from fakes import Case, FakeSource, FakeThrottle, FakeTools, acted, to_draft, edited, send_as_shown  # noqa: E402
 
 
 class Finding(unittest.TestCase):
@@ -1177,58 +1177,208 @@ class Replies(unittest.TestCase):
         self.assertFalse(self.engine.delivered(run))
 
     def test_your_go_pushes_the_fixes_then_posts_marked_replies(self):
-        run = self.engine.send_replies(self.finished())
+        run = send_as_shown(self.engine, self.finished())
         self.assertEqual((self.tools.commits, self.tools.pushes), (["Address review comments on 7"], 1))
         self.assertEqual([c.args for c in self.source.reply.call_args_list], [("reply-7", 12, f"{PREFIX} Fixed"), ("reply-7", None, f"{PREFIX} Thanks")])
         self.assertEqual((run.replied, run.label), (True, "replied"))
 
     def test_sending_asks_for_re_review_as_well(self):
-        self.engine.send_replies(self.finished())
+        send_as_shown(self.engine, self.finished())
         self.assertEqual(self.tools.rerequested, [str(self.root) + "#7"])
 
     def test_replies_stand_if_asking_for_re_review_fails(self):
         run = self.finished()
         self.tools.rerequest = mock.Mock(side_effect=ToolError("gh down"))
-        self.assertTrue(self.engine.send_replies(run).replied)
+        self.assertTrue(send_as_shown(self.engine, run).replied)
 
     def test_a_fix_names_its_commit_once_there_is_one(self):
         self.tools.heads = ["abcdef0123456", *self.tools.heads]
-        self.engine.send_replies(self.finished('[{"comment": 12, "reply": "Done", "fixed": true}, {"comment": 13, "reply": "No need"}]'))
+        send_as_shown(self.engine, self.finished('[{"comment": 12, "reply": "Done", "fixed": true}, {"comment": 13, "reply": "No need"}]'))
         self.assertEqual([c.args[2] for c in self.source.reply.call_args_list], [f"{PREFIX} Done\n\nFixed in abcdef0.", f"{PREFIX} No need"])
 
     def test_a_quote_stays_a_quote_and_the_mark_goes_on_our_words(self):
-        self.engine.send_replies(self.finished('[{"comment": null, "reply": "> Why this name?\\n\\nIt stays for now."}]'))
+        send_as_shown(self.engine, self.finished('[{"comment": null, "reply": "> Why this name?\\n\\nIt stays for now."}]'))
         self.assertEqual(self.source.reply.call_args.args[2], f"> Why this name?\n\n{PREFIX} It stays for now.")
 
     def test_a_send_that_stops_halfway_doesnt_repeat_itself(self):
         run = self.finished()
         self.source.reply.side_effect = [None, ToolError("gh failed")]
         with self.assertRaises(ToolError):
-            self.engine.send_replies(run)
+            send_as_shown(self.engine, run)
         self.source.reply.reset_mock(side_effect=True)
-        self.engine.send_replies(self.engine.store.load("r", "reply-7"))
+        send_as_shown(self.engine, self.engine.store.load("r", "reply-7"))
         self.assertEqual([c.args[1] for c in self.source.reply.call_args_list], [None])
 
     def test_a_drafted_pr_body_goes_out_once_before_the_replies(self):
         run = self.finished()
         (self.engine.store.files(run) / "pr-body.md").write_text("New body\n")
         self.source.reply.side_effect = lambda *args: self.assertEqual(self.tools.pr_bodies, [(self.URL, "New body\n")])
-        self.engine.send_replies(run)
+        send_as_shown(self.engine, run)
         self.assertFalse((self.engine.store.files(run) / "pr-body.md").exists())
         self.assertEqual(self.source.reply.call_count, 2)
 
-    def test_a_pr_body_that_is_a_link_sends_nothing(self):
-        run = self.finished()
-        (self.root / "theirs.md").write_text("Not yours")
-        (self.engine.store.files(run) / "pr-body.md").symlink_to(self.root / "theirs.md")
-        with self.assertRaises(ValueError):
-            self.engine.send_replies(run)
-        self.assertFalse(hasattr(self.tools, "pr_bodies"))
-        self.assertFalse(self.engine.store.load("r", "reply-7").replied)
-
     def test_no_pr_body_leaves_the_description_alone(self):
-        self.engine.send_replies(self.finished())
+        send_as_shown(self.engine, self.finished())
         self.assertFalse(hasattr(self.tools, "pr_bodies"))
+
+    def popup(self, run, meanwhile=lambda: None):
+        """Your y in the popup, with `meanwhile` done while it is open. Gives its exit code and what it printed."""
+        def pick():
+            meanwhile()
+            return "y"
+
+        out = io.StringIO()
+        with redirect_stdout(out), cli_patch("pick", pick), cli_patch("refresh_soon"), cli_patch("SHOWN_SECONDS", 0):
+            code = finish_reply(self.engine, run, run.worktree, self.root)
+        return code, out.getvalue()
+
+    def went_out(self):
+        return [body for _, body in getattr(self.tools, "pr_bodies", [])], [c.args[2] for c in self.source.reply.call_args_list]
+
+    def test_an_edit_while_the_popup_is_open_stays_behind(self):
+        run = self.finished()
+        files = self.engine.store.files(run)
+        (files / "pr-body.md").write_text("Shown body\n")
+
+        def edit():
+            (files / "pr-body.md").write_text("Unread body\n")
+            (files / "replies.json").write_text('[{"comment": 12, "reply": "Unread"}]')
+
+        self.assertEqual(self.popup(run, edit)[0], 0)
+        self.assertEqual(self.went_out(), (["Shown body\n"], [f"{PREFIX} Fixed", f"{PREFIX} Thanks"]))
+
+    def test_a_pr_body_deleted_or_made_a_link_after_the_preview_goes_out_as_shown(self):
+        for how in ("deleted", "linked"):
+            with self.subTest(how):
+                self.setUp()
+                run = self.finished()
+                body = self.engine.store.files(run) / "pr-body.md"
+                body.write_text("Shown body\n")
+                (self.root / "theirs.md").write_text("Not yours")
+
+                def swap():
+                    body.unlink()
+                    if how == "linked":
+                        body.symlink_to(self.root / "theirs.md")
+
+                self.assertEqual(self.popup(run, swap)[0], 0)
+                self.assertEqual(self.went_out()[0], ["Shown body\n"])
+
+    def test_a_pr_body_that_turns_up_after_the_preview_is_left_out(self):
+        run = self.finished()
+        body = self.engine.store.files(run) / "pr-body.md"
+        self.assertEqual(self.popup(run, lambda: body.write_text("Unread body\n"))[0], 0)
+        self.assertEqual((self.went_out()[0], len(self.went_out()[1])), ([], 2))
+
+    def test_a_retry_lists_and_sends_only_what_is_left(self):
+        run = self.finished()
+        files = self.engine.store.files(run)
+        (files / "pr-body.md").write_text("Shown body\n")
+        self.source.reply.side_effect = [None, ToolError("gh failed"), None]
+        code, said = self.popup(run, lambda: (files / "pr-body.md").write_text("Unread body\n"))
+        self.assertEqual((code, "gh failed" in said), (1, True))
+        self.assertEqual((files / "pr-body-1.md").read_text(), "Unread body\n")
+        code, said = self.popup(self.engine.store.load("r", "reply-7"))
+        self.assertEqual(code, 0)
+        self.assertIn("1 reply to post:", said)
+        self.assertNotIn("Fixed", said.split("to post:")[1])
+        self.assertNotIn("PR description", said)
+        self.assertEqual(self.went_out(), (["Shown body\n"], [f"{PREFIX} Fixed", f"{PREFIX} Thanks", f"{PREFIX} Thanks"]))
+
+    def test_a_y_sends_nothing_once_the_run_has_moved_on(self):
+        def new_round(run):
+            self.engine.clock = lambda: 2000.0
+            self.answer(self.start(restart=True), '[{"comment": 12, "reply": "Newer"}]', "REPLIED")
+
+        def another_popup(run):
+            send_as_shown(self.engine, self.engine.store.load("r", "reply-7"))
+
+        def another_popup_that_stopped_at_the_first_reply(run):
+            self.source.reply.side_effect = ToolError("gh failed")
+            with self.assertRaises(ToolError):
+                another_popup(run)
+            self.source.reply.side_effect = None
+
+        for meanwhile in (new_round, another_popup, another_popup_that_stopped_at_the_first_reply):
+            with self.subTest(meanwhile.__name__):
+                self.setUp()
+                run = self.finished()
+                (self.engine.store.files(run) / "pr-body.md").write_text("Shown body\n")
+                left = []
+
+                def move():
+                    meanwhile(run)
+                    left.append(self.went_out() + (self.tools.pushes, list(self.tools.commits)))
+
+                code, said = self.popup(run, move)
+                self.assertEqual((code, "nothing was sent" in said, "Open it again" in said), (1, True, True))
+                self.assertEqual(self.went_out() + (self.tools.pushes, self.tools.commits), left[0])
+
+    def test_a_replies_file_that_is_not_json_at_the_preview_posts_nothing(self):
+        run = self.finished("not json")
+        replies = self.engine.store.files(run) / "replies.json"
+        code, said = self.popup(run, lambda: replies.write_text('[{"comment": 12, "reply": "Unread"}]'))
+        self.assertEqual((code, "0 replies to post" in said, self.went_out()[1]), (0, True, []))
+
+    def test_a_draft_that_is_no_small_plain_file_stops_the_popup_before_its_prompt(self):
+        for name in ("pr-body.md", "replies.json"):
+            for how in ("linked", "piped", "too big"):
+                with self.subTest(name=name, how=how):
+                    self.setUp()
+                    run = self.finished()
+                    path = self.engine.store.files(run) / name
+                    path.unlink(missing_ok=True)
+                    (self.root / "theirs.md").write_text("Not yours")
+                    {"linked": lambda: path.symlink_to(self.root / "theirs.md"), "piped": lambda: os.mkfifo(path), "too big": lambda: path.write_text("x" * (1024 * 1024 + 1))}[how]()
+                    code, said = self.popup(run)
+                    self.assertEqual((code, "[y]" in said, self.went_out(), self.tools.pushes), (1, False, ([], []), 0))
+
+    def test_any_text_leaves_as_the_preview_showed_it(self):
+        words = ("Plain", "> quoted", "`code`", "two\nlines", "é ☃", '"q"', "\\", "  spaced  ", "Fixed in 123.")
+        rng = random.Random(1717)
+
+        def text():
+            return " ".join(rng.choices(words, k=rng.randint(1, 4)))
+
+        for case in range(40):
+            with self.subTest(case):
+                self.setUp()
+                body = rng.choice((None, text()))
+                drafts = [{"comment": rng.choice((None, 12)), "reply": text(), "fixed": rng.random() < 0.5} for _ in range(rng.randint(0, 3))]
+                run = self.finished(json.dumps(drafts))
+                files = self.engine.store.files(run)
+                if body is not None:
+                    (files / "pr-body.md").write_text(body)
+
+                def edit():
+                    (files / "pr-body.md").write_text("Unread " + text())
+                    (files / "replies.json").write_text(json.dumps([{"comment": 12, "reply": "Unread"}] * rng.randint(0, 4)))
+
+                code, said = self.popup(run, edit)
+                head = self.tools.head(Path(run.worktree))[:7]
+                expected = [self.engine._marked(d["reply"]) + (f"\n\nFixed in {head}." if d["fixed"] else "") for d in drafts]
+                self.assertEqual((code, self.went_out()), (0, ([] if body is None else [body], expected)))
+                for shown in [d["reply"] for d in drafts] + ([] if body is None else [body.strip()]):
+                    self.assertIn(shown, said)
+
+    def test_any_run_of_failed_posts_posts_each_reply_once(self):
+        rng = random.Random(1717)
+        for case in range(30):
+            with self.subTest(case):
+                self.setUp()
+                drafts = [{"comment": number, "reply": f"Reply {number}"} for number in range(rng.randint(1, 5))]
+                run = self.finished(json.dumps(drafts))
+                posted, failures = [], [rng.random() < 0.4 for _ in range(8)]
+
+                def reply(key, comment, words):
+                    if failures and failures.pop(0):
+                        raise ToolError("gh failed")
+                    posted.append(comment)
+
+                self.source.reply.side_effect = reply
+                while self.popup(self.engine.store.load("r", "reply-7"))[0]:
+                    pass
+                self.assertEqual(posted, [d["comment"] for d in drafts])
 
     def test_the_agent_names_the_one_way_to_finish(self):
         planned = self.engine.reject(self.finished(verdict="REWORK"), "smaller")
@@ -1261,12 +1411,12 @@ class Replies(unittest.TestCase):
 
     def test_no_fixes_means_no_push(self):
         self.tools.behind = 0
-        self.engine.send_replies(self.finished())
+        send_as_shown(self.engine, self.finished())
         self.assertEqual(self.tools.pushes, 0)
 
     def test_a_running_reply_cant_be_sent(self):
         with self.assertRaises(KeyError):
-            self.engine.send_replies(self.start())
+            send_as_shown(self.engine, self.start())
 
     def test_a_bad_replies_file_sends_nothing(self):
         run = self.finished("not json")

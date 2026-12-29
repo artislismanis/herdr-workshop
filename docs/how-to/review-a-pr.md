@@ -23,7 +23,15 @@ Reviewing the same PR again, once it has new commits, follows the PR's head and 
 
 On a draft, workshop pushes the fixes before the run ends. It then checks that GitHub has the same commit. A failed push stops the run under Needs you. The row gives the reason and the command to run. The fixes wait for your go on a PR open to your team. They also wait where they change check config or weaken a test. A commit that looks like it holds a secret holds them back too. The same goes for a worktree that held uncommitted work, or wasn't at GitHub's commit, when the run began. The run then says how many commits aren't pushed, and why. The early push never replaces a commit on GitHub: where git refuses it, the run stops.
 
-`prefix+shift+u` in the workspace shows every reply, and each fix still to push. One go pushes those fixes, committing anything left over first. Then it posts the replies, each marked with your `comment_prefix`. Workshop pushes and posts nothing while the worktree is off the branch of the PR. Before any push, workshop notes who has approved the PR. It tells you if the push cost an approval.
+`prefix+shift+u` in the workspace opens a popup with what is left to send and push. That is each reply, any new PR description and each fix. One go pushes those fixes, committing anything left over first. Then it sends the new description and posts the replies, each marked with your `comment_prefix`. Workshop pushes and posts nothing while the worktree is off the branch of the PR. Before any push, workshop notes who has approved the PR. It tells you if the push cost an approval.
+
+The description and replies go out with the text in the popup. Workshop adds your mark, fix commits and notes on protected files. It hides private text too, as in all it sends.
+
+For a later edit to that text, open a new popup. A commit or edit in the worktree is different. The push takes it, even if made while the popup is open.
+
+A popup pushes and sends nothing once the run has moved on. That happens on a new round. It also happens once another popup or the tick sends text.
+
+Where your go stops partway through, open a new popup. It lists the replies not yet posted.
 
 A reply run can end with nothing to send. It then needs no go from you, holds no merge and lets the next reply start. That takes all of these:
 

@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest import mock
 
 import test_reply_landing as landing
+from fakes import send_as_shown
 from test_land import URL
 from workshop.engine_base import Stop
 from workshop.shell import ToolError
@@ -23,7 +24,7 @@ class PushNotReadBack(landing.Replied):
         self.engine._push_reply(run, Path(run.worktree))  # the retry
         run.stands = "finished"
         self.engine.save(run)
-        self.engine.send_replies(run)
+        send_as_shown(self.engine, run)
         landing.review_tick(self)
         self.assertEqual(self.started(), 1)
         self.report(landing.CLEAN)
