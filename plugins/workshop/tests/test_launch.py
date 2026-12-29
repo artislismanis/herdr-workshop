@@ -127,7 +127,7 @@ class StartOnAStack(unittest.TestCase):
         engine.store.rated.return_value = ""
         below = cli.Run(repo="r", key="DE-0", repo_path="/x", base="main", pipeline={"steps": []}, branch="workshop/de-0", pr="u")
         engine.store.exists.side_effect = lambda name, key: key == "DE-0"
-        engine.store.load.return_value = below
+        engine.store.peek.return_value = below
         engine.store.stacked_on.return_value = []
         with cli_patch("make_source") as work_items, cli_patch("load"):
             work_items.return_value.guard.return_value = reason

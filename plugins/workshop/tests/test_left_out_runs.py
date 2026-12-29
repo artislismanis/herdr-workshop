@@ -8,10 +8,12 @@ from types import SimpleNamespace
 from unittest import mock
 
 from fakes import Case, to_draft  # noqa: E402
+from test_blocking import World as Queued  # noqa: E402
 from test_focus import World  # noqa: E402
 from test_run_format import Case as Commands  # noqa: E402
 from workshop import acting, doctor, launch, remind, tick  # noqa: E402
-from workshop.features import question_guard  # noqa: E402
+from workshop.board import BACKLOG, Board  # noqa: E402
+from workshop.features import page, question_guard, queue_order  # noqa: E402
 from workshop.store import FORMAT, Run  # noqa: E402
 
 BREAKS = {
@@ -149,6 +151,29 @@ class Focus(World):
         self.cfg["max_active"] = 3
         self.poll(("8", "queued"))
         self.assertIn("with 3 runs going, over max_active of 3", self.said("queue"))
+
+
+class Stacks(Queued):
+    def test_a_work_item_blocked_by_a_left_out_run_waits_and_each_view_still_opens(self):
+        self.table["stack"] = True
+        self.github.add(1, labels=("ai-claimed",))
+        self.github.add(2, 1)
+        self.look()
+        self.run_of(1, pr="u", text_up="u", stands="finished")
+        whole = self.store.path("r", "1").read_bytes()
+
+        def waits():
+            board = Board(self.engine, self.cfg, lambda: 500.0)
+            board.tab = BACKLOG
+            views = "\n".join(line.text for line in board.listing(200)), page.write(self.engine, self.cfg).read_text(encoding="utf-8")
+            return ["r/2" in self.status(), *(bool(one["waits"]) for one in queue_order.up_next(self.engine, self.cfg)), *("waits for #1" in view for view in views)]
+
+        for how in BREAKS:
+            with self.subTest(how):
+                path = break_file(self.store, "1", how, repo="r")
+                self.assertEqual((waits(), self.tick()), ([True] * 4, []))
+                path.write_bytes(whole)
+                self.assertEqual((self.tick(), waits()), (["2 on 1"], [False] * 4))
 
 
 class Command(Commands):

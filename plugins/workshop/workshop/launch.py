@@ -686,10 +686,8 @@ def stack_on(engine: Engine, repo: dict[str, Any], name: str, reason: str, key: 
         return None
     # A source names a blocker by its own key, and in a repo with several the run's key has the blocked work item's prefix.
     found = f"{key.partition(':')[0]}:{blocker[1]}" if "sources" in repo else blocker[1]
-    if not engine.store.exists(name, found):
-        return None
-    below = engine.store.load(name, found)
-    if not below.pr_settled or below.over or below.merged_by or below.on_a_pr:
+    below = engine.store.peek(name, found)
+    if not below or not below.pr_settled or below.over or below.merged_by or below.on_a_pr:
         return None
     depth = 1 + sum(1 for _ in engine.store.stacked_on(below))
     return below if depth < STACK_DEPTH else None
