@@ -327,7 +327,7 @@ class Interventions:
 
         self._check(run, "retry")
         if run.check_of:
-            return self._check_again(run, "retry" if person else "")
+            return self._check_again(run, "retry" if person else "", accept_hooks)
         waiting = run.waits_for_data
         if waiting and to:
             raise stops.Refused(f"{run.key} has merged, so it goes back to no step")

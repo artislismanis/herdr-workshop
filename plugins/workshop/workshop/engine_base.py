@@ -212,7 +212,7 @@ def step_prompt(run: Run, step: dict[str, Any], method: str, fills: dict[str, st
     if tests is not None:  # None keeps the mark, so the engine can see what the text asks for
         text = text.replace("{tests}", tests)  # before the fills, as it has marks of its own
     text += told
-    if run.heed_note and "feedback.md" not in text:
+    if run.heed_note and step["id"] != "restack" and "feedback.md" not in text:
         sent = {PERSON: MIXED_SENT if mixed else PERSON_SENT, PRINCIPAL: PRINCIPAL_SENT}
         text += f"\n\n{sent.get(run.sender_who, PLAIN_SENT)}"
     if holds_principal_words(records):
