@@ -10,6 +10,7 @@ import shlex
 import subprocess
 import unittest
 from collections import Counter
+from functools import partial, partialmethod
 from pathlib import Path
 from statistics import median
 from unittest import mock
@@ -135,6 +136,19 @@ class ShortStart(unittest.TestCase):
     def shorter(self):
         return "## Skills for one job" in self.brief()
 
+    def rules(self):
+        return {path.parent.name: path.read_text(encoding="utf-8") for path in sorted((self.principal / ".claude" / "skills").glob("*/rules.md"))}
+
+    def fresh(self):
+        """No chat on record. The log stays."""
+        for name in (short_start.STATE, "first-use-trial.json"):
+            (self.root / name).unlink(missing_ok=True)
+
+    def assert_no_line_lost(self, full):
+        """Each line of `full` is once in the brief on disk or in a `rules.md`."""
+        kept = self.brief().partition("## Skills for one job")[0].split("\n")
+        self.assertEqual(Counter(filter(None, [*kept, *(moved(self.rules()) if self.shorter() else ())])), Counter(filter(None, full.split("\n"))))
+
     def test_the_brief_memory_files_and_skills_take_turns_at_each_summary_clear_and_new_chat(self):
         seen = []
         for source, session in (("startup", "s1"), ("compact", "s1"), ("compact", "s1"), ("clear", "s2"), ("startup", "s3"), ("compact", "s3")):
@@ -158,14 +172,67 @@ class ShortStart(unittest.TestCase):
         self.start("compact")
         self.assertEqual([one["version"] for one in self.logged()], ["today+today", "today+today", "today+shorter", "today+today", "today+shorter"])
 
+    def test_any_row_of_starts_gives_each_stretch_its_turn_its_files_and_its_event(self):
+        """Property: the turn moves on at a summary, logged or not, and else follows the last logged one. Only a stretch that had all of its version has an event."""
+        made, events = random.Random(1729), Counter()
+        for at in range(24):
+            on = (at % 2 == 1, True)
+            with self.subTest(at=at, on=on):
+                self.turn(lighter=on[0])
+                self.fresh()
+                self.open()
+                before, wanted, given, session, chat = len(self.logged()), [], "", "", []
+                last = self.logged()[-1]["version"] if self.logged() else ""
+                for n in range(12):
+                    source = made.choice(("compact", "compact", "compact", "compact", "clear", "startup")) if n else "startup"
+                    if source != "compact":
+                        session, chat = f"r{at}-{n}", []
+                    given = first_use_trial.after(given if source == "compact" else last, on)
+                    self.start(source, session)
+                    short, following = given.endswith("+shorter"), first_use_trial.after(given, on) if source == "compact" else given
+                    self.assertEqual((self.version(session), self.shorter(), "claudeMdExcludes" in self.local()), (given, short, short))
+                    hidden = set(self.local().get("skillOverrides", {}))
+                    if following.endswith("+shorter"):
+                        self.assertEqual((("mine" in hidden), hidden & {*HELD, *short_start.JOBS}), (True, set()))
+                    else:
+                        self.assertEqual(hidden, set(self.skills()))
+                    chat.append(given)
+                    missed = made.random() < 0.2
+                    self.load(session, brief="another brief" if missed else None)
+                    self.answer(session)
+                    if not missed and ("mine" not in self.listed) == short:
+                        wanted.append(given)
+                        last = given
+                    if made.random() < 0.2:
+                        self.start("resume", session)
+                        self.assertEqual((self.version(session), self.shorter()), (given, short))
+                        self.assertEqual("mine" not in self.listing(), first_use_trial.after(given, on).endswith("+shorter"))
+                    share = 4 if on[0] else 2
+                    self.assertEqual(len(set(chat[-share:])), len(chat[-share:]))
+                self.start("compact", session)
+                self.assertEqual([one["version"] for one in self.logged()[before:]], wanted)
+                events.update(wanted)
+        self.assertEqual(len(events), 4)
+        self.assertGreater(min(events.values()), 5)
+
+    def test_the_first_summary_of_a_chat_counts_only_after_a_resume_wrote_its_list(self):
+        for source, session, resumed in (("startup", "s1", False), ("startup", "s2", True), ("clear", "s3", False), ("clear", "s4", True)):
+            with self.subTest(source=source, resumed=resumed):
+                self.stretch(source, session)
+                if resumed:
+                    self.start("resume", session)
+                self.stretch("compact", session)
+                before = len(self.logged())
+                self.start("compact", session)
+                self.assertEqual(len(self.logged()) - before, resumed)
+
     def test_no_stretch_is_logged_with_the_list_of_the_other_version(self):
         """Property: any row of starts, with the list built ahead of the hook at a summary alone or at each start."""
         made, versions = random.Random(1729), Counter()
         for at in range(20):
             always = made.random() < 0.5
             with self.subTest(at=at, always=always):
-                (self.root / short_start.STATE).unlink(missing_ok=True)
-                (self.root / "first-use-trial.json").unlink(missing_ok=True)
+                self.fresh()
                 self.open()
                 before, listed, session = len(self.logged()), {}, ""
                 for n in range(12):
@@ -197,19 +264,19 @@ class ShortStart(unittest.TestCase):
         self.assertEqual(self.logged()[-1]["version"], "today+shorter")
 
     def test_the_rules_stay_on_disk_for_the_stretch_that_reads_them_and_no_skill_text_holds_one(self):
-        self.stretch("startup")
-        self.assertEqual(self.skills(), {})
-        for _ in range(4):
-            self.stretch()
-            skills = self.skills()
-            self.assertEqual(set(skills), set(short_start.JOBS))
-            rules = {name: self.principal / ".claude" / "skills" / name / "rules.md" for name in skills}
-            for name, text in skills.items():
-                self.assertIn(f"`{rules[name]}`", text)
-                self.assertFalse({line for line in text.split("\n") if line} & {*self.full.split("\n")})
-            held = Counter(line for line in moved({name: path.read_text(encoding="utf-8") for name, path in rules.items()}) if line)
-            gone = Counter(line for line in self.full.split("\n") if line) - Counter(self.brief().split("\n"))
-            self.assertEqual(gone, held if self.shorter() else Counter())
+        for tag in ("", "[ai]"):
+            self.fresh()
+            self.open(tag)
+            full = tools.principal_brief(tag)
+            self.stretch("startup", f"s{len(tag)}")
+            for _ in range(4):
+                self.stretch("compact", f"s{len(tag)}")
+                skills = self.skills()
+                self.assertEqual((set(skills), set(self.rules())), (set(short_start.JOBS),) * 2)
+                for name, text in skills.items():
+                    self.assertIn(f"`{self.principal / '.claude' / 'skills' / name / 'rules.md'}`", text)
+                    self.assertFalse({line for line in text.split("\n") if line} & {*full.split("\n")})
+                self.assert_no_line_lost(full)
 
     def test_no_agent_may_write_the_file_that_the_brief_comes_back_from(self):
         self.stretch("startup")
@@ -263,13 +330,21 @@ class ShortStart(unittest.TestCase):
                 found = []
                 for short in (False, True):
                     self.turn(short=short)
-                    (self.root / short_start.STATE).unlink(missing_ok=True)
-                    (self.root / "first-use-trial.json").unlink(missing_ok=True)
+                    self.fresh()
                     self.open(tag)
                     opening = (self.brief(), (self.principal / ".claude" / "settings.local.json").read_bytes(), self.skills())
-                    self.start()
+                    self.stretch("startup", f"n{len(tag)}")
                     found.append((opening, self.brief(), (self.principal / ".claude" / "settings.local.json").read_bytes()))
                 self.assertEqual(found[0], found[1])
+                off = json.loads(found[0][2])
+                self.stretch("compact", f"n{len(tag)}")
+                self.assertTrue(self.shorter())
+                self.stretch("compact", f"n{len(tag)}")
+                self.assertEqual((self.brief(), self.local() | {"skillOverrides": None}), (found[0][1], off | {"skillOverrides": None}))
+                self.stretch("compact", f"n{len(tag)}")
+                self.assertTrue(self.shorter())
+                self.start("clear", f"c{len(tag)}")
+                self.assertEqual((self.brief(), (self.principal / ".claude" / "settings.local.json").read_bytes(), self.skills()), (*found[0][1:], {}))
 
     def test_off_a_tab_writes_as_the_old_code_did(self):
         """The old `_lead_tab` had no call to the trial."""
@@ -318,7 +393,7 @@ class ShortStart(unittest.TestCase):
             found.append((local, (lead / "CLAUDE.md").read_text(encoding="utf-8"), sorted(lead.rglob("SKILL.md")), talk["permissions"]["deny"], talk.keys(), agent.args, agent.settings, tools.agent_settings(self.home / "work")))
         self.assertEqual(found[0], found[1])
 
-    def test_each_line_of_the_brief_is_in_the_short_brief_or_in_one_skill(self):
+    def test_each_line_of_the_brief_is_in_the_short_brief_or_in_one_rules_file(self):
         for tag in ("", "[ai]"):
             with self.subTest(tag=tag):
                 brief = tools.principal_brief(tag)
@@ -364,6 +439,16 @@ class ShortStart(unittest.TestCase):
         with mock.patch.dict(short_start.JOBS, {"principal-gone": ("Load never.", ("- A line that has gone",))}):
             short, skills = short_start.split(self.full, Path("/s"))
         self.assertNotIn("principal-gone", short + "".join(skills))
+
+    def test_a_brief_that_has_changed_loses_no_line_in_use(self):
+        gone = (*short_start.JOBS["principal-evening"][1], "- Write done lines")
+        changed = "\n".join(line for line in self.full.split("\n") if not line.startswith(gone)) + "\n- A new rule\n"
+        with mock.patch.object(tools, "principal_brief", return_value=changed):
+            self.open()
+        for source in ("startup", "compact", "compact", "compact"):
+            self.stretch(source)
+            self.assert_no_line_lost(changed)
+        self.assertEqual((self.shorter(), set(self.rules())), (True, set(short_start.JOBS) - {"principal-evening"}))
 
     def test_stretches_with_only_the_shorter_start_on_stay_out_of_the_first_trial(self):
         for source in ("startup", "compact", "compact", "compact"):
@@ -480,6 +565,8 @@ class ShortStart(unittest.TestCase):
         (self.principal / "CLAUDE.md").write_text(self.full, encoding="utf-8")
         self.start("resume")
         self.assertEqual((self.brief(), self.version()), (short, "today+shorter"))
+        self.assert_no_line_lost(self.full)
+        self.assertEqual(set(self.local()["skillOverrides"]), set(short_start.JOBS))  # the list of the next stretch, which is `today`
 
     def test_a_tab_that_starts_a_new_chat_has_its_version_in_place_before_it_loads(self):
         self.stretch("startup")
@@ -504,31 +591,41 @@ class ShortStart(unittest.TestCase):
             self.assertEqual((self.brief(), self.local(), self.skills(), len(self.logged()), self.version(session)), wanted)
 
     def test_a_hook_killed_between_two_writes_leaves_settings_that_the_next_start_puts_right(self):
-        self.stretch("startup")
         deny = self.local()["permissions"]["deny"]
-        write = short_start.write_whole
-        for at in itertools.count():
-            calls = itertools.count()
+        write, record = short_start.write_whole, Store.write
+        for source in ("compact", "clear", "startup"):  # the next start
+            session = f"{source}-0"
+            self.turn()
+            self.stretch("startup", session)
+            for at in itertools.count():
+                calls = itertools.count()
 
-            def killed(path, text, stop=at, calls=calls):
-                if next(calls) == stop:
-                    raise KeyboardInterrupt
-                return write(path, text)
+                def killed(*args, do, stop=at, calls=calls):
+                    if next(calls) == stop:
+                        raise KeyboardInterrupt
+                    return do(*args)
 
-            with mock.patch.object(short_start, "write_whole", killed):
-                try:
-                    self.start("compact")
-                    break
-                except KeyboardInterrupt:
-                    pass
-            self.assertEqual(self.local()["permissions"]["deny"], deny)
-            self.stretch()
-            short = self.version().endswith("shorter")
-            self.assertEqual((self.shorter(), "mine" in self.local()["skillOverrides"], "principal-open" in self.local()["skillOverrides"], set(self.skills())), (short, not short, short, set(short_start.JOBS)))
-        self.assertGreater(at, 3)
-        self.turn(short=False)
-        self.start("compact")
-        self.assertFalse({"skillOverrides", "claudeMdExcludes", "enabledPlugins"} & set(self.local()))
+                with mock.patch.object(short_start, "write_whole", partial(killed, do=write)), mock.patch.object(Store, "write", partialmethod(killed, do=record)):
+                    try:
+                        self.start("compact", session)
+                        break
+                    except KeyboardInterrupt:
+                        pass
+                self.assertEqual(self.local()["permissions"]["deny"], deny)
+                session = session if source == "compact" else f"{source}-{at + 1}"
+                self.stretch(source, session)
+                with self.subTest(source=source, at=at):
+                    short = self.version(session).endswith("shorter")
+                    short_list = short != (source == "compact")
+                    self.assertEqual((self.shorter(), "claudeMdExcludes" in self.local()), (short, short))
+                    self.assertEqual(set(self.skills()), set(short_start.JOBS) if short or short_list else set())
+                    hidden = set(self.local().get("skillOverrides", {}))
+                    self.assertEqual(("mine" in hidden, hidden & {*short_start.JOBS}), (short_list, set() if short_list else set(self.skills())))
+            self.assertGreater(at, 6)
+            self.turn(short=False)
+            self.start("compact", session)
+            self.assertFalse({"skillOverrides", "claudeMdExcludes", "enabledPlugins"} & set(self.local()))
+            self.open()
 
     def test_a_second_chat_ends_the_first_which_logs_nothing_more(self):
         self.stretch("startup")
@@ -551,9 +648,13 @@ class ShortStart(unittest.TestCase):
 
     def test_with_no_memory_files_listed_the_rest_still_works(self):
         self.turn(skip=False)
-        self.stretch("startup")
-        self.stretch()
-        self.assertEqual((self.shorter(), "claudeMdExcludes" in self.local(), "skillOverrides" in self.local()), (True, False, True))
+        for source in ("startup", "compact", "compact", "compact"):
+            self.stretch(source)
+        self.assertEqual((self.shorter(), "claudeMdExcludes" in self.local()), (True, False))
+        self.assertEqual({name for name in self.listed if not name.endswith(":use")}, {*HELD, *short_start.JOBS})
+        self.assert_no_line_lost(self.full)
+        self.start("compact")
+        self.assertEqual(self.logged()[-1]["version"], "today+shorter")
 
     def test_skills_a_chat_listed_are_hidden_and_the_prose_skill_stays(self):
         self.write({"type": "attachment", "attachment": {"type": "skill_listing", "names": ["seen", "my:prose", "docs:use"]}})

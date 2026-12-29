@@ -79,7 +79,11 @@ The new settings act at once, though the list in the chat stays. A call of a lis
 
 ## The stretch after a first summary can go unlogged
 
-In a new chat and after `/clear`, the hook writes the list for that same stretch. The first summary finds that list. The next brief can be for the other version. Workshop then logs nothing for the stretch after that summary. With the first-use trial off, this happens each time.
+In a new chat and after `/clear`, the hook writes the list for that same stretch. That list is still on disk at the first summary. The next brief can be for the other version.
+
+Workshop then logs nothing for the stretch after that summary. With the first-use trial off, this happens each time.
+
+The start hook runs at a resume too. It then writes the list for the next stretch. Where you resume the chat before its first summary, the next stretch counts.
 
 ## The settings and the saved brief
 
