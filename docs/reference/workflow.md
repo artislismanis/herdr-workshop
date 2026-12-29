@@ -30,7 +30,7 @@ A build reads comments from [the people who steer it](safety.md#whose-comments-s
 
 A repo can [test only what a change touches](../how-to/write-a-qa-command.md#testing-only-what-a-change-touches). The Test stage then runs the quick checks and the tests that cover the change. CI runs the full suite on the draft, and red CI goes back to the builder. The run stops where no check starts.
 
-Some red checks aren't [required by the base branch](pipelines.md#a-red-check-the-base-doesnt-require). Where only those fail, the work doesn't go back. Workshop reruns them where it can. The run then finishes, and the handover names each one still red.
+Some red checks aren't [required by the base branch](pipelines.md#a-red-check-the-base-doesnt-require). Where only those fail, the work doesn't go back. Workshop reruns them where it can. The run then finishes, and the handover names each one still red. An Actions run whose red checks are all cancelled gets no rerun.
 
 A PR that clashes with its base gets no CI from GitHub. The `ci` step [fixes the clash first](pipelines.md#a-clash-at-ci). An open PR waits for your go before the push. Where the fix needs your call, the run stops and names the files.
 
