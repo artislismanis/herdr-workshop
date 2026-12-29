@@ -81,5 +81,6 @@ Add a test that fails on those. It fails on a path that is gone too. Workshop ha
 
 - `qa` runs it after its own commands and before the `touched` ones.
 - A command that `qa` already lists runs once.
+- The builder runs `whole_repo` through `workshop suite --files`, on [cores from the pool](../reference/commands.md#sharing-the-cores).
 - `whole_repo` needs a `qa` command beside it.
 - Each build and `qa` waits for it, so leave a slow test to CI.
