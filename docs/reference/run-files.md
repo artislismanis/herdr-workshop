@@ -507,6 +507,7 @@ A `workshop note` can keep the text of a stop. The file of the run then keeps th
 | `api-error` | `report` | report | `API error` | no |
 | `bad-report` | `report` | report | none | no |
 | `note` | `on-hold` | your note | none | no |
+| `note-principal` | `on-hold` | other | none | no |
 | `note-spend` | `on-hold` | budget | none | no |
 | `note-cut` | `on-hold` | other | none | no |
 | `raw-broken-tool-error` | `broken` | tool error | none | no |

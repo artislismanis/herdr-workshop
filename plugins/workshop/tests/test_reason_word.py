@@ -2,6 +2,7 @@
 
 import isolation  # noqa: F401
 import ast
+import contextlib
 import functools
 import json
 import random
@@ -23,7 +24,7 @@ from workshop import operator, rules, tick
 from workshop.engine import Engine
 from workshop.engine_base import AFTER_MERGE_STEP, RESTACK_STEP, Stop, failed_word
 from workshop.events import EVENTS, logged_as
-from workshop.features import hold, trial
+from workshop.features import hold, note, trial
 from workshop.launch import state_root
 from workshop.pipeline import blocks, expand, load, validate
 from workshop.reason_codes import BY_CODE, CODES, ERROR_CODES, KINDS, MOVED, ON_HOLD, PERSON, RETRIES, REVIEW_CALL, UNKNOWN, WORDS, at_round_cap, caps, error_word, is_cap, kind_of, wait_in_stops, wait_in_trial, waiting, word_of
@@ -75,6 +76,8 @@ PICKED = [
     ("rule", "left-behind", "build left processes running. Stop them, then retry: x"),
     ("on-hold", "note", "You stopped it at build with a note. `x` sets it going again."),
     ("on-hold", "note", "Done line 1 is saved, but the run couldn't go back to acceptance-tests: y."),
+    ("on-hold", "note-principal", "The Principal stopped it at build with a note. `x` sets it going again."),
+    ("on-hold", "note-principal", "The Principal changed its plan at build with a note. `x` sets it going again."),
     ("on-hold", "note-spend", "It has spent $3.00 of its budget of $2.00.\n\nYou stopped it at build with a note."),
     ("on-hold", "note-cut", "The note at build was cut short. A retry starts the step again."),
 ]
@@ -551,6 +554,45 @@ class Notes(test_note.Noted):
         run = self.leave("--stop", "--no-done-line")
         event = [e for e in self.engine.store.events(run) if e.get("held_as") == "stop"][-1]
         self.assertEqual((run.reason_word, event["reason_word"]), ("note", "note"))
+
+    def counted(self, by, *flags):
+        """The word of the stop a note leaves and its group in the figures, which has to be the one its text gives."""
+        self.engine.principal = by == note.CHAT
+        with contextlib.suppress(ToolError):  # a send-back that fails says so once the run has stopped
+            note.note(self.engine, ["note", "DE-1", test_note.SAID, *flags], by)
+        run = self.load()
+        event = [e for e in self.engine.store.events(run) if e.get("held_as") == "stop"][-1]
+        found = stats_data([event])["stops"]
+        self.assertEqual(found, stats_data([{k: v for k, v in event.items() if k != "reason_word"}])["stops"], run.reason)
+        return run.reason_word, *found
+
+    def test_a_note_stop_counts_as_yours_only_where_you_sent_it(self):
+        yours, other = ("note", "your note"), ("note-principal", "other")
+        senders = {"": yours, note.CHAT: other, note.PICK: other}
+        for by, group in senders.items():
+            for then, after in senders.items():
+                with self.subTest(by=by, then=then):
+                    self.setUp()
+                    self.to_build()
+                    self.assertEqual(self.counted(by, "--stop", "--no-done-line"), group)
+                    self.assertEqual(self.counted(then, "--done-line", "1", test_note.NEW), after)
+
+    def test_a_stopped_check_counts_as_yours_only_where_you_stopped_it(self):
+        for by, group in (("", ("note", "your note")), (note.CHAT, ("note-principal", "other"))):
+            with self.subTest(by=by):
+                self.setUp()
+                run = self.to_build()
+                run.independent = True
+                self.engine.save(run)
+                self.assertEqual(self.counted(by, "--stop"), group)
+
+    def test_a_done_line_that_cant_send_the_run_back_counts_as_its_text_does_for_each_sender(self):
+        for by in ("", note.CHAT, note.PICK):
+            with self.subTest(by=by):
+                self.setUp()
+                self.to_build()
+                with mock.patch.object(type(self.engine), "_send_back", side_effect=ToolError("no herdr")):
+                    self.assertEqual(self.counted(by, "--done-line", "1", test_note.NEW), ("note", "your note"))
 
     def test_a_note_cut_short_has_a_word_that_fits_its_text(self):
         for stopped in (False, True):

@@ -244,6 +244,7 @@ WORDS: dict[str, Word] = {
     "api-error": Word("report", "report", "API error"),
     "bad-report": Word("report", "report"),
     "note": Word(ON_HOLD, "your note"),
+    "note-principal": Word(ON_HOLD, "other"),
     "note-spend": Word(ON_HOLD, "budget"),
     "note-cut": Word(ON_HOLD, "other"),
     **{_raw(code, group, end): Word(code, group, person=bool(end)) for code in ERROR_CODES for group in ERROR_GROUPS for end in ("", "-yours")},

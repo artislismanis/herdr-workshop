@@ -172,8 +172,8 @@ def _stop_check(engine: Engine, run: Run, by: str) -> str:
     wrong, spend = _end_work(engine, run)
     engine.store.event(run, "note_left", step=at, stop=True, line=0)
     again = "starts a new check" if run.check_of else "starts the review again"
-    did = "The Principal stopped it" if by == CHAT else "You stopped it"
-    _stop(engine, run, f"{spend}{did} at {at} with a note.{wrong} `workshop retry {name}` {again}, or `workshop drop {name}` ends it.", by, _word(spend, "", ""))
+    did, word = ("The Principal stopped it", "note-principal") if by == CHAT else ("You stopped it", "note")
+    _stop(engine, run, f"{spend}{did} at {at} with a note.{wrong} `workshop retry {name}` {again}, or `workshop drop {name}` ends it.", by, _word(spend, "", "", word))
     return f"{name} is stopped, with no verdict."
 
 
@@ -276,7 +276,7 @@ def note(engine: Engine, argv: list[str], by: str = "") -> str:
         moved = f" It waits at {hidden.STEP}." if moves else ""
         failed = f" {engine._failed_so_far(run)}".rstrip()
         did = {PICK: "The Principal changed its plan", CHAT: "The Principal stopped it"}.get(by, "You stopped it")
-        _stop(engine, run, f"{before}{did} at {at} with a note.{moved}{wrong}{failed} `workshop retry {name} \"<text>\"` sets it going again.", by, _word(spend, before, earlier))
+        _stop(engine, run, f"{before}{did} at {at} with a note.{moved}{wrong}{failed} `workshop retry {name} \"<text>\"` sets it going again.", by, _word(spend, before, earlier, "note-principal" if by in HOLDS else "note"))
         return f"{name} is stopped, and its next build step gets the note."
     if step and going and not rewrite:
         deliver(engine, run, step)
