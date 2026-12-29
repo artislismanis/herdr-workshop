@@ -1,5 +1,7 @@
 import isolation  # noqa: F401
 import ast
+import itertools
+import re
 import subprocess
 import sys
 import unittest
@@ -77,6 +79,13 @@ class Shapes(unittest.TestCase):
         for line in (f"token = {VALUE}->x", f'token = "{VALUE}`"', f"Authorization: Bearer abc.def_1~{VALUE}", f"token = self.tools.agent_token_v2:{VALUE}"):
             with self.subTest(line=line):
                 self.assertTrue(leaks.kind_of(line))
+
+    def test_a_code_name_is_a_start_and_parts_of_up_to_15_characters(self):
+        whole = re.compile(r"[A-Za-z_]\w{0,15}(?:[._]\w{1,15})+")  # the same rule as one pattern, which is slow on many parts
+        for size in range(6):
+            for pieces in itertools.product(("_", ".", "a", "1", "b" * 14, "c" * 15, "!"), repeat=size):
+                value = "".join(pieces)
+                self.assertEqual(leaks.is_code_name(value), bool(whole.fullmatch(value)), value)
 
     def test_a_name_behind_a_value_that_is_none_is_still_read(self):
         for line in (f"token=/var/lib/abcdefghij$password={VALUE}", f'token={"a" * 40}$secret": {VALUE}'):

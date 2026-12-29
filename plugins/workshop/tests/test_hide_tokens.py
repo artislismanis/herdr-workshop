@@ -284,6 +284,16 @@ class Bounds(unittest.TestCase):
                     leaks.kind_of((piece * 300_000)[:300_000] + end)
                     self.assertLess(time.monotonic() - began, 5)
 
+    def test_a_name_of_many_short_parts_holds_nothing_up(self):
+        for before in ("to" + "ken = a1234567_", "to" + "ken = abcdefgh12345678?", "Bearer " + "a1234567_"):
+            for between in ("_", ".", "__"):
+                with self.subTest(before=before, between=between):
+                    text = before + between.join(string.ascii_letters[n % 52] + str(n % 10) for n in range(100_000)) + "! x"
+                    began = time.monotonic()
+                    hide_tokens.hide(text)
+                    leaks.kind_of(text)
+                    self.assertLess(time.monotonic() - began, 5)
+
     def test_a_key_header_near_a_hash_and_an_id_or_a_hash_of_a_token_stay(self):
         uuid, sha = "6f1c2a9e-" + "3b4d-4c5e-8f70-1a2b3c4d5e6f", "9f86d081884c7d65" * 4
         header, footer = ("-----" + word + " PRIVATE KEY-----" for word in ("BEGIN", "END"))
