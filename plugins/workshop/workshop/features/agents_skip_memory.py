@@ -9,14 +9,13 @@ from typing import Any
 from ..tools import SKIP_EXCLUDES, clean_env, full_paths
 
 LOOK_SECONDS = 120
-NAME = "agents_skip_memory"
 
 
 def check_config(cfg: dict[str, Any]) -> str:
     files = cfg.get("agents_skip_memory", [])
     if isinstance(files, list) and all(isinstance(one, str) and (one.startswith("~/") or os.path.isabs(one)) for one in files):
         return ""
-    return f"{NAME} must be a list of files, each a full path or one that starts with ~/"
+    return "agents_skip_memory must be a list of files, each a full path or one that starts with ~/"
 
 
 def doctor(cfg: dict[str, Any]) -> list[Any]:
@@ -26,18 +25,18 @@ def doctor(cfg: dict[str, Any]) -> list[Any]:
     if check_config(cfg) or not (files := full_paths(cfg.get("agents_skip_memory", []))):
         return []
     if missing := [one for one in files if not Path(one).is_file()]:
-        return [Result(NAME, False, f"no file at {', '.join(missing)}")]
+        return [Result("agents_skip_memory", False, f"no file at {', '.join(missing)}")]
     argv = ["claude", "-p", "/context", "--no-session-persistence", "--settings", json.dumps({SKIP_EXCLUDES: files})]
     try:
         done = subprocess.run(argv, cwd=Path.home(), env=clean_env(), stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=LOOK_SECONDS)
     except (OSError, subprocess.TimeoutExpired) as failed:
-        return [Result(NAME, False, f"`claude -p /context` didn't run: {failed}")]
+        return [Result("agents_skip_memory", False, f"`claude -p /context` didn't run: {failed}")]
     loaded = memory_files(done.stdout)
     if done.returncode != 0 or loaded is None:
-        return [Result(NAME, False, f"`claude -p /context` gave no context report, with exit code {done.returncode}")]
+        return [Result("agents_skip_memory", False, f"`claude -p /context` gave no context report, with exit code {done.returncode}")]
     resolved = {os.path.realpath(one) for one in loaded}
     still = [one for one in files if os.path.realpath(one) in resolved]
-    return [Result(NAME, not still, f"Claude Code still loads {', '.join(still)}" if still else "")]
+    return [Result("agents_skip_memory", not still, f"Claude Code still loads {', '.join(still)}" if still else "")]
 
 
 def memory_files(report: str) -> list[str] | None:

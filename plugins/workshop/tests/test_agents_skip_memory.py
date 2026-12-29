@@ -162,6 +162,18 @@ class Talked(Case):
         self.assertEqual(self.tools.talk_local, {"claudeMdExcludes": ["/yours.md"], "model": "m", "permissions": {}})
         self.assertIn("CLAUDE.local.md", self.tools.talks[-1][2])
 
+    def test_the_list_goes_once_no_agent_works_in_the_worktree_and_yours_stays(self):
+        run, rng = self.to_verify(), random.Random(1652)
+        for _ in range(50):
+            yours = [f"/y/{at}" for at in range(rng.randrange(3))]
+            left = [*yours, *(f"/o/{at}" for at in range(rng.randrange(1, 4)))]
+            works = rng.choice((False, True))
+            run.stands = "finished"
+            self.engine.store.write(SETTINGS, {run.worktree: {"before": json.dumps({"claudeMdExcludes": yours} if yours else {}), "wrote": json.dumps({"claudeMdExcludes": left})}})
+            self.tools.local = json.dumps({"claudeMdExcludes": left})
+            self.engine._lock_protected(run, works)
+            self.assertEqual(json.loads(self.tools.local).get("claudeMdExcludes", []), left if works else yours)
+
     def test_without_the_list_a_talk_loads_its_local_settings(self):
         for kept in ({}, {"wrote": "{}", "before": None}, {"wrote": json.dumps({"claudeMdExcludes": ["/y"]}), "before": json.dumps({"claudeMdExcludes": ["/y"]})}):
             self.assertIsNone(without_skips(kept, Path("/w")))
