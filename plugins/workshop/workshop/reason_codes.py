@@ -13,7 +13,7 @@ CODES = {
     "denied": "An agent was refused a command, and asks",
     "failed": "A test, a check or a command failed, or a step had nothing to deliver",
     "rounds": "It was sent back as often as it may be",
-    "budget": "It has spent what it may",
+    "budget": "It has spent at least twice its budget",
     "files": "Another run changes the same files",
     "base": "Its CI fails only where the base fails too",
     "clash": "Its plan clashes with another plan",
