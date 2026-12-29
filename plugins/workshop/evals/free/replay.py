@@ -283,7 +283,7 @@ class Case:
             for what, want in wanted.items():
                 if what == "files":
                     for name, holds in want.items():
-                        path = self.engine.store.files(self.load(key)) / name
+                        path = self.engine.store.file(self.load(key), name)
                         found = path.read_text(encoding="utf-8") if path.exists() else None
                         if (found is not None) if holds is None else (found is None or holds not in found):
                             wrong.append(f"{key} {name}: wanted {'no file' if holds is None else repr(holds)}, got {found!r}")

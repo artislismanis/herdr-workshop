@@ -360,7 +360,7 @@ def _start(engine: Engine, cfg: dict[str, Any], run: Run) -> None:
         return
     checks = [r for r in engine.store.all() if r.repo == run.repo and r.check_of == run.key]
     live = [check for check in checks if not check.over]
-    if any(check.stands == "working" for check in live) or no_room(engine, cfg):
+    if any(check.stands == "working" for check in live) or no_room(engine, cfg) or engine.store.across_held():
         return
     if not run.pr:  # a restarted run's branch can have its PR open already: second_check.md
         run.pr = engine.tools.find_pr(Path(run.worktree), run.branch)
@@ -398,7 +398,7 @@ def _block(text: str) -> str:
 
 
 def prompt_added(engine: Engine, run: Run, step: dict[str, Any]) -> str:
-    """What the person answered the run a check reads. From the log, as agents can write in the run folder, where `answers.md` is."""
+    """What the person answered the run a check reads. From the log, not `answers.md`: features/second_check.md."""
     if not run.check_of:
         return ""
     delivery = engine.store.load(run.repo, run.check_of)

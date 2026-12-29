@@ -25,6 +25,7 @@ from ..finishing import here
 from ..launch import repo_of
 from ..merging import principal_hold, saved_landing
 from ..pipeline import RISKS, PipelineError
+from ..prs import MINE
 from ..shell import ToolError
 from ..stopcards import APPLY_EDIT, DROP_IT, GAINS, MERGE_ROW, SEND_BACK, TALK, TALK_ROW, Ask, cards, numbered
 from ..store import Run, Store, by_run, now, read_state, stamp
@@ -41,6 +42,9 @@ ANSWERING = (*RUN_ANSWERS, "merge", "follow-ups", "finish")  # every command bes
 NAMED = re.compile(r"[\w.-]+/[\w.:-]+")
 LINK = re.compile(r"https?://\S+")
 FOLLOW_ASK = "File a follow-up work item: "
+DRAFT_ASK = "A draft PR waits for your review: "
+POST_ASK = " has a draft waiting for you to post: "
+SUGGESTION_ASK = "Add this suggestion to "
 HOLDS = re.compile(r"^[-*\s]*\**Holds up:[ \t*]*([^\s*].*)$", re.MULTILINE)
 UNREADABLE = (Stop, PipelineError, ToolError, AttributeError, KeyError, IndexError, OSError, TypeError, ValueError)
 CLEAR_YES = frozenset("accept accepted agree agreed approve approved confirm confirmed lgtm ok okay y yeah yep yes yup".split())  # one of these first is a yes, whatever follows
@@ -366,6 +370,14 @@ def ended_prs(store: Store) -> dict[str, str]:
     return seen | dict.fromkeys(read_state(store, MERGED_PRS), "merged")
 
 
+def gone_prs(store: Store, urls: set[str]) -> set[str]:
+    """Each of `urls` that no clash may name: features/merge_clash.md, "What you see"."""
+    prs = read_state(store, SNAPSHOT).get("prs", {})
+    items = prs.get("items", [])
+    whole = prs.get("polled_at") and not prs.get("error") and sum(p.get("mine", False) and p.get("state") != "merged" for p in items) < MINE
+    return urls & set(ended_prs(store)) | (urls - {p["url"] for p in items} if whole else set())
+
+
 def work_items_of(runs: list[Run]) -> dict[str, str]:
     """The work item each run is about, by the run's name. A run from a PR is about the work item of its delivery."""
     delivered = {run.pr: f"{run.repo}/{run.work_item}" for run in runs if run.pr and not run.on_a_pr}
@@ -502,7 +514,7 @@ def run_row(engine: Engine, run: Run, events: list[dict[str, Any]], runs: list[R
         one.why_now = [engine.next_action(run)]
     elif run.stands not in ("stop", "wait"):
         one.kind = "draft"
-        one.ask = f"A draft PR waits for your review: {run.pr}" if engine.reviewable(run) else f"{run.key} has a draft waiting for you to post: {run.pr}"
+        one.ask = f"{DRAFT_ASK}{run.pr}" if engine.reviewable(run) else f"{run.key}{POST_ASK}{run.pr}"
         one.why_now = [engine.next_action(run)]
     else:
         gate = run.stands == "wait" and bool(run.current) and run.current["kind"] == "gate"

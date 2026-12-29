@@ -35,7 +35,7 @@ Set `touched` where CI runs the full suite on each PR. Keep the quick checks in 
 
 ```toml
 [repos.my-app.commands]
-qa = ["./lint.sh", "uv run pytest tests/test_every_file.py"]
+qa = "./lint.sh"
 touched = { "tests/*.bats" = "bats {files}", "tests/**/test_*.py" = "uv run pytest -n 4 {files}" }
 ```
 
@@ -43,13 +43,14 @@ Patterns and file names start at the repo root, and `**` crosses folders. Worksh
 
 A changed test file always runs if a pattern finds it. Up to 30 more run because they cover changed code, closest first. A test covers a changed file if it shares its name, mentions it or imports it.
 
-If a test only imports something else that uses the file, CI alone runs it. A test that scans every file belongs in `qa`, as nothing links it to the file you changed. In workshop's own repo that is `test_isolation.py`.
+If a test only imports something else that uses the file, CI alone runs it. The same goes for a test that scans every file, as nothing links it to the file you changed. Name those in [`whole_repo`](#tests-that-read-the-whole-repo).
 
 With `touched` set or not, the builder runs less than `qa` does. It leaves the rest to `qa` and CI. It runs:
 
 - the tests it wrote or changed
 - the tests named after the files it changed
 - any test that a report says failed
+- your [`whole_repo`](#tests-that-read-the-whole-repo) command, before it ends a turn that changed files
 
 This holds wherever the builder changes code or looks into a failed fix. `workshop stats` lists [test minutes](../../plugins/workshop/workshop/features/test_minutes.md) by step.
 
@@ -61,3 +62,24 @@ With `touched` set, `qa` runs outside the line for full suites. Several can run 
 - A work item won't start on a pipeline with no `ci` step after `qa`.
 - The `ci` step waits for each check the base requires. A PR with no checks, or only skipped ones, stops the run.
 - `workshop merge` needs at least one required check that it can read, and a pass from each. In a GitHub stack, the branch under the bottom PR sets those checks. Each open PR below must pass them too.
+
+## Tests that read the whole repo
+
+Some tests read every module, prompt or doc page. A change anywhere can break them. Set `whole_repo` to one command that runs them all:
+
+```toml
+[repos.my-app.commands]
+qa = "./lint.sh"
+whole_repo = "uv run pytest -n 4 @tests/whole_repo.txt"
+```
+
+To find them, search for calls that list folders, such as `glob` or `os.walk`. Keep the tests that list your code, prompts or docs. Check helpers and child processes too.
+
+List them in a text file, one path a line, from the repo root. Pytest reads it as `@tests/whole_repo.txt`. A blank line or an empty file makes pytest run every test.
+
+Add a test that fails on those. It fails on a path that is gone too. Workshop has [one](../../plugins/workshop/tests/test_whole_repo.py). Without pytest, use any shell command, such as your own script.
+
+- `qa` runs it after its own commands and before the `touched` ones.
+- A command that `qa` already lists runs once.
+- `whole_repo` needs a `qa` command beside it.
+- Each build and `qa` waits for it, so leave a slow test to CI.

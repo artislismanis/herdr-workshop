@@ -192,3 +192,7 @@ The builder can leave the code as it is. No new check then starts, and the PR wa
 A check never carries on once it stops. Where it waits on a question, run `workshop answer check-<key> "<text>"`. Where it failed or its agent is at a prompt, run `workshop retry check-<key>` or `workshop override check-<key>`. `resume` and an answer in its pane do the same. The next tick then starts a new check in a fresh checkout. The new check does not see what you typed. Of the [retry rules](../../../../docs/reference/operator.md), only pane busy applies to a check.
 
 You can [stop a running check with a note](note.md#--stop-ends-a-check-or-a-review), then drop it.
+
+### A check that waits
+
+A check waits while workshop can't read the [run file](../../../../docs/reference/run-files.md#a-run-file-that-cant-be-read) of the run it checks. It keeps its report, and goes on once you mend the file. Until then, workshop refuses `retry`, `answer` and `override` on a stopped check.

@@ -13,7 +13,7 @@ from .scanners import Missing
 from .shell import write_private
 from .sources import owner
 from .store import Run
-from .tools import SHARED_SETTINGS, Shadowed, protected_edits
+from .tools import SHARED_SETTINGS, SKIP_EXCLUDES, Shadowed, protected_edits
 
 
 class Safety:
@@ -256,18 +256,22 @@ class Safety:
         self.store.event(run, "settings_restored", copy=copy)
 
     def _lock_protected(self, run: Run, works: bool) -> None:
-        """Puts the deny on protected files in the worktree's local settings where this run or another still works there, and takes it out where none does, as it would bind your own session."""
+        """Puts the deny on protected files in the worktree's local settings where this run or another still works there, and takes it out where none does, as it would bind your own session. The memory files workshop left out go then too, and yours stay."""
         kept = self.store.read(SETTINGS).get(run.worktree)
         if not kept or kept["wrote"] is None:
             return
-        works = works or any(r.worktree == run.worktree and r.stands != "finished" and (r.repo, r.key) != (run.repo, run.key) for r in self.store.all())
+        works = works or any(r.worktree == run.worktree and r.stands != "finished" and (r.repo, r.key) != (run.repo, run.key) for r in self.store.all()) or bool(self._unread_sharer(run))
         settings, rules = json.loads(kept["wrote"]), protected_edits(Path(run.worktree))
         held = settings.get("permissions", {}).get("deny", [])
         deny = [rule for rule in held if rule not in rules] + (rules if works else [])
-        if set(deny) == set(held):
+        left = settings.get(SKIP_EXCLUDES, [])
+        skip = left if works else json.loads(kept["before"] or "{}").get(SKIP_EXCLUDES, [])
+        if set(deny) == set(held) and set(skip) == set(left):
             return
         self._restore_settings(run)
         _, wrote = self._keeping(run)
+        settings.pop(SKIP_EXCLUDES, None)
+        settings |= {SKIP_EXCLUDES: skip} if skip else {}
         text = json.dumps(settings | {"permissions": settings.get("permissions", {}) | {"deny": deny}}, indent=2) + "\n"
         self.tools.restore_settings(Path(run.worktree), text)
         wrote(text)

@@ -227,11 +227,15 @@ A pipeline file of yours has old names, and workshop refuses it. The line has ea
 
 ### `saved files`
 
-Workshop can't use a file in its state folder. Where the line says `The saved files have old names`, follow [move the saved files](move-saved-files.md). Where it says `can't be read`, mend that file or put back a copy of it. Then run `workshop doctor --no-launch`.
+Workshop can't use a file in its state folder. Where the line says `The saved files have old names`, follow [move the saved files](move-saved-files.md). Where it says `can't be read`, mend that file or put back a copy of it. Then run `workshop doctor --no-launch`. A bad run file also stops [new runs and merges](../reference/run-files.md#a-run-file-that-cant-be-read) in every repo.
 
 ### `diff rules`, `feature`, `scorer`, `publisher`
 
 An add-on can't load or its settings are wrong. Workshop would skip a guard or a result. Fix what the line names, then run `workshop doctor --no-launch`.
+
+### `agents_skip_memory`
+
+A file on your list is gone or still loads, or `claude -p /context` gave no context report. Until you fix it, agents can load what you meant to leave out. Fix the file or your list as the line says. Where there is no report, run `claude -p /context` yourself to see why. Then run `workshop doctor --no-launch`. See [memory files](../../plugins/workshop/workshop/features/agents_skip_memory.md).
 
 ### `source`
 

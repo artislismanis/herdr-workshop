@@ -860,7 +860,7 @@ class Sources(unittest.TestCase):
             body = source.get("reply-9").body
         with tempfile.TemporaryDirectory() as folder:
             (Path(folder) / "work-item.md").write_text(f"# reply-9: T\n\n{body}\n", encoding="utf-8")
-            (heard,) = learn._rounds(Path(folder), mock.Mock(replying=True, reviewing=False), [])
+            (heard,) = learn._rounds(Path(folder), Path(folder) / "records", mock.Mock(replying=True, reviewing=False), [])
         self.assertIn("where is the check?", heard.text)
         self.assertNotIn("F1", heard.text)
 

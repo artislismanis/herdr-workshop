@@ -11,6 +11,10 @@ Workshop reads its keys from `~/.config/workshop/config.toml`. Each part of this
 
 Copy [`config.example.toml`](../../plugins/workshop/config.example.toml) to start, or [an example for your setup](../how-to/config-examples.md). After a change, run `workshop doctor --no-launch`.
 
+`workshop doctor` warns of each key it doesn't know, and a warning fails nothing. It checks the top level, `[repos.<name>]` and `[operator]`. The warning names a known key there that is close to yours.
+
+A command also stops at its start where one of these is wrong. `max_active` and `max_waiting` take a whole number, 0 or more. `done_hours`, `operator.stops_usd` and `operator.daily_usd` take a number, 0 or more.
+
 ## Top-level keys
 
 Put these at the top of the file, above each table.
@@ -31,6 +35,7 @@ Put these at the top of the file, above each table.
 | `herdr_socket` | The herdr server workshop runs on. Change it with no run live | `"~/.config/herdr/herdr.sock"` |
 | `prompt_minutes` | An agent at a prompt for this long stops the run for you | `10` |
 | `stall_minutes` | An agent with no commit for this long gets a mark on the board | `45` |
+| `agents_skip_memory` | [Memory files](../../plugins/workshop/workshop/features/agents_skip_memory.md) that the agents of a run leave out. What each imports with `@` goes too. Each is a full path or starts with `~/` | `[]` |
 
 ## `[focus]`
 
@@ -107,6 +112,7 @@ Commands workshop runs [as you](pipelines.md#pipelines), with no agent. Each one
 | `<step>` | The command for a step of kind `command`, by its id | off |
 | `qa` | The [checks of the repo](../how-to/write-a-qa-command.md), as text or a list | off, and workshop skips `qa` |
 | `touched.<pattern>` | The command for [tests that match](../how-to/write-a-qa-command.md#testing-only-what-a-change-touches), with `{files}` in it | off |
+| `whole_repo` | One command for [the tests that read the whole repo](../how-to/write-a-qa-command.md#tests-that-read-the-whole-repo). The builder and `qa` run it. Needs `qa` | off |
 | `test` | Runs one test, with its id in `$TEST` | off |
 | `preflight` | Runs before `qa`. If it fails, the run stops | off |
 | `logs` | Prints the logs for the `logs` sweep | off |

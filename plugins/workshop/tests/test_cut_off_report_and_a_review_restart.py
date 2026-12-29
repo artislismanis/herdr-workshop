@@ -17,7 +17,7 @@ class CutOffReportAndARestart(unittest.TestCase):
         self.tools.heads = ["one", "two", "three"]
         with mock.patch.object(reviews.PullRequestSource, "details", return_value=self.details):
             run = self.engine.start("r", "pr-7", self.root, "main", reviews.load("review"), reviews.PullRequestSource(self.root), commands={"qa": "make test"}, pr=self.URL, restart=True)
-        (files / "qa.exit").write_text("0\n", encoding="utf-8")
+        self.engine.store.record(run, "qa.exit").write_text("0\n", encoding="utf-8")
         return self.engine.advance(run)
 
     def test_a_cut_off_report_gets_no_round_number(self):

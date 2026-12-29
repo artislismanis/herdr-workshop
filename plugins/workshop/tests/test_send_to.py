@@ -67,7 +67,7 @@ class Sends(Case):
                         self.assertEqual((code, self.sent()), (1, []), err)
                         continue
                     self.assertEqual((code, self.now_at(), self.sent()), (0, ("working", "tasks"), [("tasks", by, sender, "REJECTED")]), err)
-                    self.assertIn("Split it", (self.kept() / "feedback.md").read_text())
+                    self.assertIn("Split it", (self.records() / "feedback.md").read_text())
                     before = self.all_of_it()
                     self.assertEqual(self.run_main("send-to", "repo/DE-1", "tasks", "Split", "it", **who)[0], 1)  # the same again acts once
                     self.assertEqual(self.all_of_it(), before)
@@ -257,7 +257,7 @@ class Sends(Case):
                         self.assertIn(str(self.kept() / "ai-review.md"), prompt)
                         self.assertIn("Also fix a `needs you` one", prompt)
                         self.assertIn("### F1 needs you", (self.kept() / "ai-review.md").read_text())
-                    self.assertIn(words if way != "yes" else "Fix the total now", (self.kept() / ("feedback.md" if way in fixes else "answers.md")).read_text())
+                    self.assertIn(words if way != "yes" else "Fix the total now", (self.records() / ("feedback.md" if way in fixes else "answers.md")).read_text())
 
     def test_one_fix_of_several_takes_all_the_answers_to_the_build(self):
         for marks, to in ((("Fixes: 1\n", ""), "build"), (("", "Fixes: 1\n"), "build"), (("", ""), "ai-review")):
@@ -266,7 +266,7 @@ class Sends(Case):
                 self.review(*marks)
                 code, _, err = self.run_main("decide", self.number(), "yes", **TERMINAL)
                 self.assertEqual((code, self.now_at()), (0, ("working", to)), err)
-                kept = (self.kept() / ("feedback.md" if to == "build" else "answers.md")).read_text()
+                kept = (self.records() / ("feedback.md" if to == "build" else "answers.md")).read_text()
                 self.assertIn("Fix the total now", kept)
                 self.assertIn("Fix the name now", kept)
                 self.setUp()

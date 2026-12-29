@@ -22,16 +22,19 @@ class SendBack(Case):
         run = self.engine.start("repo", "DE-1", self.root, "main", pipeline, self.source)
         return self.finish_agent(run, "ws-fd420d-de-1", "tasks", "VERDICT: READY\n")
 
+    def at(self, name):
+        return self.engine.store.file(self.engine.store.load("repo", "DE-1"), name)
+
     def seed(self):
         for name in LATER:
-            (self.kept() / name).write_text(f"old {name}\n", encoding="utf-8")
+            self.at(name).write_text(f"old {name}\n", encoding="utf-8")
         unsettled = {"id": "F1", "kind": "blocking", "summary": "it breaks", "files": [], "step": "ai-review", "round": 1, "model": "", "outcome": "", "reason": "", "settled": 0, "tree": "", "logged": False}
-        (self.kept() / "findings.json").write_text(json.dumps({"F1": unsettled}), encoding="utf-8")
+        self.at("findings.json").write_text(json.dumps({"F1": unsettled}), encoding="utf-8")
 
     def assert_set_aside(self):
         for name in LATER:
-            self.assertFalse((self.kept() / name).exists(), name)
-            self.assertEqual((self.kept() / f"stale-1.{name}").exists(), True, name)
+            self.assertFalse(self.at(name).exists(), name)
+            self.assertEqual(self.at(f"stale-1.{name}").exists(), True, name)
 
     def delivered(self):
         """Through a first review that sent the work back once, so there are earlier rounds, to a draft."""
@@ -54,7 +57,7 @@ class SendBack(Case):
         self.seed()
         run = self.engine.reject(run, "The plan is wrong", to="tasks")
         self.assertEqual((run.current["id"], run.stands), ("tasks", "working"))
-        self.assertIn("The plan is wrong", (self.kept() / "feedback.md").read_text())
+        self.assertIn("The plan is wrong", (self.records() / "feedback.md").read_text())
         self.assert_set_aside()
         self.assertIn("A person rejected your task list", (self.kept() / "prompt-tasks-2.md").read_text())
         self.assertEqual([(e["id"], e["outcome"], e["reason"]) for e in self.events("finding")], [("F1", "open", "sent back to tasks")])
@@ -78,8 +81,8 @@ class SendBack(Case):
         run = self.engine.reject(run, "Not yet")
         self.assertEqual(run.current["id"], "tasks")
         self.assertEqual(self.sends(), [("tasks", "approve", "REJECTED", "session", "person", "Not yet")])
-        self.assertEqual([name for name in LATER if not (self.kept() / name).exists()], [])
-        self.assertEqual(list(self.kept().glob("stale-*")), [])
+        self.assertEqual([name for name in LATER if not self.at(name).exists()], [])
+        self.assertEqual([*self.kept().glob("stale-*"), *self.records().glob("stale-*")], [])
 
     def test_from_your_review_the_run_goes_on_from_tasks(self):
         run = self.delivered()
@@ -163,7 +166,7 @@ class SendBack(Case):
             with self.subTest(to), self.assertRaisesRegex(KeyError, "Choose from: tasks"):
                 self.engine.reject(run, "No", to=to)
         self.assertEqual((self.engine.store.load(run.repo, run.key), len(self.engine.store.history())), (before, seen))
-        self.assertFalse((self.kept() / "feedback.md").exists())
+        self.assertFalse((self.records() / "feedback.md").exists())
         self.assertEqual(list(self.kept().glob("stale-*")), [])
 
     def test_a_run_that_is_neither_at_a_gate_nor_in_your_review_is_refused(self):

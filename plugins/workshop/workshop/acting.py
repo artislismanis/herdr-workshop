@@ -3,7 +3,7 @@
 import json
 import os
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from functools import partial
 from pathlib import Path
 
@@ -51,7 +51,7 @@ def in_run(states: list[Path], cwd: str) -> bool:
     """Whether the folder is inside the worktree of a run that isn't over."""
     from .store import Store  # here, as agent-bin/gh imports this module at each call
 
-    trees = [run.worktree for state in states for run in Store(state).all() if run.worktree and not run.over]  # a blank one would resolve to the current folder
+    trees = [run.worktree for state in states for run in Store(state).every() if run.worktree and not run.over]  # a blank one would resolve to the current folder
     return any(Path(cwd).resolve().is_relative_to(Path(tree).resolve()) for tree in trees)
 
 
@@ -79,15 +79,7 @@ def sessions() -> list[tuple[str, str]]:
     usual = Path.home() / ".claude" / "sessions"  # looked in too, so a CLAUDE_CONFIG_DIR set on the command hides no parent
     mine = Path(os.environ["CLAUDE_CONFIG_DIR"]) / "sessions" if os.environ.get("CLAUDE_CONFIG_DIR") else usual
     found: list[tuple[str, str]] = []
-    pid = os.getpid()
-    while True:
-        try:
-            pid = int(_stat(pid)[1])
-            if pid <= 1:
-                break
-            started = _stat(pid)[19]
-        except (FileNotFoundError, ProcessLookupError):  # the parent has gone
-            break
+    for pid, started in parents():
         for folder in dict.fromkeys([mine, usual, *_folder_of(pid)]):
             if (record := _session_file(folder / f"{pid}.json")) is not None:
                 if record.get("procStart") in (None, started):  # else the file of an earlier process with this pid
@@ -99,6 +91,20 @@ def sessions() -> list[tuple[str, str]]:
         live = [str(r.get("cwd") or "") for pid, r in records if r and r.get("sessionId") == session and r.get("procStart") and pid.isdigit() and r["procStart"] == transcripts.started(int(pid))]
         found += [(session, cwd) for cwd in live or [""]]  # a dead session's file says nothing of where this one sits
     return found
+
+
+def parents() -> Iterator[tuple[int, str]]:
+    """Each process above this one, nearest first, with when it began."""
+    pid = os.getpid()
+    while True:
+        try:
+            pid = int(_stat(pid)[1])
+            if pid <= 1:
+                return
+            started = _stat(pid)[19]
+        except (FileNotFoundError, ProcessLookupError):  # the parent has gone
+            return
+        yield pid, started
 
 
 def _stat(pid: int) -> list[str]:

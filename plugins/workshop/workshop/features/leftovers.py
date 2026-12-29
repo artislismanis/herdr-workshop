@@ -61,7 +61,7 @@ def copy_command(engine: Engine, cfg: dict[str, Any], argv: list[str], locked: C
 
 def consult(engine: Engine, cfg: dict[str, Any]) -> dict[str, Any]:
     """The look, outside the lock as it reads work items. It clears the test copies, and returns the runs whose work item is closed. Only a run or a copy that still has its folder costs a read."""
-    if not cfg.get("repos") or engine.clock() - engine.store.read(STATE).get("looked", 0) < EVERY:
+    if not cfg.get("repos") or engine.clock() - engine.store.read(STATE).get("looked", 0) < EVERY or engine.store.across_held():
         return {}
     looked = engine.clock()
     engine.store.write(STATE, engine.store.read(STATE) | {"looked": looked})  # first, so a failure isn't tried again every tick

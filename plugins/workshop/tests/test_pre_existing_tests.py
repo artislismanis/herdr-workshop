@@ -100,7 +100,7 @@ class Old(filing.FollowUps):
         """The test now running ends like this."""
         self.assertTrue(self.run_.phase.startswith("proof-"), self.run_.phase)
         (self.folder / f"{self.run_.phase}.log").write_text(log, encoding="utf-8")
-        (self.folder / f"{self.run_.phase}.exit").write_text(f"{code}\n", encoding="utf-8")
+        self.engine.store.record(self.run_, f"{self.run_.phase}.exit").write_text(f"{code}\n", encoding="utf-8")
         self.run_ = self.engine.advance(self.run_)
         return self
 
@@ -675,7 +675,7 @@ exit 0
         protected_edit.list_files(self.engine, self.run_)
         self.assertIn(want, self.tools.pr_bodies[-1][1])
         entry = {"F1": self.finding("F1", "pre-existing", "An old fault"), "F2": self.finding("F2", "pre-existing", "Another")}
-        (self.folder / "findings.json").write_text(json.dumps(entry), encoding="utf-8")
+        self.engine.store.record(self.run_, "findings.json").write_text(json.dumps(entry), encoding="utf-8")
         self.assertEqual(list(followups.due(self.engine, self.run_, {})), ["F2"])
         self.assertIn(f"ai-review F1 pre-existing, in `{work_item.stem}`: An old fault", pre_existing.handover(self.engine, self.run_, []))
 

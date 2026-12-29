@@ -63,6 +63,13 @@ class Reviews:
             self.store.event(run, "check_failed", reason=str(failed))
         return run
 
+    def _open_review(self, run: Run, work: Path, against: str, reload: bool) -> list[dict[str, Any]]:
+        def made(pane: str) -> None:
+            run.review_panes.append(pane)
+            self.save(run)
+
+        return self.tools.open_review(run.pane, work, against, reload, made)
+
     def review(self, run: Run, fresh: bool = False) -> str:
         """Opens the change in hunk with the reviewer's notes on it."""
         if not run.pr and run.stands not in ("stop", "wait"):  # a stopped run's card opens its diff
@@ -72,7 +79,7 @@ class Reviews:
         if self.tools.review_open(work) and not fresh:  # reloading would drop what's been added since
             return "Already open in hunk."
         # A PR shows what GitHub shows: against where it branched, not against wherever its base has got to.
-        files = self.tools.open_review(run.pane, work, self.tools.fork_point(work, run.base), fresh)
+        files = self._open_review(run, work, self.tools.fork_point(work, run.base), fresh)
         self.tools.point_review(work, run.step_pane or run.pane)  # your comments go to whoever answers for the change
         written = []
         for name, mark in (("notes.json", ""), ("security-notes.json", "security: ")):
@@ -291,10 +298,10 @@ class Reviews:
 
     def _check_again(self, run: Run, what: str = "") -> Run:
         """Ends a stopped check, so the tick starts a new one in a fresh checkout. `what` is what a person did to it."""
+        delivery = self.store.load(run.repo, run.check_of) if self.store.exists(run.repo, run.check_of) else None  # first, as it raises where the file can't be read
         if what:
             self._intervened(run, what)
-        if self.store.exists(run.repo, run.check_of):
-            delivery = self.store.load(run.repo, run.check_of)
+        if delivery:
             delivery.check_tried = ""
             self.save(delivery)
         return self._drop(run, "A stopped check never carries on, so a new one starts.", person=False)

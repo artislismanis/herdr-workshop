@@ -15,6 +15,18 @@ A step of the tick that fails does not stop the install. A bad config stops it, 
 
 Reopen the board after an install, as it runs the old code.
 
+### The log of installs
+
+An install by the tick or `workshop update` adds one `installed` event to `events.jsonl`. It does so once the doctor passes. The event holds the old commit, the new commit and `tick` or `person`. `workshop events` lists its fields.
+
+No event comes from `herdr plugin update`, `install.sh` run by hand or a pull by hand. Where workshop can't write the event, the install still stands. Workshop prints why.
+
+This counts the installs on each day, in UTC:
+
+```bash
+jq -r 'select(.type == "installed") | .at[:10]' ~/.local/state/workshop/events.jsonl | uniq -c
+```
+
 ### A proven commit
 
 A commit on a base branch is proven where its files already passed on its PR. Workshop then installs a new `main` with no wait for its checks. The tick starts the next merge on such a commit too.
@@ -74,6 +86,10 @@ The installed doctor can be wrong itself. While a commit waits, a fix for that d
 A failed install or doctor puts the clone back. A clone the tick can't move fails too, and stays as it is. That covers local changes, a detached `HEAD`, another branch and commits of its own.
 
 A git lock can end here too. That takes an undo that fails, or a `HEAD` that moves during it.
+
+The clone is not put back where `HEAD` holds a commit that the tried commit lacks. A commit of your own is one. So is an amend, or a newer `main` that you pulled. Workshop then runs the code at `HEAD`.
+
+The notice or error then gives the commit at `HEAD` and one command. Run it to go back by hand. It keeps your work on a `kept-` branch. Then it resets the clone and runs its `install.sh`.
 
 The tick marks a failed commit and leaves it alone, unless that commit waits. A waiting commit is marked once it fails in some other way.
 

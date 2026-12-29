@@ -58,7 +58,7 @@ class Operator(Case):
     def test_a_question_the_decisions_settle_is_answered(self):
         run = operator.look(self.engine, self.asking(), {})
         self.assertEqual(run.stands, "working")
-        self.assertIn("Use `dev`.", (self.kept() / "answers.md").read_text(encoding="utf-8"))
+        self.assertIn("Use `dev`.", (self.records() / "answers.md").read_text(encoding="utf-8"))
         self.assertIn("From: " + DECIDED, self.source.reports[-1])
         self.assertIn(DECIDED, self.calls[0])
         self.assertEqual(self.tagged, [{"repo": run.repo, "work_item": run.key, "role": "operator", "step": "operator"}])
