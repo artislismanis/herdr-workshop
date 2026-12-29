@@ -205,6 +205,7 @@ class Run:
     check_of: str = ""  # a second check: the key of the run whose commit it reads
     judged_at: int = 0  # the change time, in ns, of a second AI review's report as its verdict was taken
     folder_ino: int = 0  # the inode of the run folder, as an agent was last given a step
+    noted_report: str = ""  # the hash of a reviewer's report once workshop added its wait for cores: features/second_check.md
     check_due: bool = False  # a merge found its PR needs a second check, which its start didn't show
     check_tried: str = ""  # the commit its last second check started on, so each gets one
     offered: bool = False  # its clean verdict was put to you as a merge offer
@@ -239,6 +240,7 @@ class Run:
     seen_since: float = 0.0  # when it first gave it, or a blocked pane last moved
     deadline_from: float = 0.0  # when the step was first prompted, less any usage limit's wait and any wait in line. Twice its time limit after, it stops
     line_seen: float = 0.0  # the time up to which its waits in line for a full suite are taken off that deadline
+    step_began: list[Any] = field(default_factory=list)  # the step last prompted and when it first was, kept over a stop, as its report says how long it waited for cores since
     soft_spent: float = 0.0  # seconds its agent has worked on the step, which the soft limit counts
     soft_seen: float = 0.0  # when the last look found its agent working on the step, or 0
     soft_told: bool = False  # its agent has been told it passed the soft limit
@@ -687,6 +689,27 @@ RUN_FIELDS = ("repo", "key", "label", "state", "held_as", "reason", "held", "pr"
 def run_fields(run: Run) -> dict[str, Any]:
     """The one shape of a run that status, needs-you and explain print as JSON, so a session reads each the same way. A field that goes or gets a new name is in docs/reference/commands.md, JSON output."""
     return {f: getattr(run, f) for f in RUN_FIELDS[:-1]} | {"step": run.current["id"] if run.current else "", "your_turn": run.your_turn, "waits_on": run.waits_on if run.on_hold else "", "held_since": run.held_since if run.on_hold or run.waits_for_base else 0.0} | run.data_facts()
+
+
+TOP = "top.json"  # {"item": "repo/key"}, the top item
+
+
+def item_runs(runs: list[Run], name: str, key: str) -> tuple[Run | None, list[Run]]:
+    """The own run of the work item `name/key`, and the live ones that help it: a check of it, or one on its PR. `workshop focus` and the pool of cores both count these."""
+    own = next((run for k in (key, f"prep-{key}") for run in runs if (run.repo, run.key) == (name, k)), None)
+    if not own:
+        return None, []
+    return own, [r for r in runs if r.repo == name and r is not own and not r.over and (r.check_of == key or r.on_a_pr and own.pr and r.pr == own.pr)]
+
+
+def copies() -> Path:
+    """Where `workshop test-copy` makes the test copies of agents."""
+    return Path("~/.herdr/worktrees/test-copies").expanduser()
+
+
+def note_of(copy: Path) -> Path:
+    """The file beside a test copy that says whose it is."""
+    return copy.with_name(f"{copy.name}.json")
 
 
 class UnknownFormat(ToolError):

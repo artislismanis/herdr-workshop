@@ -1,5 +1,6 @@
 """Reviews: of other people's PRs, your review of a delivery and its handover, replies to comments, and the shadow verdict."""
 
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -103,11 +104,11 @@ class Reviews:
             moved = run.judged_at and (not report.exists() or report.lstat().st_ctime_ns != run.judged_at)
             why = "it changed after the verdict was taken." if moved else ""
         else:
-            why = self._late_change(run, report) if report.exists() else ""
+            why = self._late_change(run, report, text) if report.exists() else ""
         return "" if why else text, why
 
-    def _late_change(self, run: Run, report: Path) -> str:
-        """Why a report, already read, gives no verdict, or nothing: features/second_check.md."""
+    def _late_change(self, run: Run, report: Path, text: str) -> str:
+        """Why a report, already read as `text`, gives no verdict, or nothing: features/second_check.md."""
         if report.parent.is_symlink() or report.is_symlink():
             return "it or its folder is a link."
         if report.parent.lstat().st_ino != run.folder_ino:
@@ -115,7 +116,7 @@ class Reviews:
         changed = report.lstat().st_ctime if report.exists() else 0.0  # before the transcripts, which take time to read
         if not (ended := self.tools.turn_end(Path(run.worktree), self.store.files(run), run.begun)):  # not `started_at`, which moves on once a turn's cost is logged
             return "the end of its agent's turn can't be read."
-        return "it changed after its agent ended the turn." if changed > ended else ""
+        return "it changed after its agent ended the turn." if changed > ended and hashlib.sha256(text.encode()).hexdigest() != run.noted_report else ""
 
     def _suite(self, run: Run) -> str:
         """What a second AI review is told to run: less where CI passed on the very files it reads."""

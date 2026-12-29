@@ -156,6 +156,18 @@ These get past the hook:
 - Text in the body of a heredoc, even one that a shell runs
 - A command behind an option that takes a word, such as `sudo -u me`. Only Claude Code checks it
 
+### An agent's test commands
+
+A hook of workshop refuses a Bash call that runs tests outside the [pool of cores](commands.md#sharing-the-cores). The refusal gives the forms to use. Every agent that workshop starts has the hook. A run agent keeps it after a resume. The hook leaves a session of your own alone, even one you resume.
+
+It looks for `pytest`, `unittest`, `bats` and `npm test`. It also takes a `test_*.py` or `*_test.py` file run by its path. It reads inside `sh -c`, `bash -c` and `zsh -c` too.
+
+List any other test runner of a repo in [`test_runners`](config.md#reposname), such as `"npx jest"` or `"make test"`. The hook then refuses each call that starts with those words. It skips words that launch a program, such as `npx` or `timeout 60`. With `"npx jest"` listed, it refuses a plain `jest` call too. The list holds in that repo and its worktrees. For an agent in no repo, all lists count.
+
+The hook is best effort: any other call goes through, such as a script. An option between the listed words can get a call past. With `"npm run e2e"` listed, `npm --prefix web run e2e` goes through. One bad `test_runners` entry in any repo turns off all lists. So does a config the hook can't read.
+
+Run a script as `workshop suite --files -- bash <script>`. `workshop suite` refuses some calls, such as `make test`. Put those in a script too.
+
 ### Checks where the act happens
 
 These checks don't read the text of a shell command. So `env git` or a script meets the same check as the plain form.

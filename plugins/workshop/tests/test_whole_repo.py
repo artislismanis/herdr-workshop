@@ -4,6 +4,7 @@ import isolation  # noqa: F401
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from test_test_minutes import Case
 from workshop.engine import Engine
@@ -130,9 +131,9 @@ class Qa(Case):
     def test_the_line_for_full_suites_is_taken_only_without_touched(self):
         for more, lined in (({}, True), ({"touched": TOUCHED}, False)):
             with self.subTest(more=more):
-                self.ran({"qa": "lint", "whole_repo": WHOLE} | more)
-                run = self.engine.store.load("r", "1")
-                self.assertEqual((self.engine.store.files(run) / "qa.line").exists(), lined)
+                with mock.patch.object(self.tools, "start_command", wraps=self.tools.start_command) as started:
+                    self.ran({"qa": "lint", "whole_repo": WHOLE} | more)
+                self.assertEqual(started.call_args.kwargs["full"], lined)
 
     def test_a_run_saved_before_the_setting_came_in_goes_on_as_before(self):
         self.commands = {"qa": "lint"}
