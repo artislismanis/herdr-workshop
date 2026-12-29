@@ -1,4 +1,6 @@
 import isolation  # noqa: F401
+import random
+import re
 import sys
 import unittest
 from datetime import UTC, datetime
@@ -128,7 +130,7 @@ class Data(unittest.TestCase):
         self.assertEqual(set(found), DATA)
         self.assertEqual((found["work_items_finished"], found["cost_per_work_item"], found["rounds_per_work_item"]), (0, None, None))
         self.assertEqual((found["senders"], found["by_step"], found["stops"]), ({}, {}, {}))
-        self.assertEqual(found["interventions"], {"count": 0, "per_work_item": 0, "where": {}, "median_wait_minutes": None, "stops_measured": 0})
+        self.assertEqual(found["interventions"], {"count": 0, "per_work_item": 0, "where": {}, "median_wait_minutes": None, "stops_measured": 0, "waits_left_out": 0})
         self.assertEqual((found["board"]["answers"], found["board"]["sessions"], found["board"]["median_seconds_to_answer"]), (0, 0, None))
 
     def test_the_figures_agree_with_the_text(self):
@@ -156,7 +158,7 @@ class Data(unittest.TestCase):
         found = stats_data(log)
         self.assertEqual(found["stops"], {"CI": 1})
         self.assertEqual(found["retried_by_rule"], {"lint": 1})
-        self.assertEqual(set(found["interventions"]), {"count", "per_work_item", "where", "median_wait_minutes", "stops_measured"})
+        self.assertEqual(set(found["interventions"]), {"count", "per_work_item", "where", "median_wait_minutes", "stops_measured", "waits_left_out"})
         self.assertEqual((found["interventions"]["count"], found["interventions"]["stops_measured"]), (1, 1))
 
 
@@ -200,11 +202,42 @@ class Interventions(unittest.TestCase):
             at("ended", "5", 9, 10),
             acted("5", 9, 16),
         ]
-        self.assertIn("Median wait on you: 20 min of working time, over 3 stops, 1 of them wholly out of hours", stats(events))
+        self.assertIn("Median wait on you: 30 min of working time, over 2 stops, 1 more left out with no working time", stats(events))
+        found = stats_data(events)["interventions"]
+        self.assertEqual((found["median_wait_minutes"], found["stops_measured"], found["waits_left_out"]), (30, 3, 1))
+
+    def test_waits_that_all_have_no_working_time_give_no_median(self):
+        events = [
+            spent("1", "build"),
+            at("finished", "1", 7, 10),
+            acted("1", 7, 12),  # a Saturday
+            at("stop", "2", 9, 10, reason="x"),
+            acted("2", 9, 10),  # no length at all
+        ]
+        self.assertIn("Median wait on you: none, as no stop has any working time (2 left out)", stats(events))
+        found = stats_data(events)["interventions"]
+        self.assertEqual((found["median_wait_minutes"], found["stops_measured"], found["waits_left_out"]), (None, 2, 2))
+
+    def test_the_waits_behind_the_median_and_those_left_out_are_all_the_waits(self):
+        dice, seen = random.Random(1664), set()
+        for _ in range(300):
+            events = [spent("1", "build")]
+            for key in map(str, range(dice.randint(0, 6))):
+                day, hour, length = dice.randint(6, 13), dice.randint(0, 22), dice.choice((0, 0, 1))
+                events += [at("stop", key, day, hour, reason="x"), acted(key, day, hour + length)]
+            found, text = stats_data(events)["interventions"], stats(events)
+            line = re.search(r"Median wait on you: (?:\d+ min of working time, over (\d+) stops, (\d+) more left out|none, as no stop has any working time \((\d+) left out\))", text)
+            self.assertEqual(bool(line), bool(found["stops_measured"]))
+            counted, left_out, all_left_out = (int(n or 0) for n in line.groups()) if line else (0, 0, 0)
+            left_out += all_left_out
+            self.assertEqual((counted + left_out, left_out), (found["stops_measured"], found["waits_left_out"]))
+            self.assertEqual(found["median_wait_minutes"] is None, not counted)
+            seen.add((bool(counted), bool(left_out)))
+        self.assertEqual(len(seen), 4)
 
     def test_your_hours_set_the_clock(self):
         events = [spent("1", "build"), at("stop", "1", 7, 10, reason="x"), acted("1", 7, 12)]
-        self.assertIn("120 min of working time, over 1 stops, 0 of them", stats(events, {"sat": (8, 18)}))
+        self.assertIn("120 min of working time, over 1 stops, 0 more left out", stats(events, {"sat": (8, 18)}))
 
     def test_a_log_from_before_shows_none_of_it(self):
         text = stats([spent("1", "build"), at("stop", "1", 9, 10, reason="x"), done("1")])
