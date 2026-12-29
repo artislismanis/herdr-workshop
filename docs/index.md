@@ -24,6 +24,7 @@ license: MIT
 # How-to guides
 
 * [Change a pipeline](how-to/change-a-pipeline.md) - Add your own pipelines and step files, change a pipeline, and change how a step works.
+* [Choose how many runs go at once](how-to/choose-run-limits.md) - Set max_active and max_load for a machine from two weeks of its load figures, and check the change.
 * [Connect chat](how-to/connect-chat.md) - `[chat]` connects Slack, or any chat with an MCP server, through a `claude -p` call that may use only the tools you name.
 * [Copy a config for your setup](how-to/config-examples.md) - Find a setup like yours, copy its `config.toml` and change the names.
 * [Deploy](how-to/deploy.md) - A branch is an environment: a merge to `main` or `master` is prod, and to `dev` or `preprod` is preprod.

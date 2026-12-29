@@ -953,7 +953,9 @@ class Steps:
             return
         # The report is named, never quoted: the reason goes on the work item, and a login's output can hold a code or an account.
         if not done and gone:
-            raise Stop(f"preflight process died without an exit code, so {step['id']} never ran. See {report}.", "broken", word="preflight-died")
+            if also := self._also_changed(run, step, report):
+                raise Stop(f"preflight process died without an exit code{also}, so qa never ran. See {report}.", "broken", word="command-died-changed")
+            raise Stop(f"preflight process died without an exit code, so qa never ran. See {report}.", "broken", word="preflight-died")
         what = "failed" if done else f"didn't finish in {PREFLIGHT_SECONDS // 60} minutes"
         raise Stop(f"login: preflight {what}, so {step['id']} didn't run. See {report}.", "failed", word="preflight")
 

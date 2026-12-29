@@ -1,4 +1,5 @@
 import isolation  # noqa: F401
+import random
 import sys
 import tempfile
 import unittest
@@ -12,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from workshop import tick  # noqa: E402
 from workshop.boardview import Waiting  # noqa: E402
 from workshop.engine import Engine  # noqa: E402
+from workshop.features.hide_tokens import hide  # noqa: E402
 from workshop.remind import remind  # noqa: E402
 from workshop.settle import SNOOZED  # noqa: E402
 from workshop.store import FOCUS, Store, stamp, utc  # noqa: E402
@@ -109,6 +111,38 @@ class Notices(unittest.TestCase):
                 self.look(at + 1800)
                 self.look(at + 2100)
                 self.assertEqual(self.sent, [("r/7 is waiting on you", said)])
+
+    def test_the_second_notice_hides_a_token(self):
+        token = "ghp_" + "a1B2" * 9
+        reason = self.ASK.replace("Which tax rate?", f"Is {token} still in use?")
+        _, at = self.stop("wait", reason)
+        self.look(at + 1800)
+        self.assertEqual(self.sent, [(self.TITLE, "Is <hidden secret> still in use?")])
+        self.assertEqual(self.store.all()[0].reason, reason)
+
+    def test_no_kind_of_wait_sends_a_token(self):
+        pick = random.Random(1718)
+        tokens = ["ghp_" + "a1B2" * 9, "AKIA" + "IOSFODNN7EXAMPLE", "xox" + "b-1234567890-" + "a1B2" * 6]
+        pieces = [*tokens, "It broke.", "token", "password", "=", ": ", " ", "\n", '"', "Bearer ", "://", "a:", "@", "_", "-"]
+        for count in range(100):
+            text = "".join(pick.choices(pieces, k=pick.randint(0, 6))) + " " + pick.choice(tokens)
+            kind = ("stop", "wait", "denied", "finished")[count % 4]
+            with self.subTest(kind, text=text):
+                self.setUp()
+                if kind == "finished":
+                    _, at = self.done(reviewing=True, reason=text) if count % 8 == 3 else self.done(reason=text)
+                    run = self.store.all()[0]
+                    run.pr = f"{self.PR} {text}"
+                    self.store.save(run)
+                else:
+                    run, at = self.stop("wait" if kind == "wait" else "stop", self.ASK.replace("Which tax rate?", text) if kind == "wait" else text)
+                    if kind == "denied":
+                        run.said_outside = f"Denied: {text}"
+                        self.store.save(run)
+                self.look(at + 1800)
+                (body,) = self.notices()
+                self.assertEqual(hide(body), body)
+                self.assertFalse([token for token in tokens if f" {token}" in body])
 
     def test_a_later_event_does_not_put_it_off(self):
         run, at = self.stop()

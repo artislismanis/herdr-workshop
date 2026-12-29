@@ -2932,7 +2932,7 @@ class Tools:
     def claude_usage(self) -> str:
         """Live limits, for every machine on the account. It costs no tokens, and reads stdin unless told not to."""
         try:
-            return subprocess.run(["claude", "-p", "/usage", "--no-session-persistence"], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=USAGE_TIMEOUT).stdout
+            return subprocess.run(["claude", "-p", "/usage", "--no-session-persistence"], cwd=Path.home(), stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=USAGE_TIMEOUT).stdout
         except (OSError, subprocess.TimeoutExpired):
             return ""
 

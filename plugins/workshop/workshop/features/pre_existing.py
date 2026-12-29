@@ -1,19 +1,20 @@
 """Workshop checks each finding a reviewer calls `pre-existing`, by its `Breaks:` line, its test or `git blame`: pre_existing.md."""
 
 import json
+import os
 import re
 from pathlib import Path
 from typing import Any
 
 from .. import findings as ledger, followups, hidden
 from ..engine import Engine
-from ..engine_base import STOPS, _review_record, _sorts_findings
+from ..engine_base import STOPS, _review_record, _sorts_findings, delivers
 from ..engine_finding_tests import record_key, side_of
 from ..engine_steps import SECURITY_NOTE
 from ..events import ID, Event, Field
 from ..pipeline import is_security
 from ..proof import cannot_run, finding_tests
-from ..review import as_kind, fenced, finding_blocks, findings, review_report, with_own_lines
+from ..review import as_kind, fenced, finding_blocks, findings, opens, review_report, with_own_lines
 from ..store import Run
 
 SPAN = r"\d+(?:[-–]\d+)?(?![\w%]|[.–-]\d)"
@@ -27,7 +28,9 @@ FILE = re.compile(r"(?<![\w.@+/-])[\w.@+/-]*\w\.[a-z]\w*")
 BETWEEN = re.compile(rf"(?<=[\d`]){JOIN}")
 PLACE = re.compile(r"(.+?):(\d+)(?:[-–](\d+))?")
 OLD, TOUCHED, UNCHECKED = "old", "touched", "unchecked"
-BY = BY_TEST, BY_LINE, BY_PUBLIC = "by_test", "by_line", "by_public"
+BY = BY_TEST, BY_LINE = "by_test", "by_line"
+CLOSED = ("fixed", "dropped", "disputed")  # `accepted` is left out, as the fault is still in the code
+UNFILED = "Workshop files no work item for this security fault, as the repo is public or workshop can't tell."
 # The words of a prompt that say it asks for the line. A prompt sent before it did must turn nothing on a missing one.
 ASKED = "Workshop reads the `Breaks:` line, and turns a `pre-existing` finding that lacks it into `blocking`."
 LABEL = r"\s*(?:[-*+]\s+|\d+[.)]\s+)?[*_`]*(?:{})[*_`]*\s*:"
@@ -96,12 +99,33 @@ def checked(engine: Engine, run: Run, step: dict[str, Any], text: str, saved: li
 
 def _exposed(run: Run, step: dict[str, Any], old: list[dict[str, str]]) -> bool:
     """Whether a security fault here can be read by anyone. A repo that won't say counts as public."""
-    if not any(_is_fault(step, finding) for finding in old):
-        return False
+    return any(_is_fault(step, finding) for finding in old) and _public(run)
+
+
+def _public(run: Run) -> bool:
     try:
         return followups.public(run)
     except (*STOPS, TypeError, AttributeError):
         return True
+
+
+def exposed(engine: Engine, run: Run) -> bool:
+    """Whether a review of this run left an old security fault open that anyone could read of. One it found is open until the ledger says it is closed. A ledger or a report that is there and can't be read counts as one."""
+    path = engine.store.record(run, ledger.FILE)
+    known = ledger.load(path)
+    if os.path.lexists(path) and not known:
+        return _public(run)
+    old = []
+    for step in filter(_sorts_findings, run.pipeline["steps"]):
+        report = engine._report(run, step)
+        found: list[dict[str, Any]] = [e for e in known.values() if e["step"] == step["id"]]
+        for at in filter(os.path.lexists, (report, *engine._numbered(report).values())):
+            listed = findings(at.read_text(encoding="utf-8", errors="replace")) if opens(at) else None
+            if listed is None:
+                return _public(run)
+            found += listed
+        old += [f for f in found if f["kind"] == "pre-existing" and _is_fault(step, f) and known.get(ledger.key(step["id"], f["id"]), {}).get("outcome") not in CLOSED]
+    return bool(old) and _public(run)
 
 
 def _is_fault(step: dict[str, Any], finding: dict[str, str]) -> bool:
@@ -124,9 +148,9 @@ def _decided(engine: Engine, run: Run, step: dict[str, Any], finding: dict[str, 
     def answer(lines: str, why: str = "", note: str = "", failed: str = "") -> dict[str, Any]:
         return {"lines": lines, "said": f"Workshop turned this from `pre-existing` into `blocking`, as {why}." if why else "", "note": note, "failed": failed}
 
+    note = draft = ""
     if public and _is_fault(step, finding):
-        return answer(BY_PUBLIC, "it is a security fault, and the repo is public or workshop can't tell")
-    note = ""
+        draft = f"{UNFILED} {'It drafts a follow-up after the merge.' if delivers(run) else 'This gets no draft, as only a delivery run gets drafts.'}"
     if asks:
         if why := _breaks(block):
             return answer(BY_LINE, why)
@@ -137,6 +161,8 @@ def _decided(engine: Engine, run: Run, step: dict[str, Any], finding: dict[str, 
         shown, note = _shown(engine, run, step, finding, block, saved)
         if shown == "new":
             return answer(BY_TEST, note)
+        if shown == "old" and draft:
+            return answer(BY_TEST, note=draft)
         if shown == "old":
             place, test = finding["location"] or ", ".join(places(finding, block)), _run_of(saved, finding)
             try:
@@ -144,7 +170,8 @@ def _decided(engine: Engine, run: Run, step: dict[str, Any], finding: dict[str, 
             except (*STOPS, TypeError, AttributeError) as failed:
                 return answer(BY_TEST, f"its test fails where the branch began too, and workshop has no work item for it: {failed}", failed=f"no work item: {failed}")
             return answer(BY_TEST, note=f"Workshop has {work_item['link']} for this, as its test fails where the branch began too.")
-    lines, touched, failed = _look(engine, run, places(finding, block))
+    lines, touched, failed = _look(engine, run, places(finding, block), whole=bool(draft))
+    note = f"{note} {draft}".strip()
     return answer(lines, f"the branch changed {', '.join(f'`{place}`' for place in touched)}" if touched else "", note, failed)
 
 
@@ -194,8 +221,7 @@ def begins(engine: Engine, run: Run, step: dict[str, Any]) -> bool:
     answered = {(d["id"], d["summary"]) for d in saved if "reason" in d or "lines" in d}
     blocks = finding_blocks(text)
     due = [f for f in findings(text) or [] if f["id"] in named and (f["id"], f["summary"]) not in answered and not _breaks(blocks[f["id"]])]
-    public = _exposed(run, step, due)
-    due = [f for f in due if not (public and _is_fault(step, f)) and not _work_item(engine, run, step, f, blocks[f["id"]])]
+    due = [f for f in due if not _work_item(engine, run, step, f, blocks[f["id"]])]
     if not due or step.get("read_only") and engine._kept_edits(run, step) and (engine._owned(run) or not _only_new_files(engine, run)):
         return False
     started: list[bool] = []
@@ -277,14 +303,15 @@ def with_lines(text: str, found: dict[str, str]) -> str:
     return with_own_lines(text, "Old faults", lambda line: line.strip().startswith(tuple(found)), list(found.values())) if found else text
 
 
-def _look(engine: Engine, run: Run, named: list[str]) -> tuple[str, list[str], str]:
-    """Whether the lines are old, touched or not checked, the first touched line of each place, and why a look failed."""
+def _look(engine: Engine, run: Run, named: list[str], whole: bool) -> tuple[str, list[str], str]:
+    """Whether the lines are old, touched or not checked, the first touched line of each place, and why a look failed. `whole` counts what an open PR added before this run too."""
     work, touched, failed, unread = Path(run.worktree), [], "", not named
     for place in named:
         changed = None
         if at := PLACE.fullmatch(place):
             try:
-                changed = engine.tools.blamed(work, engine._judged_from(run), at[1], int(at[2]), int(at[3] or at[2]))
+                since = engine.tools.fork_point(work, run.base) if whole else engine._judged_from(run)
+                changed = engine.tools.blamed(work, since, at[1], int(at[2]), int(at[3] or at[2]))
             except STOPS as broke:
                 failed = str(broke)
         if changed:
@@ -294,8 +321,8 @@ def _look(engine: Engine, run: Run, named: list[str]) -> tuple[str, list[str], s
 
 
 def log(engine: Engine, run: Run, step: dict[str, Any], new: list[dict[str, Any]]) -> None:
-    old, touched, unchecked, by_test, by_line, by_public = ([d["id"] for d in new if d["lines"] == lines] for lines in (OLD, TOUCHED, UNCHECKED, *BY))
-    engine.store.event(run, "blamed", step=step["id"], old=old, touched=touched, unchecked=unchecked, by_test=by_test, by_line=by_line, by_public=by_public)
+    old, touched, unchecked, by_test, by_line = ([d["id"] for d in new if d["lines"] == lines] for lines in (OLD, TOUCHED, UNCHECKED, *BY))
+    engine.store.event(run, "blamed", step=step["id"], old=old, touched=touched, unchecked=unchecked, by_test=by_test, by_line=by_line)
     for reason in dict.fromkeys(d["failed"] for d in new if d["failed"]):
         engine.store.event(run, "check_failed", reason=f"pre-existing finding: {reason}")
 
@@ -335,7 +362,7 @@ EVENTS = {
         {
             BY_TEST: Field("the ids their test decided, or a work item from an earlier round", "2026-12-25", mark=ID),
             BY_LINE: Field("the ids their `Breaks:` line turned `blocking`", "2026-12-25", mark=ID),
-            BY_PUBLIC: Field("the ids of the security faults that became `blocking`, as the repo is public", "2026-12-25", mark=ID),
         },
+        retired={"by_public": Field("the ids of the security faults that became `blocking`, as the repo is public", "2026-12-25", mark=ID)},
     )
 }

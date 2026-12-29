@@ -53,6 +53,8 @@ In that spelling, the host has plain letters, digits, `.` and `-` alone. The own
 
 `workshop pr`, `reply`, `fix-ci` and `fix-conflict` save the link in this form too. They keep the owner and repo as typed. They name the run by the plain number. The holds of the tick also count a run saved in another form.
 
+A run at work on the PR ends a saved merge, however the run spells the link. A review doesn't end it. Nor does the run that listed the PR, or a conflict fix your go waits for.
+
 Take a PR that no run opened. A gate or question holds it where it has the URL or `#number`. The same goes for a work item that GitHub says the PR closes.
 
 A merge by the Principal stops where `cancelled.json` or `asks.json` can't be read. A missing or empty `asks.json` means no open question. The tick reads a broken one that way too.

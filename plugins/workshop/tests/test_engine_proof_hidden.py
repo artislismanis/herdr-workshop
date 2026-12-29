@@ -165,6 +165,14 @@ class Proved(Hidden):
         run = self.to_proof()
         self.tools.dead.add(run.command_pid)
         run = self.ran(run, "hidden-0", "")
+        self.assertEqual((run.stands, run.wake_at), ("working", self.now + 10 * 60))
+        self.assertEqual((self.copy().exists(), run.hidden_laid), (False, []))
+        self.tools.dead.clear()
+        self.now += 10 * 60
+        run = self.engine.advance(run)
+        self.assertEqual((run.phase, self.copy().exists()), ("proof-hidden-0", True))
+        self.tools.dead.add(run.command_pid)
+        run = self.ran(run, "hidden-0", "")
         self.assertEqual(run.stands, "stop")
         self.assertEqual((self.copy().exists(), run.hidden_laid), (False, []))
 

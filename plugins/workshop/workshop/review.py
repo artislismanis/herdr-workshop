@@ -530,7 +530,15 @@ def read_agent_file(path: Path) -> str | None:
 
 def load_replies(path: Path) -> list[dict[str, Any]]:
     try:
-        replies = json.loads(read_agent_file(path) or "")
+        text = read_agent_file(path)
+    except Exception:
+        return []
+    return parse_replies(text)
+
+
+def parse_replies(text: str | None) -> list[dict[str, Any]]:
+    try:
+        replies = json.loads(text or "")
     except Exception:
         return []
     if not isinstance(replies, list):

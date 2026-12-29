@@ -14,11 +14,12 @@ import test_merge_by_tick  # noqa: E402
 from test_merge_by_tick import URL  # noqa: E402
 from workshop import launch  # noqa: E402
 from workshop.engine import Engine  # noqa: E402
-from workshop.engine_base import MERGES, one_spelling  # noqa: E402
-from workshop.merging import hold  # noqa: E402
+from workshop.engine_base import DROPPED, MERGES, MERGING, one_spelling  # noqa: E402
+from workshop.merging import back_to_draft, finish_merges, hold, key_of, land_now, merge, merged_by_tick, read_by_name, went_back  # noqa: E402
 from fakes import Case, FakeSource  # noqa: E402
 
 COMMANDS = ((launch.begin_review, "pr"), (launch.begin_reply, "reply"), (launch.begin_fix_ci, "ci"), (launch.begin_fix_conflict, "conflict"))
+UNREADABLE = ("", "not a link", "o/r#9", "https://github.com/o/r/pulls/9", "https://github.com/o/r/pull/9x")
 
 
 def any_case(rng, text):
@@ -89,6 +90,97 @@ class Holds(Fixture):
             self.engine.save(run)
             with self.subTest(link=run.pr):
                 self.assertEqual(self.answer(), ("", ""))
+
+
+def a_link(rng):
+    """A link, and the repo and number it is for, or None where it can't be read."""
+    if not rng.randrange(4):
+        return rng.choice(UNREADABLE), None
+    pr = rng.choice(("o/r", "o/r", "o/other", "x/r")), rng.choice((9, 9, 90, 99))
+    return spelled(rng, pr[1], pr[0]), pr
+
+
+class Places(Fixture):
+    """The places that match a run to a PR for a saved merge."""
+
+    def matches(self, url):
+        """Whether each place takes self.run_ to be a run on url."""
+        mine = self.run_.key
+        self.change(opened=True)
+        back_to_draft(self.engine, url)
+        put_back = not self.engine.store.load("repo", mine).opened
+        with mock.patch.object(self.engine, "land") as land:
+            land_now(self.engine, url)
+        self.change(stands="working")
+        ended = went_back(self.engine, {"isDraft": False}, url, "", "")
+        self.change(stands="finished")
+        named = read_by_name(self.engine, self.cfg(), url, {"baseRefName": "main"})[3:]
+        key = key_of(self.engine, url)
+        self.other("AA-9", fixing=True, pr=url)  # merged_by_tick() falls back to this one, as it sorts before DE-1
+        merged_by_tick(self.engine, "repo", url, "")
+        self.engine.store.path("repo", "AA-9").unlink()
+        return {"key_of": key == mine, "read_by_name": "feature" in named, "back_to_draft": put_back, "land_now": land.called, "merged_by_tick": self.kinds("merged_by_tick")[-1]["key"] == mine, "went_back": bool(ended)}
+
+    def test_a_run_matches_the_same_pr_or_the_same_text_and_nothing_else(self):
+        rng = random.Random(1549)
+        self.change(branch="feature")
+        for _ in range(200):
+            (saved, its), (url, asked) = a_link(rng), a_link(rng)
+            if not rng.randrange(3):
+                url, asked = (spelled(rng, its[1], its[0]), its) if its and rng.randrange(2) else (saved, its)
+            expected = bool(saved) and (saved == url or its is not None and its == asked)
+            self.change(pr=saved)
+            with self.subTest(saved=saved, url=url):
+                found = self.matches(url)
+                self.assertEqual(found, dict.fromkeys(found, expected))
+
+    def test_plain_links_get_the_answers_the_text_match_gave(self):
+        rng = random.Random(1549)
+
+        def plain():
+            return f"https://github.com/{rng.choice(('o/r', 'o/other'))}/pull/{rng.choice((9, 90))}"
+
+        for case in range(100):
+            url = plain()
+            for key in ("DE-1", "DE-2", "DE-3"):
+                over, flags = rng.choice(("", "", "", "closed")), {name: not rng.randrange(4) for name in ("fixing", "independent", "reviewing", "opened")}
+                self.other(key, branch=key, pr=rng.choice((url, plain(), "")), stands=rng.choice(("finished", "working", "stop")), left_as=over, **flags)
+            runs = self.engine.store.all()
+            on_it = [r for r in runs if r.pr == url]  # the old match
+            first = next((r.key for r in on_it), "merge")
+            delivery = next((r.key for r in on_it if not (r.on_a_pr or r.independent)), first)
+            worker = next((r.key for r in on_it if r.stands == "working" and not r.reviewing), "")
+            done = next((r.key for r in on_it if r.stands == "finished" and not r.over), "")
+            put_back = {r.key for r in on_it if self.engine.delivered(r) and r.opened}
+            with self.subTest(case=case, url=url):
+                self.assertEqual(key_of(self.engine, url), first)
+                self.assertEqual(read_by_name(self.engine, self.cfg(), url, {"baseRefName": "main"})[3:], tuple(r.branch for r in on_it))
+                self.assertEqual(went_back(self.engine, {"isDraft": False}, url, "", ""), f"Your go ended, as {worker} is working on the PR." if worker else "")
+                with mock.patch.object(self.engine, "land") as land:
+                    land_now(self.engine, url)
+                self.assertEqual([call.args[0].key for call in land.call_args_list], [done] if done else [])
+                merged_by_tick(self.engine, "repo", url, "")
+                self.assertEqual(self.kinds("merged_by_tick")[-1]["key"], delivery)
+                back_to_draft(self.engine, url)
+                self.assertEqual({r.key for r in runs if r.opened and not self.engine.store.load("repo", r.key).opened}, put_back)
+
+    def test_a_review_the_listing_run_and_the_awaited_fix_dont_end_the_go(self):
+        odd, pr = "https://www.github.com/O/R/pull/09/", {"isDraft": False}
+        self.other("rev-9", stands="working", pr=odd, reviewing=True)
+        self.assertEqual(went_back(self.engine, pr, URL, "", ""), "")
+        self.other("ci-9", stands="working", pr=odd)
+        for listed, fixing in (("ci-9", ""), ("repo/ci-9", ""), ("", "ci-9")):
+            with self.subTest(listed=listed, fixing=fixing):
+                self.assertEqual(went_back(self.engine, pr, URL, listed, fixing), "")
+        self.assertEqual(went_back(self.engine, pr, URL, "", ""), "Your go ended, as ci-9 is working on the PR.")
+
+    def test_a_run_saved_on_another_spelling_ends_your_go_at_the_next_look(self):
+        self.engine.person = True
+        merge(self.engine, self.cfg(), URL)  # a draft, so your go waits for its checks
+        self.other("DE-7", stands="working", pr="https://github.com/o/r/pull/09")
+        self.waited()
+        self.assertEqual((self.merged, self.engine.store.read(MERGING)), ([], {}))
+        self.assertEqual(self.engine.store.read(DROPPED)[URL]["why"], "Your go ended, as DE-7 is working on the PR.")
 
 
 class Rewrite(unittest.TestCase):

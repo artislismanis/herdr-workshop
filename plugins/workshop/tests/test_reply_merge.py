@@ -12,6 +12,7 @@ from unittest import mock
 import test_second_ai_review as reviews
 import test_merge_by_tick
 import test_tick_merge_stack
+from fakes import send_as_shown
 from test_merge_by_tick import TO_DRAFT, TOP, URL
 from workshop.engine_base import CANCELLED, MERGE_HEADS, MERGES, MERGING, VERDICTS
 from workshop.features import note
@@ -70,7 +71,7 @@ class Replied(test_merge_by_tick.Lands):
             run.stands = "finished"
             self.engine.save(run)
         else:
-            self.engine.send_replies(run)
+            send_as_shown(self.engine, run)
         self.tools.behind = 0
         return run
 

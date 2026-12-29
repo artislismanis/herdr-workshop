@@ -7,7 +7,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from . import answers, features, hidden, stops, work_item_copy
+from . import answers, features, findings as ledger, hidden, stops, work_item_copy
 from .card import parse
 from .cost import figures, summary
 from .engine_base import BESIDE, DATA_GATES, DATA_WAIT, EDIT_FILE, MOVED, OTHERS, OUTLINE, PLACES, PLACES_ANSWER, RETHINK, RETHINK_OPEN, REVIEW_CALL, SETTINGS, YOUR_REVIEW_FILES, SIDE_FILES, STOPS, WORK_ITEM_CLOSED, WAITING, Stop, _agreed_as, _at_cap, _review_files, _sorts_findings, at_gate, awaits_files, counted, drop_merge, failed_word, fix_step, gate_code, gate_word, holding, next_number, no_rule, on_change, sharing, spoken, delivers, files_of, planned, unbuilt, usual
@@ -969,9 +969,13 @@ class Interventions:
         later = [] if found else run.pipeline["steps"][at:]
         if any(s["id"] == hidden.STEP for s in later):  # the new tests may go to other paths, and the old copies would run in the next proof
             self._take_out_hidden(run)
-        if any(_sorts_findings(s) for s in later):  # a new round's F1 isn't the old one, so the ledger starts over
+        if any(_sorts_findings(s) for s in later):  # a new round's F1 isn't the old one, so the ledger keeps only the reviews before this step
             self._close_findings(run, f"sent back to {to}")
-            self._set_aside(run, at, self.store.record(run, FINDINGS), keep=not afresh)
+            path, earlier = self.store.record(run, FINDINGS), {s["id"] for s in run.pipeline["steps"][:at]}
+            kept = {key: entry for key, entry in ledger.load(path).items() if entry.get("step") in earlier}
+            self._set_aside(run, at, path, keep=not afresh)
+            if kept:
+                ledger.save(path, kept)
         elif not found:
             self._set_aside(run, at, keep=not afresh)
         for s in later:
