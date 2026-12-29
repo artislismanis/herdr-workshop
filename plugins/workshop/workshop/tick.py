@@ -947,10 +947,10 @@ def tick(engine: Engine, cfg: dict[str, Any], consulted: Iterable[tuple[Any, ...
         pause()
         between_runs(engine, cfg)
 
-    def across(act: Callable[..., None], *given: Any) -> None:
+    def across(act: Callable[[], None]) -> None:
         """Passes over an act across runs while a run file can't be read: docs/reference/run-files.md."""
         if not engine.store.across_held():
-            act(engine, *given)
+            act()
 
     engine.retry_writes()
     pause()
@@ -966,27 +966,27 @@ def tick(engine: Engine, cfg: dict[str, Any], consulted: Iterable[tuple[Any, ...
     check_work_items(engine, between)
     pause()
     before = Counter(engine.tools.reads)
-    across(check_approvals)
+    across(lambda: check_approvals(engine))
     approvals = Counter(engine.tools.reads) - before
     pause()
-    across(finish_merges, cfg, pause)
+    across(lambda: finish_merges(engine, cfg, pause))
     pause()
-    across(forget_updates)
+    across(lambda: forget_updates(engine))
     pause()
-    across(restack_all)
+    across(lambda: restack_all(engine))
     pause()
-    across(watch_prs, cfg, batch, approvals)
+    across(lambda: watch_prs(engine, cfg, batch, approvals))
     pause()
-    across(start_reviews, cfg)
+    across(lambda: start_reviews(engine, cfg))
     pause()
     if consulted is None:
         check_chat(engine, cfg)
         pause()
     ended = False
     try:
-        across(start_ready, cfg)
+        across(lambda: start_ready(engine, cfg))
         pause()
-        across(start_sweeps, cfg)
+        across(lambda: start_sweeps(engine, cfg))
         pause()
     except pausing.Ended:
         ended = True
