@@ -580,7 +580,7 @@ def _causes(events: list[dict[str, Any]]) -> dict[str, dict[str, int]]:
 
 def _stops(events: list[dict[str, Any]]) -> dict[str, int]:
     """Why runs stopped, most first."""
-    stops = Counter(kind_of(e["reason"], e.get("reason_code"), e.get("round_cap")) for e in events if e.get("held_as") == "stop" or e.get("held_as") == "wait" and wait_in_stops(e["reason"], e.get("reason_code")))
+    stops = Counter(kind_of(e["reason"], e.get("reason_code"), e.get("round_cap"), e.get("reason_word")) for e in events if e.get("held_as") == "stop" or e.get("held_as") == "wait" and wait_in_stops(e["reason"], e.get("reason_code"), e.get("reason_word")))
     return dict(stops.most_common())
 
 

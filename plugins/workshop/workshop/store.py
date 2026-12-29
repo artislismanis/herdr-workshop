@@ -16,7 +16,7 @@ from typing import Any, Callable, Iterator, get_args, get_origin
 from . import old_names, record_files
 from .events import STOPS, check, logged_as
 from .pipeline import moves_branch, read_together, reviewed_at
-from .reason_codes import ON_HOLD, UNKNOWN, checked, listed
+from .reason_codes import ON_HOLD, UNKNOWN, checked, checked_word, listed, listed_word
 from .review import read_agent_file
 from .shell import ToolError
 
@@ -57,6 +57,8 @@ class Run:
     hold_since: float = 0.0  # when that hold began, 0 where none or unknown
     reason_code: str = ""  # one word for why it's stopped or held, else empty: docs/reference/run-files.md
     code_before_hold: str = ""  # the code `workshop hold` set aside, which `hold off` gives back
+    reason_word: str = ""  # the finer word of a stop or a wait, which stays under a hold, else empty
+    capped_by: str = ""  # the step that was last sent back as often as it may be
     cleared: bool = False  # `workshop drop` took this finished talk off `status`, and its files stay
     merge_after: str = ""  # an order you set: its PR merges only once this is true
     worktree: str = ""
@@ -351,6 +353,8 @@ class Run:
         elif not (self.held if self.stands == "working" else self.hold_reason) and not self.on_hold:
             code = ""
         self.reason_code = code
+        if self.stands not in ("stop", "wait") or not listed_word(self.reason_word):
+            self.reason_word = ""
         if code != ON_HOLD:
             self.code_before_hold = ""
         if self.state != "finished":
@@ -369,8 +373,9 @@ class Run:
         """Whether anything keeps it from moving: a stop, a limit, a wait on shared files or your turn in a talk."""
         return self.state != "finished" and bool(self.held_as or self.reason_code or self.your_turn)
 
-    def stopped_by(self, code: str) -> None:
-        """The code of a new stop. Under `workshop hold` it's kept for when the hold ends."""
+    def stopped_by(self, code: str, word: str = "") -> None:
+        """The code and word of a new stop. Under `workshop hold` the code is kept for when the hold ends."""
+        self.reason_word = checked_word(word, checked(code))
         if self.hold_reason:
             self.reason_code, self.code_before_hold = ON_HOLD, checked(code)
         else:
@@ -379,9 +384,9 @@ class Run:
     def hold_back(self, held: str, code: str = "") -> None:
         """The one way a limit or a plan clash holds a run that goes on by itself. Empty ends the hold."""
         if held:
-            self.reason_code = checked(code)
+            self.reason_code, self.reason_word = checked(code), ""
         elif self.stands == "working":  # a stop's own code outlasts the end of a wait
-            self.reason_code = ""
+            self.reason_code, self.reason_word = "", ""
         self.held = held
 
     def reopen(self) -> None:
@@ -752,7 +757,7 @@ class Waits(ToolError):
     """An act across runs, refused for the reason `Store.across_held` gives."""
 
 
-OLDER = {"end_word": str | None, "reason_code": Any, "your_reviewed": Any, "edit_write": Any, "passed": dict[str, Any]}  # fields an older file can hold with another type, which `Run` copes with
+OLDER = {"end_word": str | None, "reason_code": Any, "reason_word": Any, "your_reviewed": Any, "edit_write": Any, "passed": dict[str, Any]}  # fields an older file can hold with another type, which `Run` copes with
 KINDS: dict[str, Any] = {f.name: f.type for f in fields(Run)} | OLDER  # what a run file may hold, by field
 
 
@@ -1094,7 +1099,7 @@ class Store:
             if run.over:
                 print(f"workshop: {run.repo}/{run.key}: {why}", file=sys.stderr)
             else:
-                run.stands, run.reason, run.reason_code = "stop", why, "broken"
+                run.stands, run.reason, run.reason_code, run.reason_word = "stop", why, "broken", "records-uncopied"
 
     def uncopied_why(self, run: Run) -> str:
         """Why the old records of a run can't be copied, or nothing. A failed copy is tried again at the next load, so `run` stays as it was loaded."""

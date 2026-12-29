@@ -33,7 +33,7 @@ def covered(store: Store, run: Run, source: Source) -> Source:
     if not (run.on_a_pr or run.preparing or run.sweeping or run.independent):  # those start with no yes to their text
         source.yes, source.since = over_cap(store, run.repo, run.key), utc(run.begun)  # type: ignore[attr-defined]
         if reason := source.guard(run.key, run.below) if run.below else source.guard(run.key):  # type: ignore[call-arg]  # as in `Engine.start`
-            raise NeedsYes(f"{run.key}: {reason}", "rule")
+            raise NeedsYes(f"{run.key}: {reason}", "rule", word="work-item-changed")
     return source
 
 

@@ -377,6 +377,12 @@ class Validate(unittest.TestCase):
         with self.assertRaisesRegex(PipelineError, "exactly one"):
             validate({"name": "x", "steps": [agent(verdict=["NO"], then={"NO": {"max": 1}})]})
 
+    def test_a_route_can_hold_the_word_of_its_stop(self):
+        validate({"name": "x", "steps": [agent(verdict=["NO"], then={"NO": {"stop": "It stopped.", "word": "ci-call"}})]})
+        for rule in ({"stop": "It stopped.", "word": "made-up"}, {"stop": "It stopped.", "word": 7}, {"stop": "It stopped.", "word": ["ci-call"]}, {"stop": "It stopped.", "word": ""}, {"goto": "a", "max": 1, "word": "ci-call"}, {"last": "a", "word": "ci-call"}):
+            with self.subTest(rule):
+                self.rejects({"name": "x", "steps": [agent(id="a", verdict=["NO"], then={"NO": rule})]}, r"x\.a\.then\.NO: (word goes beside a stop|a rule needs exactly one)")
+
     def test_goto_must_exist(self):
         step = agent(verdict=["NO"], then={"NO": {"goto": "gone", "max": 1}})
         self.rejects({"name": "x", "steps": [step]}, "unknown step")
@@ -573,7 +579,7 @@ class Prompts(unittest.TestCase):
     def test_the_ai_review_can_ask_for_your_call(self):
         review = next(s for s in load("delivery")["steps"] if s["id"] == "ai-review")
         self.assertIn("NEEDS_YOU", review["verdict"])
-        self.assertEqual(review["then"]["NEEDS_YOU"], {"stop": "The AI review needs your call."})
+        self.assertEqual(review["then"]["NEEDS_YOU"], {"stop": "The AI review needs your call.", "word": "review-call"})
         self.assertNotIn("NEEDS_YOU", next(s for s in load("review")["steps"] if s["id"] == "ai-review").get("then", {}))
 
     def test_yours_replaces_the_method_and_keeps_the_contract(self):
@@ -657,6 +663,14 @@ class StepLists(unittest.TestCase):
         self.rejects('steps = ["qa"]\n', "goto names an unknown step: build")
         self.rejects("steps = []\n", "non-empty")
         self.rejects('steps = ["build"]\n[step.build]\nown = true\n', "`own` is set by workshop")
+
+    def test_a_route_of_your_own_takes_no_word(self):
+        for id, verdict in (("ai-review", "NEEDS_YOU"), ("mine", "NO")):
+            table = f'steps = ["build", "{id}"]\n[step.{id}]\nprompt = "mine.md"\nfresh = true\nverdict = ["OK", "{verdict}"]\nthen.{verdict} = {{ stop = "It stopped."%s }}\n'
+            with self.subTest(id):
+                self.assertEqual(self.steps(table % "")[id]["then"], {verdict: {"stop": "It stopped."}})
+                self.rejects(table % ', word = "ci-call"', rf"x\.{id}\.then\.{verdict}: `word` is set by workshop, so take it out")
+        self.rejects('steps = ["build"]\n[step.build]\nverdict = ["NO"]\nthen.NO = "word"\n', "a rule takes only")
 
     def test_steps_are_names(self):
         self.rejects('[[steps]]\nid = "build"\nkind = "agent"\nprompt = "build.md"\n', "steps is a list of step names")
