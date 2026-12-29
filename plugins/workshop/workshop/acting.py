@@ -51,7 +51,7 @@ def in_run(states: list[Path], cwd: str) -> bool:
     """Whether the folder is inside the worktree of a run that isn't over."""
     from .store import Store  # here, as agent-bin/gh imports this module at each call
 
-    trees = [run.worktree for state in states for run in Store(state).all() if run.worktree and not run.over]  # a blank one would resolve to the current folder
+    trees = [run.worktree for state in states for run in Store(state).every() if run.worktree and not run.over]  # a blank one would resolve to the current folder
     return any(Path(cwd).resolve().is_relative_to(Path(tree).resolve()) for tree in trees)
 
 

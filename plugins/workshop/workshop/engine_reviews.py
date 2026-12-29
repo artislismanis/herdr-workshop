@@ -290,10 +290,10 @@ class Reviews:
 
     def _check_again(self, run: Run, what: str = "") -> Run:
         """Ends a stopped check, so the tick starts a new one in a fresh checkout. `what` is what a person did to it."""
+        delivery = self.store.load(run.repo, run.check_of) if self.store.exists(run.repo, run.check_of) else None  # first, as it raises where the file can't be read
         if what:
             self._intervened(run, what)
-        if self.store.exists(run.repo, run.check_of):
-            delivery = self.store.load(run.repo, run.check_of)
+        if delivery:
             delivery.check_tried = ""
             self.save(delivery)
         return self._drop(run, "A stopped check never carries on, so a new one starts.", person=False)
