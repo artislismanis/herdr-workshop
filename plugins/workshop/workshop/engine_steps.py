@@ -1643,7 +1643,8 @@ class Steps:
         elif not moves_branch(step):
             run.reads.pop(step["id"], None)  # this verdict acts now, so an older one holds nothing
         if rule is None:
-            run.heed_note = False
+            if step["id"] != "restack":  # it goes in front of the step that still has to hear your note
+                run.heed_note = False
             self._check_passed(run, step["id"])
             if step.get("publish") == "work_item":
                 self._post(run, report.read_text(encoding="utf-8"))
