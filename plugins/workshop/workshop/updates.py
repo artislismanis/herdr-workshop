@@ -2,7 +2,9 @@
 
 import os
 import re
+import shlex
 import subprocess
+import sys
 import time
 from collections.abc import Callable
 from functools import partial
@@ -168,7 +170,12 @@ def guard_checks(tools: Tools, checkout: Path, sha: str) -> str:
 
 
 def go_back(checkout: Path, old: str, new: str, why: str) -> str:
-    """Puts the clone back on `main` at the commit it came from, and installs that. Returns what to say, and raises where either step fails. Nothing here loads code from the new commit."""
+    """Puts the clone back on `main` at the commit it came from, and installs that. Returns what to say, and raises where either step fails or `HEAD` holds a commit that `new` lacks. Nothing here loads code from the new commit."""
+    if not ancestor(checkout, "HEAD", new):
+        top = git(checkout, "rev-parse", "HEAD")[:7]
+        by_hand = f"cd {shlex.quote(str(checkout))} && git branch kept-{top} && git reset --keep {old[:7]} && ./install.sh"
+        # id and command come first, as `workshop focus` cuts the end: features/install.md
+        raise ToolError(f"{top} is on top of {new[:7]}, so the copy stays as it is and workshop runs that code. To go back by hand, run `{by_hand}`. {why}")
     try:
         git(checkout, "reset", "--keep", old)
     except ToolError as stuck:
@@ -273,6 +280,10 @@ def update(store: Store, tools: Tools, checkout: Path = CHECKOUT, link: Path = L
     if lines := doctor_faults(checkout):
         fail(f"The doctor failed on {new[:7]}: {'; '.join(lines)}.", partial(DoctorFailed, lines=lines))
     store.write(INSTALLED_STATE, {"commit": new})
-    store.write(STATE, {"looked": clock(), "head": new, "clone": new, "missing": []})
+    try:
+        store.note("workshop", "install", "installed", was=old, now=new, by="tick" if by_tick else "person")
+    except Exception as failed:  # any error, or a good install counts as failed: features/install.md
+        print(f"workshop: {new[:7]} is installed, but the log didn't take it: {failed}", file=sys.stderr)
+    store.write(STATE,{"looked": clock(), "head": new, "clone": new, "missing": []})
     titles = git(checkout, "log", "--format=%s", f"{old}..{new}").splitlines()
     return f"{INSTALLED} {new[:7]}: {'; '.join(titles) or 'installed again'}. {HOW[how]}"

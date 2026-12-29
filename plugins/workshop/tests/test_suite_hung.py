@@ -15,7 +15,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from workshop import suite  # noqa: E402
+from workshop import cores, suite  # noqa: E402
 from workshop.features.status import show_status  # noqa: E402
 from workshop.store import Run, Store  # noqa: E402
 from workshop.tools import HUNG, Tools  # noqa: E402
@@ -54,7 +54,10 @@ class Hung(unittest.TestCase):
         self.home = Path(tempfile.mkdtemp())
         self.work = self.home / "work"
         self.work.mkdir()
-        self.env = {k: v for k, v in os.environ.items() if k != suite.HELD} | {"HOME": str(self.home), "XDG_STATE_HOME": str(self.home / "state"), suite.IDLE: str(IDLE)}
+        config = self.home / ".config" / "workshop" / "config.toml"
+        config.parent.mkdir(parents=True)
+        config.write_text("", encoding="utf-8")  # without one, each suite says it takes the default for test_cores
+        self.env = {k: v for k, v in os.environ.items() if k not in (suite.HELD, cores.HELD)} | {"HOME": str(self.home), "XDG_STATE_HOME": str(self.home / "state"), suite.IDLE: str(IDLE)}
         self.store = Store(self.home / "state" / "workshop")
         self.addCleanup(self.stop)
 

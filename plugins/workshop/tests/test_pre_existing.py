@@ -82,17 +82,12 @@ class Runs(Case):
                 self.assertIn("as the branch changed `a.py:3`.", finding_blocks(self.written(step))["F1"])
                 self.assertTrue(self.written(step).endswith("VERDICT: CHANGES_NEEDED\n"))
                 self.assertEqual(self.looks(), [(step, [], ["F1"], [])])
-                self.assertEqual(len(self.tools.asked), 1)  # the usual check of a new blocking finding
+                self.assertEqual(self.tools.asked, [])
 
     def test_a_reviewer_that_puts_its_report_right_goes_back_too(self):
         self.tools.blames = {"a.py": [3]}
         run = self.review(self.at(), finding())
         self.assertEqual(self.review(run, finding(kind="blocking"), verdict="CHANGES_NEEDED").current["id"], "build")
-
-    def test_the_check_of_blocking_findings_can_still_drop_one(self):
-        self.tools.blames, self.tools.replies = {"a.py": [3]}, ["F1 | DROP | b.py:9 guards it"]
-        run = self.review(self.at(), finding())
-        self.assertEqual((run.current["id"], findings(self.written())), ("pr-text", []))
 
     def test_a_light_review_keeps_it_blocking_without_the_three_lines(self):
         self.tools.blames = {"a.py": [3]}
@@ -121,7 +116,7 @@ class Runs(Case):
                 self.assertEqual((run.current["id"], self.looks()), ("pr-text", [("ai-review", [], [], ["F1"])]))
                 self.assertIn("- ai-review F1 pre-existing, but workshop could not check its lines: An old fault", self.engine.handover(run))
                 self.assertEqual([e["reason"] for e in self.engine.store.history() if e["type"] == "check_failed"], failed)
-                (entry,) = json.loads((self.kept() / "findings.json").read_text()).values()
+                (entry,) = json.loads((self.records() / "findings.json").read_text()).values()
                 self.assertEqual((entry["kind"], entry["outcome"]), ("pre-existing", "open"))  # what a draft is made from
 
     def test_a_tick_killed_before_the_turn_is_sent_still_sends_it_back(self):
@@ -139,11 +134,11 @@ class Runs(Case):
 
     def test_a_later_round_looks_again(self):
         run = self.review(self.at(), finding(), finding("", "blocking", "F2", summary="New"), verdict="CHANGES_NEEDED")
-        self.assertEqual((run.current["id"], len(self.tools.asked)), ("build", 1))
+        self.assertEqual(run.current["id"], "build")
         self.tools.blames = {"a.py": [3]}
         run = self.finish_agent(run, run.step_agent, "build")
         run = self.review(run, finding())
-        self.assertEqual((self.looks(), len(self.tools.asked)), ([("ai-review", ["F1"], [], []), ("ai-review", [], ["F1"], [])], 2))
+        self.assertEqual((self.looks(), self.tools.asked), ([("ai-review", ["F1"], [], []), ("ai-review", [], ["F1"], [])], []))
         self.assertEqual(self.review(run, finding()).current["id"], "build")
 
     def test_no_other_kind_or_verdict_changes(self):

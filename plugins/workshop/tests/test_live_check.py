@@ -30,7 +30,7 @@ class Parse(unittest.TestCase):
         self.assertEqual(by_hand, ["- Refresh the data", "- Live check: a.md on scratch, $1"])
 
     def test_an_overlay_key_that_runs_shell_or_loosens_the_guard_is_refused(self):
-        for span in ("commands = 1", "token = \"x\"", "stack = 1", "max_active = true", "stack", "pipeline = \"a b\"", "stack = true\nscratch = true"):
+        for span in ("commands = 1", "token = \"x\"", "stack = 1", "max_active = true", "max_active = -1", "stack", "pipeline = \"a b\"", "stack = true\nscratch = true"):
             with self.subTest(span), self.assertRaises(ValueError):
                 livecheck.overlay_of([span])
 
@@ -61,7 +61,8 @@ class Folder(unittest.TestCase):
         path = livecheck.write_config(root / "c", "scratch", table, {"stack": True})
         found = __import__("tomllib").loads(path.read_text())
         self.assertEqual(list(found["repos"]), ["scratch"])
-        self.assertEqual(found["repos"]["scratch"], {"path": "/x", "commands": {"test": "make"}, "sources": [{"kind": "md", "path": "a"}], "pipeline": "delivery", "max_active": 1, "stack": True})
+        self.assertEqual(found["repos"]["scratch"], {"path": "/x", "commands": {"test": "make"}, "sources": [{"kind": "md", "path": "a"}], "pipeline": "delivery", "stack": True})
+        self.assertEqual(found["max_active"], 1)
         self.assertNotIn("secret", path.read_text())
         self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
         self.assertTrue(found["live_check"]["inside"])

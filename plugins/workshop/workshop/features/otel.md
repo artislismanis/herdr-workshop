@@ -18,6 +18,8 @@ A store can also accept a batch and reject some events in it. Workshop doesn't s
 
 Workshop sends a field marked as an id, a name or a number. A field with no mark counts as free text and stays on your machine. That covers reasons, notes, titles, questions, commands, file paths and the logins of people.
 
+One free text goes out: `why`, your line on [a trial](trial.md). The `trial_verdict` event sends it to your telemetry store, for the Trials page. Put nothing private in it.
+
 To send a new field, add `mark=ID`, `mark=NAME` or `mark=NUMBER` to its `Field`. A flag is a `NUMBER`.
 
 Claude Code tags its telemetry with `repo`, `work_item` and `step`. It also tags `round`, `model` and `session_id`. A field with one of these names must mean the same. If it means something else, set `sent_as`. The `round` of a `finding` goes out as `step_round`. A field naming another work item goes out as `other_work_item`. Two events can clash as well. A `finding` has its own `outcome`. The one of a run goes out as `run_outcome`.

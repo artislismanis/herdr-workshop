@@ -10,7 +10,7 @@ from itertools import groupby
 from pathlib import Path
 from typing import Any
 
-from . import features, followups, landing_reads, looks, operator, outcomes, pausing, reconcile, workstream_lead
+from . import features, followups, landing_reads, launch, looks, operator, outcomes, pausing, reconcile, workstream_lead
 from .backlog import poll
 from .blocking import queue_of
 from .boardview import DONE_HOURS, Standing
@@ -20,7 +20,7 @@ from .engine import APPROVALS, ENVIRONMENTS, MANUAL, STOPS, SWEEP_EVERY, SWEEPS,
 from .engine_base import LANDING_LEFT, MERGING
 from .engine_reviews import blocking_ids
 from .keep import WATCH_DAYS, Facts, cleared, comment_ids, decide, fresh, thread_of
-from .launch import HOLDING, PATIENCE, TICK_WAIT, BadFloor, acts_of, begin, begin_fix_ci, begin_fix_conflict, begin_independent, begin_reply, begin_sweep, being_prepared, chat_of, floor_of, load_held, locked, no_room, open_prs_held, overlap_held, prepare_source, queue_held, read_limits, repo_of, running, save_skipped, stack_on, work_item_pipeline, work_of, set_room
+from .launch import HOLDING, PATIENCE, TICK_WAIT, BadFloor, acts_of, begin, begin_fix_ci, begin_fix_conflict, begin_independent, begin_reply, begin_sweep, being_prepared, chat_of, floor_of, load_held, locked, no_room, open_prs_held, overlap_held, prepare_source, queue_held, read_limits, repo_of, save_skipped, slots_used, stack_on, work_item_pipeline, work_of, set_room
 from .merging import finish_merges, forget_updates, review_due, saved_landing, unheard
 from .open_prs import TICK_AGE, shared
 from .pipeline import PipelineError, role_settings
@@ -36,6 +36,7 @@ from .without_me import reply_pushes
 
 APPROVALS_AFTER = 60  # seconds after a push before comparing, as GitHub takes a moment to dismiss an approval
 WATCH_CALLS = "watch_calls.json"  # each repo's totals since its last watch_read
+LONG_HOLD = 50  # seconds in one hold of the lock that log `lock_held`
 WATCH_READ_EVERY = 3600  # one event an hour, as a line a tick would soon be most of the log
 DNS = "dns.json"  # why ticks are doing nothing, empty once names resolve
 HOOKS = "hooks.json"  # the last error of each feature hook and each run on a tick, so each is logged once
@@ -51,7 +52,7 @@ def start_sweeps(engine: Engine, cfg: dict[str, Any]) -> None:
             if every == MANUAL:
                 continue
             waiting = any(r.repo == name and r.sweeping == sweep and not r.over for r in engine.store.all())
-            if waiting or engine.clock() - seen.get(f"{name}/{sweep}", {}).get("last", 0) < SWEEP_EVERY[every] or no_room(engine, cfg):
+            if waiting or engine.clock() - seen.get(f"{name}/{sweep}", {}).get("last", 0) < SWEEP_EVERY[every] or no_room(engine, cfg) or engine.store.across_held():
                 continue
             print(f"{name}: starting the {sweep} sweep")
             try:
@@ -133,6 +134,8 @@ def _advance_one(engine: Engine, found: Run) -> None:
     if not engine.store.exists(found.repo, found.key):  # gone in a pause: docs/reference/commands.md, "When the tick lets go"
         return
     run = engine.store.load(found.repo, found.key)  # a rework ends its review, which an older copy would undo
+    if engine.lacks_records(run):
+        return
     run = engine.end_if_merged(run)
     run = engine.rework(engine.answered_in_pane(engine.answered_prompt(run)))  # the your-review agent goes idle once it has written the plan
     run = engine.wait_again(run)
@@ -184,7 +187,7 @@ def check_work_items(engine: Engine, between: Callable[[], None] = lambda: None)
             continue
         if run.reviewing and not run.check_of and not run.claimed and not run.over:
             run = engine.watch(run)
-        if run.independent and not run.check_of and not run.over and run.stands in ("stop", "wait") and not any(r.repo == run.repo and r.reviewed_by == run.key for r in engine.store.all()):
+        if run.independent and not run.check_of and not run.over and run.stands in ("stop", "wait") and not any(r.repo == run.repo and r.reviewed_by == run.key for r in engine.store.all()) and not engine.store.across_held():
             engine.drop(run, "the delivery run it reviews has restarted", person=False)  # nothing is left to read its work item from
             continue
         if run.blocked_at and run.takes_word:  # a saved run can be done and still carry it
@@ -533,7 +536,7 @@ def only_updates(engine: Engine, run: Run, at: str, head: str) -> bool:
     return True
 
 def watch_facts(engine: Engine, cfg: dict[str, Any], run: Run, health: dict[str, Any]) -> Facts:
-    head, work, active = health["head"], Path(run.worktree), running(engine)
+    head, work, active = health["head"], Path(run.worktree), slots_used(engine)
     red = {c["name"] for c in health["checks"] if c["state"] in (*FAILED_CHECKS, "SKIPPED")}  # as at `ci`
     changed = bool(run.worktree) and bool(engine.tools.tracked_changes(work) or engine.tools.unpushed(work, run.branch))
     lags = bool(run.worktree) and not changed and (at := engine.tools.head(work)) != head
@@ -549,7 +552,7 @@ def watch_facts(engine: Engine, cfg: dict[str, Any], run: Run, health: dict[str,
         # A checkout that isn't at the PR's head, say after someone else's push, would get a fix it can't push.
         unfinished=changed or lags and not behind,
         behind=behind,
-        full=len(active) >= cfg.get("max_active", 2) or bool(engine.throttle.hold_new(len(active)) or load_held(cfg)),  # not max_waiting, as a fix shrinks that pile
+        full=active >= cfg.get("max_active", 2) or bool(engine.throttle.hold_new(active) or load_held(cfg)),  # not max_waiting, as a fix shrinks that pile
         replying=any(r.owes_replies and r.pr == run.pr and not r.over for r in engine.store.all()),
         red_passed=head in run.left_red and not red & set(engine._required(run)),
     )
@@ -636,6 +639,8 @@ def watch_prs(engine: Engine, cfg: dict[str, Any], batch: Batch | None = None, e
         elif action == "held":
             hold_thread(engine, run, entry, why, "three tries", f"A thread has had three replies, so the watch leaves it to you: {run.pr}")
         elif action:
+            if engine.store.across_held():
+                break
             unmarked = entry
             # Recorded first, so a start that fails isn't tried again every tick, and a comment that needs no answer isn't heard twice.
             if action == "reply":
@@ -701,12 +706,17 @@ def start_reviews(engine: Engine, cfg: dict[str, Any]) -> None:
         except STOPS as failed:  # the next tick asks again
             engine.store.event(run, "check_failed", reason=f"reading {run.pr} before its second AI review: {failed}")
             continue
+        if engine.store.across_held():
+            return
         if reply and not late_findings.send_draft(engine, cfg, run, reply, head, bool(again)):
             continue
         print(f"{run.repo}: starting the second AI review of {run.pr}")
         try:
             begin_independent(engine, cfg, run, head)
         except (Stop, PipelineError, *STOPS) as failed:
+            if limited_by(failed):
+                print(f"{run.repo}: the second AI review of {run.pr} waits for GitHub's hourly limit")
+                continue
             engine.store.event(run, "check_failed", reason=f"The second AI review didn't start: {failed}")
             engine.tools.notify(f"Workshop: the second AI review of {run.key} didn't start", f"{failed} {run.pr}")
     merged_prs = {pr["url"] for pr in engine.store.read(SNAPSHOT).get("prs", {}).get("items", []) if pr["state"] == "merged"}
@@ -736,6 +746,8 @@ def start_reviews(engine: Engine, cfg: dict[str, Any]) -> None:
             continue
         if run.pr in merged_prs and no_room(engine, cfg):
             continue
+        if engine.store.across_held():
+            return
         run.handed = True  # first, so a start that fails isn't tried again every tick
         engine.save(run)
         print(f"{run.repo}: starting a reply on {run.pr} for the second AI review's findings")
@@ -755,9 +767,11 @@ def start_reviews(engine: Engine, cfg: dict[str, Any]) -> None:
 def look_after(engine: Engine, cfg: dict[str, Any]) -> None:
     """Every 5 minutes, with no API calls: reminds you of what's waited, and puts each run's state back in herdr's sidebar, which forgets it on a restart."""
     now = time.time()
-    from .features import asks  # here, as features load this module
+    from . import owners  # here, as features load this module
+    from .features import asks
 
-    standing = Standing.of(engine.store, engine.reviewable, now, cfg.get("done_hours", DONE_HOURS), saved_landing(engine.store, cfg)).take(asks.listing(engine, cfg))
+    rate = partial(owners.owner_of, owners.Saved(engine, cfg, owners.principal_live(engine.store)))
+    standing = Standing.of(engine.store, engine.reviewable, now, cfg.get("done_hours", DONE_HOURS), saved_landing(engine.store, cfg)).take(asks.listing(engine, cfg), rate)
     standing.keep(engine.store)
     for run in engine.store.all():
         engine.show(run, standing.sidebar(run))
@@ -826,7 +840,7 @@ def ask_operator(engine: Engine, cfg: dict[str, Any], consulted: Iterable[tuple[
             if operators and role_settings(cfg, "operator").get("enabled") is False:
                 continue
             if kind in ("question", "stop"):
-                if not engine.store.exists(repo, key) or not still_asked(engine, run := engine.store.load(repo, key), kind, found):
+                if not (run := engine.store.peek(repo, key)) or not still_asked(engine, run, kind, found):
                     continue
             used += any(earlier)
             if kind == "decisions":
@@ -911,7 +925,10 @@ def timed_tick(engine: Engine, cfg: dict[str, Any], root: Path) -> None:
             except pausing.Ended:
                 through = False
             for one in turns:
-                print(f"Held the lock for {one.held:.1f}s, after a wait of {one.waited:.1f}s for it. Longest hold: {one.longest:.1f}s. Pauses: {one.pauses}")
+                parts = ", ".join(f"{name} {seconds:.1f}s" for name, seconds in one.parts)
+                print(f"Held the lock for {one.held:.1f}s, after a wait of {one.waited:.1f}s for it. Longest hold: {one.longest:.1f}s ({parts}). Pauses: {one.pauses}")
+                if one.longest >= LONG_HOLD:
+                    engine.store.note("workshop", "lock", "lock_held", seconds=round(one.longest, 1), parts={name: round(seconds, 1) for name, seconds in one.parts})
             if through:
                 got_through.append(True)
             else:
@@ -932,47 +949,55 @@ def tick(engine: Engine, cfg: dict[str, Any], consulted: Iterable[tuple[Any, ...
     engine.github_meter().probes = True  # one read a tick: features/github_limit.md
     engine.acts = acts_of(cfg)
     set_room(engine, cfg)
+    for path in engine.store.missing():
+        print(f"{path} can't be read, so its run is left out. Run `workshop doctor`.")
 
     def between() -> None:
         pause()
         between_runs(engine, cfg)
 
+    def across(act: Callable[[], None]) -> None:
+        """Passes over an act across runs while a run file can't be read: docs/reference/run-files.md."""
+        if not engine.store.across_held():
+            act()
+
+    launch.part("retry_writes")
     engine.retry_writes()
-    pause()
+    pause("advance_all")
     advance_all(engine, between)
-    pause()
+    pause("resume_answers")
     resume_answers(engine)
-    pause()
+    pause("operator_resume")
     for run in engine.store.all():
         operator.resume(engine, run)
-    pause()
+    pause("ask_operator")
     ask_operator(engine, cfg, consulted)
-    pause()
+    pause("check_work_items")
     check_work_items(engine, between)
-    pause()
+    pause("check_approvals")
     before = Counter(engine.tools.reads)
-    check_approvals(engine)
+    across(lambda: check_approvals(engine))
     approvals = Counter(engine.tools.reads) - before
-    pause()
-    finish_merges(engine, cfg, pause)
-    pause()
-    forget_updates(engine)
-    pause()
-    restack_all(engine)
-    pause()
-    watch_prs(engine, cfg, batch, approvals)
-    pause()
-    start_reviews(engine, cfg)
-    pause()
+    pause("finish_merges")
+    across(lambda: finish_merges(engine, cfg, pause))
+    pause("forget_updates")
+    across(lambda: forget_updates(engine))
+    pause("restack_all")
+    across(lambda: restack_all(engine))
+    pause("watch_prs")
+    across(lambda: watch_prs(engine, cfg, batch, approvals))
+    pause("start_reviews")
+    across(lambda: start_reviews(engine, cfg))
+    pause("check_chat" if consulted is None else "start_ready")
     if consulted is None:
         check_chat(engine, cfg)
-        pause()
+        pause("start_ready")
     ended = False
     try:
-        start_ready(engine, cfg)
-        pause()
-        start_sweeps(engine, cfg)
-        pause()
+        across(lambda: start_ready(engine, cfg))
+        pause("start_sweeps")
+        across(lambda: start_sweeps(engine, cfg))
+        pause("wrap_up")
     except pausing.Ended:
         ended = True
         raise

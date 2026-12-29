@@ -324,7 +324,7 @@ def before(engine: Engine, cfg: dict[str, Any], event: dict[str, Any]) -> tuple[
     if not blocks and not questions:
         return 0, ""
     try:
-        runs = engine.store.all()
+        runs = engine.store.every()
         live = [f"{run.repo}/{run.key}" for run in runs if run.stands == "working"]
     except (AttributeError, KeyError, OSError, TypeError, ValueError) as failed:
         print(f"workshop question-guard: the runs can't be read, so the dialog goes through: {failed}", file=sys.stderr)

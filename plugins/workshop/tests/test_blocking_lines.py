@@ -157,7 +157,7 @@ class Reviews(Case):
         told = self.tools.prompts[-1][1]
         self.assertIn("the verdict is `VERDICT: PASS`", told)
         self.assertIn("notes.json", told)
-        self.assertEqual(self.tools.asked, [])  # no model checks a finding that sends nothing back
+        self.assertEqual(self.tools.asked, [])  # workshop reads the lines itself
         run = self.review(run, finding(*WHY), verdict="PASS")  # it writes `blocking` back, with the lines
         self.assertEqual((run.current["id"], self.engine._gaps(run)), ("pr-text", ["- it breaks"]))
         self.assertEqual(self.turned(), [("ai-review", ["F1"])])

@@ -20,12 +20,28 @@ If that fails too, the tick uses the last green head it saved. A PR with none wa
 
 `workshop needs-you` lists each clash: the two PRs, the files and which to merge first. `--json` has them under `clashes`. A pair shows while both runs are done and both PRs pass the list above. It also goes once workshop knows that one has merged or closed.
 
+The card of `M` on the board has a line for each clash of its PR. The line gives the other PR, the PR to merge first, and the files. It names three files at most, then how many more there are. The board wraps the whole line. Only a short window drops rows of it. The card also has a line for each untested pair, with the reason. The board cuts a long reason at two rows. `Merge it` still merges.
+
+The card reads what the last tick saved. After a push, the line is gone until a tick tries the new head. So a PR with no line on its card can still clash.
+
 A pair never counts in two cases:
 
 - Both are layers of one stack.
 - The two merge into different branches. A whole stack counts as merging into the base of its bottom PR.
 
 A PR can change its base or stack with no new commit. For each pair that conflicts, every tick reads both bases and stacks again. If a read fails, the tick uses what it read last.
+
+### A PR that left the list
+
+A clash also goes once a PR leaves [the list of PRs](../../../../docs/reference/work-items.md#prs). Closed PRs drop off it. An untested pair goes too once one of its PRs leaves. Workshop keeps the saved result. Once the list has the PR again, its clash is back with no new trial.
+
+A missing PR drops no clash in three cases:
+
+- No read of the list has worked yet.
+- The last read failed.
+- The list holds 25 of your open PRs, the most its search gives.
+
+A `[prs] search` setting can leave an open PR out. You then see none of its clashes. The same is true of a new PR until the next read.
 
 ## Which PR to merge first
 
@@ -46,7 +62,7 @@ The Principal reads the clashes before it asks you for a merge. It then asks for
 
 The tick [holds a merge](land.md#merges-by-the-tick) where a gate, a stop or a question from the Principal names the PR. It never counts the line on the clash.
 
-Workshop keeps the clash off the cards of a run. So your click in a question box for a gate still counts. Each decision also keeps its number.
+Workshop keeps the clash off the cards of a run. So your click in a question box for a gate still counts. Each decision also keeps its number. [The card of `M`](#what-you-see) does have the clash.
 
 ## After a merge by the tick
 

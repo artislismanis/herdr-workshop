@@ -137,7 +137,7 @@ class FixingCi(OnAPr):
         self.tools.pr = {"isDraft": False}
         run = self.engine.reject(self.agent_says(self.start(), "FIXED"), "Fix the typo, don't rename it")
         self.assertEqual((run.current["id"], self.tools.pushes), ("fix-ci", 0))
-        self.assertIn("Fix the typo", (self.engine.store.files(run) / "feedback.md").read_text())
+        self.assertIn("Fix the typo", self.engine.store.record(run, "feedback.md").read_text())
         self.assertIn("feedback.md", self.tools.prompts[-1][1])
 
     def test_still_red_goes_back_with_what_failed_then_stops_after_two_rounds(self):
@@ -353,7 +353,7 @@ class FixingCi(OnAPr):
         run = self.engine.retry(run, "That was me")
         self.assertEqual(acted(self.engine), [("retry", "ci")])
         self.assertEqual((run.stands, self.tools.head(self.tools.work)), ("working", "theirs1"))
-        self.assertIn("That was me", (self.engine.store.files(run) / "answers.md").read_text())
+        self.assertIn("That was me", self.engine.store.record(run, "answers.md").read_text())
         self.assertEqual(self.later(run).stands, "finished")
 
     def test_pass_moves_on_from_the_stopped_ci_step(self):
@@ -661,7 +661,7 @@ class FixingConflicts(OnAPr):
         self.assertIn("git merge refs/remotes/origin/main", self.tools.prompts[0][1])
         run = self.agent_says(run, "FIXED")
         self.assertEqual((run.current["id"], self.tools.commands, self.tools.pushes), ("qa", ["make test"], 0))
-        (self.engine.store.files(run) / "qa.exit").write_text("0\n")
+        self.engine.store.record(run, "qa.exit").write_text("0\n")
         run = self.engine.advance(run)
         self.assertEqual((self.tools.commits, self.tools.pushes, run.current["id"]), (["Resolve conflicts on 7"], 1, "ci"))
         self.tools.ci = self.GREEN
@@ -724,16 +724,16 @@ class FixingConflicts(OnAPr):
     def test_the_next_conflict_gets_nothing_that_was_said_or_found_about_the_last(self):
         run = self.agent_says(self.start(), "NEEDS_YOU", self.SIDES)
         run = self.agent_says(self.engine.retry(run, "Keep the base's side of app.py"), "FIXED")
-        files = self.engine.store.files(run)
         for name in ("feedback.md", "qa.md"):
-            (files / name).write_text("about the first")
+            self.engine.store.file(run, name).write_text("about the first")
         self.tools.ci = self.GREEN
         self.assertEqual(self.later(run).label, "green")
         self.start(restart=True)
         for name in ("answers", "feedback", "qa", "ci"):
             with self.subTest(name):
-                self.assertEqual(((files / f"{name}.md").exists(), (files / f"{name}-1.md").exists()), (False, True))
-        self.assertIn("Keep the base's side", (files / "answers-1.md").read_text())
+                kept = self.engine.store.file(run, f"{name}.md")
+                self.assertEqual((kept.exists(), kept.with_name(f"{name}-1.md").exists()), (False, True))
+        self.assertIn("Keep the base's side", self.engine.store.record(run, "answers-1.md").read_text())
 
     def test_a_merge_left_unfinished_commits_and_pushes_nothing(self):
         self.tools.in_merge = True
@@ -844,7 +844,7 @@ class FixingConflicts(OnAPr):
                 self.setUp()
                 run = self.commanded(self.waiting_for_your_go(), "send-to", "fix-conflict", text)
                 self.assertEqual((self.tools.pushes, run.current["id"]), (0, "fix-conflict"))
-                self.assertIn(text, (self.engine.store.files(run) / "feedback.md").read_text())
+                self.assertIn(text, self.engine.store.record(run, "feedback.md").read_text())
                 self.assertEqual(acted(self.engine), [("reject", "ci")])
 
     def test_the_engines_own_answer_never_pushes_at_a_stop_that_offers_options(self):
@@ -993,7 +993,7 @@ class MovedBeforeThePush(OnAPr):
                 run = self.foreign(branch)
                 run = self.engine.retry(run, "That was me")
                 self.assertEqual((run.stands, run.phase, *self.sent()), ("working", "pushed", ["theirs1"], 1, []))
-                self.assertIn("That was me", (self.engine.store.files(run) / "answers.md").read_text())
+                self.assertIn("That was me", self.engine.store.record(run, "answers.md").read_text())
 
     def test_retry_where_you_pushed_the_fix_yourself_follows_the_head(self):
         run = self.foreign()
@@ -1334,7 +1334,7 @@ class WorkItemCi(Case):
         return self.engine.advance(run)
 
     def qa_passes(self, run):
-        (self.kept() / "qa.exit").write_text("0\n", encoding="utf-8")
+        (self.records() / "qa.exit").write_text("0\n", encoding="utf-8")
         return self.engine.advance(run)
 
     def test_a_clashing_pr_is_fixed_at_once_whatever_its_checks_say(self):
@@ -1396,11 +1396,11 @@ class WorkItemCi(Case):
         self.tools.behind, self.tools.pr = 1, {"isDraft": False}
         run = self.engine.reject(self.qa_passes(run), "keep both lists")
         self.assertEqual(run.current["id"], "fix-conflict")
-        self.assertIn("keep both lists", (self.kept() / "feedback.md").read_text(encoding="utf-8"))
+        self.assertIn("keep both lists", (self.records() / "feedback.md").read_text(encoding="utf-8"))
 
     def test_a_failed_qa_after_the_merge_goes_back_to_the_clash(self):
         run = self.resolved(self.later(self.clashing()))
-        (self.kept() / "qa.exit").write_text("1\n", encoding="utf-8")
+        (self.records() / "qa.exit").write_text("1\n", encoding="utf-8")
         run = self.engine.advance(run)
         self.assertEqual((run.current["id"], run.rounds), ("fix-conflict", 1))
         sent = [e for e in self.engine.store.events(run) if e["type"] == "sent_to"]
@@ -1436,7 +1436,7 @@ class WorkItemCi(Case):
         told = (self.kept() / "where.md").read_text(encoding="utf-8")
         self.assertIn("- PASS: goes on to ci", told)
         self.assertIn("- FAILED: goes back to fix-conflict (0 of 2 used)", told)
-        (self.kept() / "qa.exit").write_text("1\n", encoding="utf-8")
+        (self.records() / "qa.exit").write_text("1\n", encoding="utf-8")
         self.engine.advance(run)
         self.assertIn("Sent back by qa, round 1 of 2.", (self.kept() / "where.md").read_text(encoding="utf-8"))
 

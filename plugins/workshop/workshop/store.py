@@ -10,9 +10,10 @@ import threading
 from dataclasses import InitVar, asdict, dataclass, field, fields
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Callable, Iterator
+from types import UnionType
+from typing import Any, Callable, Iterator, get_args, get_origin
 
-from . import old_names
+from . import old_names, record_files
 from .events import STOPS, check, logged_as
 from .pipeline import moves_branch, read_together, reviewed_at
 from .reason_codes import ON_HOLD, UNKNOWN, checked, listed
@@ -66,6 +67,8 @@ class Run:
     talk_pane: str = ""  # a talk in the worktree, which a resume would give the local settings' token
     step_pane: str = ""
     step_agent: str = ""
+    review_panes: list[str] = field(default_factory=list)  # each pane workshop split for a review: features/leftovers.md
+    saves_panes: bool = False  # it saves each of those. False for a run begun before that, also once it starts again
     command_pid: int = 0
     command_started: str = ""  # when command_pid began, as /proc says, which tells it from a later process with its number
     preflighting: bool = False  # the command running is preflight, which goes before qa
@@ -107,6 +110,8 @@ class Run:
     reworking: list[str] = field(default_factory=list)  # the [sender, step, round] of a send-back, until that step ends, for where.md
     denied_step: dict[str, list[str]] = field(default_factory=dict)  # by step id, the program and rule of each call denied it. Never the command
     tidied_from: str = ""  # the worktree it had, as its transcripts are still found by that path
+    set_aside: list[dict[str, str]] = field(default_factory=list)  # checkouts that stayed while the checks after a merge got a new one
+    unremoved: bool = False  # a merged run's checkout that workshop couldn't remove
     said_outside: str = ""  # what the last stop sent in place of the reason, after a denial
     denied_seen: list[str] = field(default_factory=list)  # ids of the denied calls already logged, so none is logged twice
     pr: str = ""
@@ -201,6 +206,7 @@ class Run:
     check_of: str = ""  # a second check: the key of the run whose commit it reads
     judged_at: int = 0  # the change time, in ns, of a second AI review's report as its verdict was taken
     folder_ino: int = 0  # the inode of the run folder, as an agent was last given a step
+    noted_report: str = ""  # the hash of a reviewer's report once workshop added its wait for cores: features/second_check.md
     check_due: bool = False  # a merge found its PR needs a second check, which its start didn't show
     check_tried: str = ""  # the commit its last second check started on, so each gets one
     offered: bool = False  # its clean verdict was put to you as a merge offer
@@ -212,9 +218,10 @@ class Run:
     findings_open: str = ""  # the text of those with no fix, as that comment was written
     pushed_commits: list[str] = field(default_factory=list)  # each commit a reply run pushed
     over_budget: bool = False  # stopped for what it has spent, until you answer
-    budget_from: float = 0.0  # what it had spent when you last let it carry on
-    budget_told: bool = False  # you've had this allowance's 80% notice
-    budget_spent_told: bool = False  # you've had this allowance's 100% notice, where the budget only warns
+    spend_stopped: bool = False  # it has had its one stop for spend, at twice the budget, so your go holds for good
+    spent_to: float = 0.0  # when its spend was last logged, so no minute counts twice
+    budget_told: bool = False  # you've had the 80% notice
+    budget_spent_told: bool = False  # you've had the notice at the budget
     resumes_at: float = 0.0  # set while a step the usage limit cut off waits for the reset
     limit_cut: dict[str, Any] = field(default_factory=dict)  # that cut-off: its window and figure, to tell an early reset by. `wake` and `replace` mark a restart it owes
     signed: str = ""  # the sign-off last commented on the work item, so it isn't commented twice
@@ -234,6 +241,7 @@ class Run:
     seen_since: float = 0.0  # when it first gave it, or a blocked pane last moved
     deadline_from: float = 0.0  # when the step was first prompted, less any usage limit's wait and any wait in line. Twice its time limit after, it stops
     line_seen: float = 0.0  # the time up to which its waits in line for a full suite are taken off that deadline
+    step_began: list[Any] = field(default_factory=list)  # the step last prompted and when it first was, kept over a stop, as its report says how long it waited for cores since
     soft_spent: float = 0.0  # seconds its agent has worked on the step, which the soft limit counts
     soft_seen: float = 0.0  # when the last look found its agent working on the step, or 0
     soft_told: bool = False  # its agent has been told it passed the soft limit
@@ -256,6 +264,7 @@ class Run:
     rerun_red: str = ""  # the head whose failed Actions checks the ci step is to rerun, as an agent asked
     reran: dict[str, list[str]] = field(default_factory=dict)  # by head, the checks workshop's rules have rerun on it
     refused: dict[str, dict[str, str]] = field(default_factory=dict)  # by head, each check whose rerun was refused, and why
+    reran_runs: dict[str, dict[str, str]] = field(default_factory=dict)  # by head, each run or build a rule asked to rerun, as its link up to the number. Holds why one was refused, else nothing
     left_red: dict[str, list[str]] = field(default_factory=dict)  # by the head `ci` passed on with failed checks, a line for each
     red_base: dict[str, Any] = field(default_factory=dict)  # the logs `ci` has read and, with a `head`, its wait for the base: features/red_base.md
     left_alone: list[str] = field(default_factory=list)  # proposals you approved that weren't done, and why. A later failure overwrites reason
@@ -286,6 +295,7 @@ class Run:
     hidden_red: list[dict[str, str]] = field(default_factory=list)  # the done lines, not passed yet, whose hidden test failed in the last proof
     passed_lines: list[dict[str, str]] = field(default_factory=list)  # those passed by hand, with the note and who `by`, so their hidden test's failure sends nothing back
     hidden_failed_before: list[str] = field(default_factory=list)  # the done lines red in the last proof that ran hidden tests: features/hidden_check.md
+    hidden_passed_before: list[dict[str, str]] = field(default_factory=list)  # those whose hidden test passed in an earlier proof, each with its test's `key`
     hidden_rewrites: list[str] = field(default_factory=list)  # the done lines whose test workshop has had written again, once each
     hidden_rewriting: list[str] = field(default_factory=list)  # those the writer has yet to hand back
     hidden_owed: bool = False  # the proof that sent them back had other faults too, which still go to the builder
@@ -504,7 +514,7 @@ class Run:
 
     @property
     def unread_note(self) -> bool:
-        """Whether you left a note that no build step has read."""
+        """Whether a note still waits for a build step."""
         return any(not one["read"] for one in self.guidance)
 
     @property
@@ -682,6 +692,27 @@ def run_fields(run: Run) -> dict[str, Any]:
     return {f: getattr(run, f) for f in RUN_FIELDS[:-1]} | {"step": run.current["id"] if run.current else "", "your_turn": run.your_turn, "waits_on": run.waits_on if run.on_hold else "", "held_since": run.held_since if run.on_hold or run.waits_for_base else 0.0} | run.data_facts()
 
 
+TOP = "top.json"  # {"item": "repo/key"}, the top item
+
+
+def item_runs(runs: list[Run], name: str, key: str) -> tuple[Run | None, list[Run]]:
+    """The own run of the work item `name/key`, and the live ones that help it: a check of it, or one on its PR. `workshop focus` and the pool of cores both count these."""
+    own = next((run for k in (key, f"prep-{key}") for run in runs if (run.repo, run.key) == (name, k)), None)
+    if not own:
+        return None, []
+    return own, [r for r in runs if r.repo == name and r is not own and not r.over and (r.check_of == key or r.on_a_pr and own.pr and r.pr == own.pr)]
+
+
+def copies() -> Path:
+    """Where `workshop test-copy` makes the test copies of agents."""
+    return Path("~/.herdr/worktrees/test-copies").expanduser()
+
+
+def note_of(copy: Path) -> Path:
+    """The file beside a test copy that says whose it is."""
+    return copy.with_name(f"{copy.name}.json")
+
+
 class UnknownFormat(ToolError):
     """A run file whose format number isn't one this version knows."""
 
@@ -694,11 +725,78 @@ def check_format(saved: Any, path: Path) -> None:
         raise UnknownFormat(f"{path} has run format {found!r}, which this workshop doesn't know. Run `workshop update`.")
 
 
+def report_name(step: dict[str, Any]) -> str:
+    return step.get("output", f"{step['id']}.md")
+
+
+def _under_way(run: Run) -> str:
+    """The name of the exit code file of the command now running, or nothing."""
+    if not run.command_pid or not run.current:
+        return ""
+    if run.phase.startswith("proof-"):
+        return f"{run.phase}.exit"
+    if run.phase != "prompted" or run.current["kind"] != "command":
+        return ""
+    return f"{Path(report_name(run.current)).stem}.{'preflight' if run.preflighting else 'exit'}"
+
+
+class Unreadable(ToolError, ValueError):
+    """A run file that can't be read, so nothing is known of its run: docs/reference/run-files.md, "A run file that can't be read"."""
+
+    def __init__(self, path: Path, why: object) -> None:
+        self.path, self.why = path, str(why)
+        super().__init__(f"{path} can't be read: {self.why}. Run `workshop doctor`.")
+
+
+class Waits(ToolError):
+    """An act across runs, refused for the reason `Store.across_held` gives."""
+
+
+OLDER = {"end_word": str | None, "reason_code": Any, "your_reviewed": Any, "edit_write": Any, "passed": dict[str, Any]}  # fields an older file can hold with another type, which `Run` copes with
+KINDS: dict[str, Any] = {f.name: f.type for f in fields(Run)} | OLDER  # what a run file may hold, by field
+
+
+def fits(value: Any, kind: Any) -> bool:
+    """Whether a value read from JSON fits the type of a field of `Run`. A whole number fits a float."""
+    if kind is Any:
+        return True
+    origin, args = get_origin(kind) or kind, get_args(kind)
+    if origin is UnionType:
+        return any(fits(value, one) for one in args)
+    if type(value) is int and origin is float:
+        return True
+    if type(value) is not origin:
+        return False
+    inner = value.values() if origin is dict else value if origin is list else ()
+    return not args or all(fits(one, args[-1]) for one in inner)
+
+
 def run_from(text: str, path: Path) -> Run:
     """Run files outlive the code that wrote them, so a field that's gone is ignored rather than a board that won't open."""
-    saved, known = json.loads(text), {f.name for f in fields(Run)}
-    check_format(saved, path)
-    return Run(**{name: value for name, value in saved.items() if name in known | {"end_word"}})
+    try:
+        saved = json.loads(text)
+        if not isinstance(saved, dict):
+            raise ValueError("it holds no JSON object")
+        check_format(saved, path)
+        known = {name: value for name, value in saved.items() if name in KINDS}
+        if wrong := [f"`{name}`" for name, value in known.items() if not fits(value, KINDS[name])]:
+            raise ValueError(f"the wrong type in {', '.join(wrong)}")
+        pickle.dumps(known)  # JSON reads deeper than a run can be copied
+        return Run(**known)
+    except (ValueError, TypeError, AttributeError, KeyError, RecursionError) as failed:
+        raise Unreadable(path, failed) from failed
+
+
+def read_run(path: Path) -> Run:
+    """The one rule on which run files can't be read, for `Store` and the doctor. A file that has gone raises FileNotFoundError."""
+    try:
+        run = run_from(path.read_text(encoding="utf-8"), path)
+    except (Unreadable, FileNotFoundError):
+        raise
+    except (OSError, UnicodeDecodeError) as failed:
+        raise Unreadable(path, failed) from failed
+    run.folder = str(path.with_suffix(""))
+    return run
 
 
 def utc(at: float | None = None) -> str:
@@ -821,9 +919,11 @@ def _current(kept: dict[str, tuple[Mark, Any]], path: str, info: os.stat_result,
 class Store:
     def __init__(self, root: Path, make: bool = True) -> None:
         """With `make` off it leaves a missing folder missing, for the doctor, which writes nothing."""
-        self.root, self.moved = root, False
+        self.root, self.moved, self.make = root, False, make
         self.kept: dict[str, tuple[Mark, bytes]] = {}  # each run as last parsed
+        self.uncopied: dict[str, str] = {}  # why, for each run whose records didn't copy
         self.reading = threading.RLock()  # for `kept`, as two threads can read one store
+        self.left_out: list[Path] = []  # the run files the last `all` couldn't read
         self.log = Log(root / "events.jsonl")
         self.clean: Callable[[str, dict[str, Any]], dict[str, Any]] = lambda worktree, fields: fields  # the engine sets it
         if make and not next(old_names.unmoved(root, FORMAT), ""):
@@ -848,6 +948,18 @@ class Store:
         path.mkdir(exist_ok=True)
         return path
 
+    def records(self, run: Run) -> Path:
+        """The folder of the files workshop decides from, which agents only read."""
+        return self.root / record_files.FOLDER / f"{run.repo}--{run.key}"
+
+    def record(self, run: Run, name: str) -> Path:
+        """Where one of those files is."""
+        return self.records(run) / name
+
+    def file(self, run: Run, name: str) -> Path:
+        """A file of the run by its name, a record or not."""
+        return self.record(run, name) if record_files.is_record(name) else self.files(run) / name
+
     def parts(self, repo: str, key: str) -> list[str]:
         """The work items split off from this one at its sign-off, from the log, as agents can write the run's folder."""
         logged = [e for e in self.history() if e["type"] in ("part_filed", "split") and e["repo"] == repo and e["key"] == f"prep-{key}"]
@@ -859,11 +971,15 @@ class Store:
     def save(self, run: Run) -> None:
         self.check_moved()
         path = self.path(run.repo, run.key)
-        with contextlib.suppress(FileNotFoundError, ValueError):  # a file that isn't JSON is replaced
-            check_format(json.loads(path.read_text(encoding="utf-8")), path)
+        with contextlib.suppress(FileNotFoundError):  # a file this can't read, or in a format it doesn't know, is never replaced
+            _current(self.kept, str(path), path.stat(), read_run)  # parsed only where it changed since this store read it
         run.folder = str(path.with_suffix(""))
         run.fill_outcome()
         run.settle_code()
+        if (why := self.uncopied.get(str(path))) and run.stands != "stop" and not run.over:
+            raise ToolError(why)  # it can't go on without its records; a drop still can
+        if self.make and not path.exists():  # a new run, before its first agent, so nothing its folder gets is copied
+            record_files.begin(self.records(run))
         with self.reading:  # or a read under way could keep the old file again
             write_json(path, {"format": FORMAT} | run.saved())
             self.kept.pop(str(path), None)  # the new file can have the mark of the old one
@@ -885,60 +1001,132 @@ class Store:
         path = self.path(repo, key)
         with self.reading:
             self.kept[str(path)] = found = _current(self.kept, str(path), path.stat(), self._packed)
+            if str(path) in self.uncopied:
+                del self.kept[str(path)]
         return pickle.loads(found[1])
+
+    def peek(self, repo: str, key: str) -> Run | None:
+        """The run, or None where it has no file or one that can't be read. Only for a look where None ends, drops and frees nothing."""
+        with contextlib.suppress(FileNotFoundError, Unreadable):
+            return self.load(repo, key)
+        return None
+
+    def every(self) -> list[Run]:
+        """As `all`, for a guard on an agent, which can't go by only some runs: a file left out raises."""
+        found = self.all()
+        if self.left_out:  # also where it has been mended since, as `found` lacks its run
+            raise Unreadable(self.left_out[0], "its run was left out")
+        return found
+
+    def missing(self) -> list[Path]:
+        """The run files left out, looked at afresh."""
+        self._packs()
+        return self.left_out
+
+    def across_held(self) -> str:
+        """Why nothing across runs goes on, or nothing. Each act that starts, pushes, merges, restacks, replies or removes asks this, before it saves a mark."""
+        left = self.missing()
+        return f"{left[0]} can't be read, so nothing starts, merges, restacks or is removed for any run. Mend that file or put back a copy, then run `workshop doctor`" if left else ""
 
     def all(self, kept: dict[str, tuple[Mark, Run]] | None = None) -> list[Run]:
         """Each run is the caller's own copy. With `kept`, unchanged runs are the same objects as last time, which costs a caller that only reads them no copy."""
         if kept is not None:
             return self._changed(kept, self._run)
+        return [pickle.loads(packed) for packed in self._packs()]
+
+    def _packs(self) -> list[bytes]:
         if not (self.root / "runs").is_dir():  # the doctor's store makes no folder
+            self.left_out = []
             return []
         with self.reading:
-            return [pickle.loads(packed) for packed in self._changed(self.kept, self._packed)]
+            return self._changed(self.kept, self._packed)
 
     def _changed(self, kept: dict[str, tuple[Mark, Any]], read: Callable[[Path], Any]) -> list[Any]:
-        """What `read` gives for each run file, by name. `kept` holds it, so only a changed file is read again."""
-        found = {}
+        """What `read` gives for each run file, by name. `kept` holds it, so only a changed file is read again. One that can't be read goes in `left_out`, and is tried again each time."""
+        found, left = {}, []
         with os.scandir(self.root / "runs") as files:
             for file in sorted((file for file in files if file.name.endswith(".json")), key=lambda file: file.name):
-                found[file.path] = _current(kept, file.path, file.stat(), read)
+                try:
+                    found[file.path] = _current(kept, file.path, file.stat(), read)
+                except FileNotFoundError:
+                    continue  # gone since the listing
+                except (OSError, Unreadable):
+                    left.append(Path(file.path))
+        self.left_out = left
         kept.clear()
-        kept.update(found)
+        kept.update((path, one) for path, one in found.items() if path not in self.uncopied)
         return [value for _, value in found.values()]
 
     def _packed(self, path: Path) -> bytes:
         return pickle.dumps(self._run(path))  # a copy from these costs less than a parse: docs/reference/run-files.md, What Store keeps
 
     def readable(self) -> list[Run]:
-        """As `all`, but a run in a format this version doesn't know is left out. Only for `workshop update`, which is the way out."""
+        """As `all`, but a run in a format this version doesn't know is left out too. Only for `workshop update`, which is the way out."""
         found = []
         for path in sorted((self.root / "runs").glob("*.json")):
-            with contextlib.suppress(UnknownFormat):
+            with contextlib.suppress(UnknownFormat, Unreadable, FileNotFoundError):
                 found.append(self._run(path))
         return found
 
     def _run(self, path: Path) -> Run:
-        run = run_from(path.read_text(encoding="utf-8"), path)
-        run.folder = str(path.with_suffix(""))
+        run = read_run(path)
+        self._copy_records(run)
         return run
 
+    def _copy_records(self, run: Run) -> None:
+        """At the first load of a run from before the records folder. A copy that fails stops this run alone, in memory, so a later load tries again."""
+        folder, state = self.records(run), str(self.path(run.repo, run.key))
+        if not self.make:
+            return
+        if record_files.ready(folder):
+            self.uncopied.pop(state, None)  # another process can have copied them since
+            return
+        try:
+            self.check_moved()
+        except UnknownFormat:
+            return  # move_state.py goes first
+        try:
+            record_files.copy(self.folder(run), folder, _under_way(run))
+            self.uncopied.pop(state, None)
+        except OSError as failed:
+            why = f"Workshop can't copy the records of this run to {folder}: {failed}. The files in its run folder stay as they are. Fix that. Retry the run if it stays stopped."
+            self.uncopied[state] = why
+            if run.over:
+                print(f"workshop: {run.repo}/{run.key}: {why}", file=sys.stderr)
+            else:
+                run.stands, run.reason, run.reason_code = "stop", why, "broken"
+
+    def uncopied_why(self, run: Run) -> str:
+        """Why the old records of a run can't be copied, or nothing. A failed copy is tried again at the next load, so `run` stays as it was loaded."""
+        state = str(self.path(run.repo, run.key))
+        if state not in self.uncopied:
+            self._copy_records(run)
+        return self.uncopied.get(state, "")
+
+    def goes_on(self, run: Run) -> bool:
+        """Whether its file has it working, as a loaded run reads as stopped where its records didn't copy."""
+        path = self.path(run.repo, run.key)
+        return run_from(path.read_text(encoding="utf-8"), path).stands == "working"
+
     def stacked_on(self, run: Run) -> Iterator[Run]:
-        """The runs below a stacked one, the nearest first, as far as their run files go."""
+        """The runs below a stacked one, the nearest first, as far as their run files can be read."""
         seen: set[str] = set()
-        while run.below and run.below not in seen and self.exists(run.repo, run.below):
+        while run.below and run.below not in seen and (below := self.peek(run.repo, run.below)):
             seen.add(run.below)
-            run = self.load(run.repo, run.below)
+            run = below
             yield run
 
     def find(self, key: str) -> Run:
         """By key, or by repo/key, as the board names runs, when two repos share a key."""
         repo, _, bare = key.rpartition("/")
         found = [r for r in self.all() if r.key == bare and repo in ("", r.repo)]
-        if not found:
+        left = {f"{one}/{bare}": path for path in self.left_out for one, _, named in [path.stem.partition("--")] if named == bare and repo in ("", one)}
+        refs = [*(f"{r.repo}/{r.key}" for r in found), *left]
+        if not refs:
             raise KeyError(f"no run matches {key}")
-        if len(found) > 1:
-            raise KeyError(f"{key} has a run in more than one repo, so say which: {', '.join(f'{r.repo}/{r.key}' for r in found)}")
-        return found[0]
+        if len(refs) > 1:
+            raise KeyError(f"{key} has a run in more than one repo, so say which: {', '.join(refs)}")
+        return found[0] if found else self._run(left[refs[0]])
 
     def event(self, run: Run, kind: str, /, **fields: Any) -> None:
         if kind == "step" and fields.get("state") == "done":  # saved with the run, which every step end does next

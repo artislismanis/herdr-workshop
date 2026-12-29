@@ -20,6 +20,7 @@ These are fine: a torn line and having no Claude plugins. A missing `top.json`, 
 
 | Check | It prints when | What to do |
 | --- | --- | --- |
+| `left_out` | Workshop can't read a run file. The run takes a slot, and [no new run starts and no PR merges](../../../../docs/reference/run-files.md#a-run-file-that-cant-be-read) in any repo | Mend the file or put back a copy, then run `workshop doctor` |
 | `stale_tick` | No [tick has got through](#when-no-tick-gets-through) for over 30 minutes | Read `journalctl --user -u workshop-tick` to find why |
 | `top` | The top item has merged or has no live run. A run at work on it has not moved for longer than `top_item`. An [open PR built outside a run](#a-pull-request-built-outside-a-run) stops `has no live run`. It stays quiet while [the item waits on you](#when-the-top-item-waits-on-you). With none set, a run is going or waiting, or a work item is queued | Unblock it, start it or set the next |
 | `red_base` | A base branch has a failed check. A failed update job of Dependabot [doesn't count](../../../../docs/how-to/deploy.md) | Fix it before any merge |

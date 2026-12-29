@@ -29,7 +29,7 @@ from ..review import findings, opens
 from ..settle import SETTLED, SNOOZED, asleep
 from ..shell import ToolError, run as sh
 from ..sources import failures, make_source, needs_labels, together
-from ..store import SNAPSHOT, TICK_HEALTH, Run, read_jsonl, run_from, stamp, utc
+from ..store import SNAPSHOT, TICK_HEALTH, TOP, Run, item_runs, read_jsonl, stamp, utc
 from ..tools import owner_repo
 from ..without_me import UNREVIEWED
 from . import Command, install
@@ -37,7 +37,6 @@ from .asks import held_up
 from .hide_tokens import hide
 from .plan_clash import merged
 
-TOP = "top.json"  # {"item": "repo/key"}. focus.json is the board's
 LOST = "lost.json"  # {"repo/key": when `lost` first saw it}
 HOLDS = "on_hold.json"  # {"repo/key": when `on_hold` first saw a hold with no saved time}
 # Minutes, but for the counts `send_backs`, `rework` and `growing`
@@ -107,12 +106,20 @@ class Look:
 
     @cached_property
     def runs(self) -> list[Run]:
-        return [sound(path, lambda: run_from(path.read_text(encoding="utf-8"), path)) for path in sorted((self.engine.store.root / "runs").glob("*.json"))]
+        return self.engine.store.all()
 
     @cached_property
     def going(self) -> list[Run]:
-        self.runs  # names a damaged run file, which `running` would not
         return running(self.engine)
+
+    @cached_property
+    def left_out(self) -> list[Path]:
+        return self.engine.store.missing()
+
+    @property
+    def taken(self) -> int:
+        """The slots in use, as `slots_used` counts them."""
+        return len(self.going) + len(self.left_out)
 
     @cached_property
     def events(self) -> list[dict[str, Any]]:
@@ -242,10 +249,9 @@ def top_of(look: Look) -> tuple[str, Run | None, Run | None, int | None]:
     path = look.engine.store.root / TOP
     item = if_written(path).get("item", "")
     name, _, key = item.partition("/")
-    own = next((run for k in (key, f"prep-{key}") for run in look.runs if (run.repo, run.key) == (name, k)), None)
+    own, helpers = item_runs(look.runs, name, key)
     if not own:
         return item, None, None, None
-    helpers = [r for r in look.runs if r.repo == name and r is not own and not r.over and (r.check_of == key or r.on_a_pr and own.pr and r.pr == own.pr)]
 
     def moved(run: Run) -> float:
         return max((stamp(e["at"]) for e in look.events if e["type"] in MOVES and (e["repo"], e["key"]) == (run.repo, run.key)), default=0.0)
@@ -292,8 +298,16 @@ def stale_tick(look: Look) -> Iterator[str]:
     yield line
 
 
+def left_out(look: Look) -> Iterator[ToolError]:
+    for path in look.left_out:
+        yield ToolError(f"{path} can't be read, so its run is left out and takes a slot: `workshop doctor`")
+
+
 def top(look: Look) -> Iterator[str]:
     item, own, run, minutes = top_of(look)
+    name, _, key = item.partition("/")
+    if any(look.engine.store.path(name, one) in look.left_out for one in (key, f"prep-{key}")):
+        return  # nothing is known of its run, and `left_out` says so
     if not item:
         if any(r.stands in BUSY for r in look.runs) or look.queued():
             yield "No top item is set: `workshop focus --top <repo>/<key>`"
@@ -324,14 +338,12 @@ def red_base(look: Look) -> Iterator[str]:
 
 
 def snoozed(look: Look, run: Run | None, url: str, held: dict[str, dict[str, Any]]) -> bool:
-    """The board snoozes a PR, with its run or without, under its URL, and any other run under its own name."""
-    if run and (key := ref(run)) in held and asleep(held[key], change_of(run), look.now):
-        return True
-    if url not in held:
-        return False
-    pr = next((item for item in look.snapshot["prs"]["items"] if item["url"] == url), {})
+    """The board snoozes what a run asks under the name of the run, and the merge of a PR under its URL."""
+    pr = next((item for item in look.snapshot["prs"]["items"] if item["url"] == url), {}) if held else {}
     change = f"{pr.get('state')}|{pr.get('head')}" + (f"|{change_of(run)}" if run else "")
-    return asleep(held[url], change, look.now)
+    if run and (key := ref(run)) in held and any(asleep(held[key], one, look.now) for one in (change, change_of(run))):
+        return True
+    return url in held and asleep(held[url], change, look.now)
 
 
 def stopped_since(look: Look, run: Run) -> float:
@@ -498,8 +510,8 @@ def slow_step(look: Look) -> Iterator[str]:
 
 
 def cap(look: Look) -> Iterator[str]:
-    if len(look.going) > look.cap:
-        yield f"{len(look.going)} runs are going, over max_active of {look.cap}"
+    if look.taken > look.cap:
+        yield f"{look.taken} runs are going, over max_active of {look.cap}"
 
 
 def load_high(look: Look) -> Iterator[str]:
@@ -585,16 +597,16 @@ def unlabelled(look: Look) -> Iterator[str]:
 
 def queue(look: Look) -> Iterator[str]:
     waiting = len(look.queued())
-    if waiting and waiting + len(look.going) > look.cap:
-        yield f"{waiting} queued work items start by themselves: with {len(look.going)} runs going, over max_active of {look.cap}"
+    if waiting and waiting + look.taken > look.cap:
+        yield f"{waiting} queued work items start by themselves: with {look.taken} runs going, over max_active of {look.cap}"
 
 
 def free_slot(look: Look) -> Iterator[str]:
-    at_work = sum(step_of(run)["id"] != "after-merge" for run in look.going)
+    at_work = sum(step_of(run)["id"] != "after-merge" for run in look.going) + len(look.left_out)
     free = look.cap - at_work
     if free < 1 or os.getloadavg()[0] >= 0.75 * (os.cpu_count() or 1):
         return
-    if len(look.going) < look.cap and (queued := look.queued()):
+    if look.taken < look.cap and (queued := look.queued()):
         skipped = if_written(look.engine.store.root / "skipped.json")
         if any(f"{name}/{key}" not in skipped for name, key in queued):
             return
@@ -604,6 +616,7 @@ def free_slot(look: Look) -> Iterator[str]:
 
 # Worst first, which focus.md repeats. Each with what it can't tell when a read fails.
 CHECKS: tuple[tuple[Callable[[Look], Iterator[str | ToolError]], str], ...] = (
+    (left_out, "what a run left out is doing"),
     (stale_tick, "whether the tick gets through"), (top, "where the top item is"), (red_base, "whether a base branch is red"), (stopped, "which runs are stopped"), (on_hold, "which runs are on hold"), (lost, "which taken work items have no run"),
     (quiet, "which runs are quiet"), (double, "whether two runs share a PR"), (clash, "which PRs clash"),
     (held, "which runs are held"), (not_asked, "which plans are off your list"),

@@ -23,7 +23,7 @@ from .gh_login import read_token
 from .keep import WATCH_DAYS
 from .pipeline import PipelineError, config, config_path, load, role_settings, state_root, whole
 from .profiles import RISK, analysis, can_prepare, cell_for, cell_of, check, choose, floor_in, preparing, raise_to, stand_in, where_of
-from .shell import ToolError
+from .shell import ToolError, limited_by
 from .sources import CLAIMS, CheckSource, CiSource, EditableSource, IndependentSource, MarkdownSource, MultiSource, PrepareSource, PullRequestSource, ReplySource, Source, SweepSource, WorkItem, bad_sources, failures, for_key, make_source, needs_labels
 from .store import SIZING, Run, Store, UnknownFormat
 from .throttle import hours_of
@@ -132,10 +132,14 @@ def risk_for(cfg: dict[str, Any]) -> Callable[[Run], str]:
 def needs_labels_for(cfg: dict[str, Any]) -> Callable[[Run], bool]:
     return lambda run: needs_labels(cfg.get("repos", {}).get(run.repo, {}), run.work_item)
 
+def amount(value: Any) -> bool:
+    """A number, 0 or more. TOML's true is an int to Python, so it's ruled out by name."""
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0
+
 def bad_budget(cfg: dict[str, Any]) -> bool:
     """Checked at startup, as a wrong type would only fail once a step ends, outside what stops a run cleanly."""
     found = [table["max_usd"] for table in (cfg, *cfg.get("repos", {}).values()) if "max_usd" in table]
-    return any(isinstance(value, bool) or not isinstance(value, (int, float)) or not value >= 0 for value in found)
+    return not all(amount(value) for value in found)
 
 def budget_stops_for(cfg: dict[str, Any]) -> Callable[[Run], bool]:
     """A repo's budget_stop beats the top level's. False keeps the notices and never stops the run."""
@@ -179,6 +183,11 @@ def bad_queue(cfg: dict[str, Any]) -> str:
             return f"repos.{name}.never_holds must be a list of files or parts, none of them empty"
     return "" if whole(cfg.get("max_load", 0), 0) else "max_load must be a whole number, 0 or more"
 
+def bad_cores(cfg: dict[str, Any]) -> str:
+    """Checked at startup, as bad_commands is, and by `workshop suite`."""
+    size, most = cfg.get("test_cores", 1), os.cpu_count() or 1
+    return "" if whole(size, 1) and size <= most else f"test_cores must be a whole number from 1 to {most}, the cores of this machine"
+
 def qa_minutes_for(cfg: dict[str, Any]) -> Callable[[Run], int]:
     """The repo's own time limit for qa, or 0 to keep the step's."""
     return lambda run: cfg.get("repos", {}).get(run.repo, {}).get("qa_minutes", 0)
@@ -217,10 +226,12 @@ def bad_commands(cfg: dict[str, Any]) -> str:
                 return f"repos.{name}.commands.touched must be a table of test file patterns, each from the repo's root, with a command that holds {{files}}"
             if "qa" not in commands:
                 return f"repos.{name}.commands.touched needs a qa command beside it, for the quick checks"
+        if "whole_repo" in commands and "qa" not in commands:
+            return f"repos.{name}.commands.whole_repo needs a qa command beside it, which runs before it"
         for step, command in commands.items():
             if step == "touched":
                 continue
-            single = step in ("ci", "ci_by_hand", "ci_status", "test")  # test is given one test's id
+            single = step in ("ci", "ci_by_hand", "ci_status", "test", "whole_repo")  # test is given one test's id
             steps = command if isinstance(command, list) and not single else [command]
             if not steps or not all(isinstance(one, str) and one.strip() for one in steps):
                 return f"repos.{name}.commands.{step} must be a command" + ("" if single else " or a list of commands") + ", none of them empty"
@@ -292,7 +303,7 @@ def bad_config(cfg: dict[str, Any]) -> str:
         return f"prose_skill in {path} must be a skill name, like say-less:prose"
     if bad_setting(cfg):
         return f"update_checkouts in {path} must be true or false"
-    if bad := bad_commands(cfg) or bad_watch(cfg) or bad_liveness(cfg) or bad_queue(cfg) or bad_roles(cfg) or bad_repo_sources(cfg):
+    if bad := bad_commands(cfg) or bad_watch(cfg) or bad_liveness(cfg) or bad_queue(cfg) or bad_cores(cfg) or bad_roles(cfg) or bad_repo_sources(cfg):
         return f"{path}: {bad}"
     try:
         hours_of(cfg.get("throttle", {}))
@@ -467,13 +478,22 @@ def begin_independent(engine: Engine, cfg: dict[str, Any], delivery: Run, head: 
     repo = cfg["repos"][name]
     path = Path(repo["path"]).expanduser()
     key = f"rev-{number}"
+    marks = delivery.reviewed_by, delivery.review_head, delivery.of_reply
     delivery.of_reply = bool(delivery.reviewed_by) or not delivery.wants_review
-    delivery.reviewed_by, delivery.review_head = key, head  # before the start, so one that fails isn't tried again every tick
+    delivery.reviewed_by, delivery.review_head = key, head  # before the start, so one that fails isn't tried again every tick. The limit undoes it: features/github_limit.md
     engine.save(delivery)
     if engine.store.exists(name, key):
         engine.replace_review(engine.store.load(name, key))
+    saved = lambda: engine.store.load(name, key) if engine.store.exists(name, key) else None
+    before = saved()
     source = IndependentSource(path, lambda: _work_item_of(engine.store, cfg, delivery))
-    run = engine.start(name, key, path, source.details(key)["baseRefName"], load("second-ai-review", path, name), source, restart=engine.store.exists(name, key), commands=repo.get("commands"), pr=delivery.pr.rstrip("/"), tag_cell=tag_cell(engine, cfg, name, delivery.pr), independent=True)
+    try:
+        run = engine.start(name, key, path, source.details(key)["baseRefName"], load("second-ai-review", path, name), source, restart=engine.store.exists(name, key), commands=repo.get("commands"), pr=delivery.pr.rstrip("/"), tag_cell=tag_cell(engine, cfg, name, delivery.pr), independent=True)
+    except Exception as failed:
+        if limited_by(failed) and saved() == before:
+            delivery.reviewed_by, delivery.review_head, delivery.of_reply = marks
+            engine.save(delivery)
+        raise
     engine.store.event(run, "second_ai_review", delivery=delivery.key, pr=delivery.pr)
     return run
 
@@ -674,7 +694,10 @@ def begin_sweep(engine: Engine, cfg: dict[str, Any], name: str, sweep: str) -> R
 
 def being_prepared(engine: Engine, name: str, key: str) -> bool:
     prep = f"prep-{key}"
-    return engine.store.exists(name, prep) and not engine.store.load(name, prep).over
+    if not engine.store.exists(name, prep):
+        return False
+    run = engine.store.peek(name, prep)
+    return not run or not run.over  # one that can't be read counts, as nothing says it's over
 
 def stack_on(engine: Engine, repo: dict[str, Any], name: str, reason: str, key: str = "") -> Run | None:
     """The run a blocked work item can start on top of: its one blocker's, with a PR open and its reviews over, in a repo that stacks."""
@@ -683,16 +706,19 @@ def stack_on(engine: Engine, repo: dict[str, Any], name: str, reason: str, key: 
         return None
     # A source names a blocker by its own key, and in a repo with several the run's key has the blocked work item's prefix.
     found = f"{key.partition(':')[0]}:{blocker[1]}" if "sources" in repo else blocker[1]
-    if not engine.store.exists(name, found):
-        return None
-    below = engine.store.load(name, found)
-    if not below.pr_settled or below.over or below.merged_by or below.on_a_pr:
+    below = engine.store.peek(name, found)
+    if not below or not below.pr_settled or below.over or below.merged_by or below.on_a_pr:
         return None
     depth = 1 + sum(1 for _ in engine.store.stacked_on(below))
     return below if depth < STACK_DEPTH else None
 
 def running(engine: Engine) -> list[Run]:
     return [r for r in engine.store.all() if r.stands == "working" and not r.preparing and not r.wake_at and not r.measure_ready and not r.queued_at and not r.your_turn and not r.waits_for_base]  # a talk waits on you, so it takes no slot
+
+def slots_used(engine: Engine) -> int:
+    """What counts against `max_active`. A run file left out counts as one, as its run can be at work."""
+    active = running(engine)
+    return len(active) + len(engine.store.left_out)
 
 def work_of(cfg: dict[str, Any]) -> Work:
     """Your hours, which any wait on you is counted in."""
@@ -703,7 +729,12 @@ def read_limits(engine: Engine) -> None:
 
 def your_pile(engine: Engine, cfg: dict[str, Any]) -> str:
     limit = cfg.get("max_waiting", 0)
-    return full_pile(engine.store.all(), engine.store.read(SNAPSHOT).get("prs", {}).get("items", []), limit, Standing.settled_in(engine.store, time.time(), cfg.get("done_hours", DONE_HOURS))) if limit else ""
+    if not limit:
+        return ""
+    from . import owners  # here, as that file loads this one
+
+    runs = engine.store.all()
+    return full_pile(runs, engine.store.read(SNAPSHOT).get("prs", {}).get("items", []), limit, Standing.settled_in(engine.store, time.time(), cfg.get("done_hours", DONE_HOURS)), owners.gates_now(engine, cfg, runs))
 
 def load_held(cfg: dict[str, Any]) -> str:
     """Why nothing new starts, if the machine's load over the last minute is above `max_load`."""
@@ -712,7 +743,7 @@ def load_held(cfg: dict[str, Any]) -> str:
     return f"The load on this machine is {load:.1f}, above max_load of {limit}."
 
 def set_room(engine: Engine, cfg: dict[str, Any]) -> None:
-    engine.full = lambda: len(running(engine)) >= cfg.get("max_active", 2)
+    engine.full = lambda: slots_used(engine) >= cfg.get("max_active", 2)
 
     def check_waits(run: Run) -> str:
         from .features import second_check  # here, as it imports this file
@@ -727,12 +758,13 @@ class Full(Exception):
 def slots_taken(engine: Engine, cfg: dict[str, Any], but: str) -> str:
     """Which runs hold the slots, once `max_active` of them are going, or nothing. `but` is the run a restart replaces, which frees its own slot."""
     held = [ref for run in running(engine) if (ref := f"{run.repo}/{run.key}") != but]
+    held += map(str, engine.store.left_out)
     limit = cfg.get("max_active", 2)
     return f"max_active is {limit}, and these runs hold the slots: {', '.join(held) or 'none'}." if len(held) >= limit else ""
 
 def no_room(engine: Engine, cfg: dict[str, Any]) -> bool:
-    active = running(engine)
-    return len(active) >= cfg.get("max_active", 2) or bool(engine.throttle.hold_new(len(active)) or your_pile(engine, cfg) or load_held(cfg))
+    active = slots_used(engine)
+    return active >= cfg.get("max_active", 2) or bool(engine.throttle.hold_new(active) or your_pile(engine, cfg) or load_held(cfg))
 
 def open_prs_held(engine: Engine, cfg: dict[str, Any], name: str) -> str:
     """Why the repo starts no new work item, if its open PRs are at max_open_prs. From the run files, so it costs no calls."""
@@ -814,6 +846,9 @@ class Turn:
         self.mine: Any = None
         self.since = self.held = self.waited = 0.0  # when it got the lock, then the seconds it had it and waited for it, over every take
         self.longest, self.pauses = 0.0, 0  # the longest it had the lock in one go, and how often it let go to take it again
+        self.part, self.mark = "setup", 0.0  # what runs now, and since when in this hold
+        self.spent: dict[str, float] = {}  # the seconds of each part in this hold
+        self.parts: list[tuple[str, float]] = []  # those of the longest hold, the longest first
         self.away: Callable[[], AbstractContextManager[None]] = nullcontext  # goes around each pause
 
     def take(self, patience: float = 0, say: Callable[[str], None] | None = None, saving: bool = False, waiting: Callable[[], None] | None = None) -> bool:
@@ -821,11 +856,11 @@ class Turn:
         asked = time.monotonic()
         deadline = asked + patience
         if patience:
-            self._join()
+            self.join()
         told = False
         try:
             while True:
-                if self._first() and self._try():
+                if self._first() and self.try_take():
                     if not saving and code_commit() != STARTED:
                         self.release()
                         return False
@@ -840,7 +875,7 @@ class Turn:
                 time.sleep(0.2)
         finally:
             self.waited += (self.since if self.lock else time.monotonic()) - asked
-            self._leave()
+            self.leave()
 
     def release(self) -> None:
         if self.lock:
@@ -848,8 +883,22 @@ class Turn:
                 (self.root / HOLDER).unlink(missing_ok=True)
             self.lock.close()  # the flock goes with it
             self.lock = None
-            stretch = time.monotonic() - self.since
-            self.held, self.longest = self.held + stretch, max(self.longest, stretch)
+            end = time.monotonic()
+            self._close(end)
+            stretch = end - self.since
+            self.held += stretch
+            if stretch >= self.longest:
+                self.longest, self.parts = stretch, sorted(self.spent.items(), key=lambda one: -one[1])
+
+    def at(self, part: str) -> None:
+        """The holder moves on to this part."""
+        if self.lock:
+            self._close(time.monotonic())
+        self.part = part
+
+    def _close(self, now: float) -> None:
+        self.spent[self.part] = self.spent.get(self.part, 0.0) + now - self.mark
+        self.mark = now
 
     def pause(self) -> None:
         """Lets go, for the holder to take the lock again."""
@@ -860,16 +909,18 @@ class Turn:
         """Whether the holder has had the lock that long in one go and another waits in line."""
         return time.monotonic() - self.since >= seconds and not self._first()
 
-    def _join(self) -> None:
+    def join(self, note: str = "") -> None:
         queue = self.root / QUEUE
         queue.mkdir(exist_ok=True)
-        waiting = queue / f".{os.getpid()}-{time.time_ns()}"  # hidden until it is flocked, so none takes it for dead
-        self.mine = waiting.open("w")
+        hidden = queue / f".{os.getpid()}-{time.time_ns()}"  # until it is flocked, so none takes it for dead
+        self.mine = hidden.open("w")
         fcntl.flock(self.mine, fcntl.LOCK_EX)
+        self.mine.write(note)
+        self.mine.flush()
         self.place = queue / f"{time.time_ns():020d}-{os.getpid()}"
-        waiting.rename(self.place)
+        hidden.rename(self.place)
 
-    def _leave(self) -> None:
+    def leave(self) -> None:
         if self.place:
             self.place.unlink(missing_ok=True)
             self.place = None
@@ -878,21 +929,11 @@ class Turn:
             self.mine = None
 
     def _first(self) -> bool:
-        """Whether none ahead is alive. An entry that can be flocked belongs to a process that has gone."""
-        for entry in sorted((self.root / QUEUE).glob("[0-9]*")):
-            if entry == self.place:
-                return True
-            try:
-                with entry.open("w") as ahead:
-                    fcntl.flock(ahead, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                    entry.unlink(missing_ok=True)
-            except BlockingIOError:
-                return False
-            except FileNotFoundError:
-                continue
-        return self.place is None  # no line to join
+        """Whether none ahead is alive."""
+        ahead = next(waiting(self.root / QUEUE, self.place), None)
+        return ahead == self.place if self.place else ahead is None  # with no place, there's no line to join
 
-    def _try(self) -> bool:
+    def try_take(self) -> bool:
         lock = (self.root / "lock").open("w")
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -900,8 +941,24 @@ class Turn:
             lock.close()
             return False
         self.lock, self.since = lock, time.monotonic()
+        self.mark, self.spent = self.since, {}
         (self.root / HOLDER).write_text(json.dumps({"pid": os.getpid(), "what": self.what, "since": time.time()}), encoding="utf-8")
         return True
+
+def waiting(queue: Path, own: Path | None = None) -> Iterator[Path]:
+    """The places in a queue whose process lives, oldest first. One that can be flocked, bar `own`, belongs to a process that has gone, and is removed."""
+    for entry in sorted(queue.glob("[0-9]*")):
+        if entry != own:
+            try:
+                with entry.open("r") as ahead:
+                    fcntl.flock(ahead, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    entry.unlink(missing_ok=True)
+                continue
+            except BlockingIOError:
+                pass
+            except FileNotFoundError:
+                continue
+        yield entry
 
 def holder(root: Path) -> dict[str, Any]:
     """Who holds the lock, from its note. Empty where there's none, or the process on it has gone."""
@@ -936,6 +993,11 @@ def locked(root: Path, work: Callable[[], None], patience: float = 0, what: str 
         HOLDING.pop()
         turn.release()
     return True
+
+def part(name: str) -> None:
+    """Names what the holder of the lock runs next, for the log of the tick."""
+    if HOLDING:
+        HOLDING[-1].at(name)
 
 @contextmanager
 def unlocked() -> Iterator[None]:

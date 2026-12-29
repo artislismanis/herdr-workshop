@@ -232,7 +232,7 @@ class Lands(Case):
                         board = SimpleNamespace(store=self.engine.store, viewing=str(path))
                         self.assertIn(str(path), Board.reports(board, run))
                         self.assertTrue(Board.viewed(board, 80))
-                        list(_rounds(path.parent, run, []))
+                        list(_rounds(path.parent, self.engine.store.records(run), run, []))
                         with contextlib.redirect_stdout(io.StringIO()), mock.patch("workshop.finishing.pick", side_effect=AssertionError):
                             self.assertEqual(finish_reply(self.engine, run, str(self.root), self.root), 1)
 

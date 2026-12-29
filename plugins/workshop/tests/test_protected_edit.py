@@ -2,6 +2,7 @@
 
 import isolation  # noqa: F401
 import contextlib
+import curses
 import fcntl
 import hashlib
 import io
@@ -1107,6 +1108,7 @@ class Card(Edits):
 
     def test_enter_opens_the_terminal_and_leaves_the_run_stopped(self):
         card = self.open()
+        self.board.type_key(curses.KEY_DOWN)
         self.board.type_key(ENTER)
         self.assertEqual((self.tools.edits_opened, self.sent, self.board.asking), ([card.key], [], None))
         self.assertEqual((self.text(), self.now_run().stands), ("{}\n", "wait"))
@@ -1114,6 +1116,7 @@ class Card(Edits):
 
     def test_the_command_is_said_where_no_terminal_opens(self):
         self.open()
+        self.board.type_key(curses.KEY_DOWN)
         with mock.patch.object(self.tools, "open_edit", side_effect=ToolError("herdr has gone")):
             self.board.type_key(ENTER)
         self.assertIn("Run `workshop apply-edit repo/DE-1` in your own. herdr has gone", self.board.message)

@@ -31,6 +31,11 @@ def builds(step: dict[str, Any]) -> bool:
     return step["kind"] == "agent" and not (step.get("read_only") or step.get("interactive") or moves_branch(step) or step["id"] == PLANNER)
 
 
+def build_steps(run: Run) -> list[int]:
+    """The place of each build step the run goes through."""
+    return [at for at, one in enumerate(run.pipeline["steps"][: run.until or None]) if builds(one)]
+
+
 def _owed(run: Run, step: dict[str, Any]) -> list[dict[str, Any]]:
     """The notes this step's agent has yet to get. The planner gets each one too, which leaves it unread for the builder."""
     unread = [one for one in run.guidance if not one["read"]]
@@ -96,7 +101,7 @@ def back_to_build(engine: Engine, run: Run, step: dict[str, Any] | None) -> bool
     steps = run.pipeline["steps"]
     if not run.unread_note or run.operating or any(one.get("clash") for one in steps) or step and step["kind"] not in SHIPS and step["id"] != "pr-text":
         return False
-    found = [at for at, one in enumerate(steps[: run.until or None]) if builds(one)]
+    found = build_steps(run)
     ran = [at for at in found if at < run.step and steps[at]["id"] in run.kept()]
     if not ran or found[-1] >= run.step:
         return False
@@ -110,13 +115,13 @@ def back_to_build(engine: Engine, run: Run, step: dict[str, Any] | None) -> bool
     return True
 
 
-def _end_work(engine: Engine, run: Run) -> str:
-    """Ends the agent or command at work and puts the change's files back. Returns what went wrong with the files, as the run still has to stop."""
-    step, tested = run.current, run.phase.startswith("proof-")
-    if step and step["kind"] == "agent" and (tested or run.phase == "prompted"):
+def _end_work(engine: Engine, run: Run) -> tuple[str, str]:
+    """Ends the agent or command at work and puts the change's files back. Returns what went wrong with the files, as the run still has to stop, and the words of a stop for spend."""
+    step, spend = run.current, ""
+    if step and step["kind"] == "agent" and (run.phase == "prompted" or run.phase.startswith("proof-")):
         engine._retire_agent(run, always=run.stands == "working" and not run.step_agent)
-        if run.stands == "working" and not run.resumes_at and not tested:  # a stop, a usage hold or the end of a review has logged its own
-            engine._log_spent(run, step)
+        if run.stands == "working":  # a stop has had its look, and a usage hold has logged its own spend
+            spend = engine._over_budget(run, step, None) if run.resumes_at else engine._ended_badly(run, step)
         engine._let_go(run)
         if run.prompted_with:
             engine._as_before(run, step)
@@ -136,7 +141,7 @@ def _end_work(engine: Engine, run: Run) -> str:
     engine._end_github_wait(run)
     run.queued_at, run.queued_prompt, run.wake_at, run.deadline_from, run.agent_seen, run.stalled = 0.0, "", 0.0, 0.0, "", False
     run.end_hold()
-    return wrong
+    return wrong, f"{spend}\n\n" if spend else ""
 
 
 def _stopped_for(run: Run) -> str:
@@ -159,11 +164,11 @@ def _stop_check(engine: Engine, run: Run, by: str) -> str:
     name, at = f"{run.repo}/{run.key}", run.current["id"] if run.current else ""
     if run.stands != "working":
         raise ToolError(f"{name} isn't running, so there's nothing to stop. `workshop drop {name}` ends a stopped one.")
-    wrong = _end_work(engine, run)
+    wrong, spend = _end_work(engine, run)
     engine.store.event(run, "note_left", step=at, stop=True, line=0)
     again = "starts a new check" if run.check_of else "starts the review again"
     did = "The Principal stopped it" if by == CHAT else "You stopped it"
-    _stop(engine, run, f"{did} at {at} with a note.{wrong} `workshop retry {name}` {again}, or `workshop drop {name}` ends it.", by)
+    _stop(engine, run, f"{spend}{did} at {at} with a note.{wrong} `workshop retry {name}` {again}, or `workshop drop {name}` ends it.", by)
     return f"{name} is stopped, with no verdict."
 
 
@@ -239,7 +244,8 @@ def note(engine: Engine, argv: list[str], by: str = "") -> str:
         hidden_check.forget(run)
     tests = bool(step and step["kind"] == "agent" and run.phase.startswith("proof-"))  # a review's, which starts again with the note
     if going and stop or rewrite or going and (tests or run.diagnosis.get(at) == "asked"):
-        wrong = _end_work(engine, run)
+        wrong, spend = _end_work(engine, run)
+        before, stop = spend or before, stop or bool(spend)
     run.guidance.append({"text": text, "read": False, "planned": False, "by": by})
     engine._new_guidance(run)
     engine.store.event(run, "note_left", step=at, stop=stop, line=int(changed[0]) if changed else 0, by=by)
@@ -288,5 +294,10 @@ EVENTS = {
         "You or the Principal left a note for a run with `workshop note`, or the Principal left one after a clash of two plans. Its text is never logged.",
         {"step": Field("the step the run was at", mark=ID), "stop": Field("whether you ended the step", mark=NUMBER), "line": Field("the number of the done line it changed, 0 where none", mark=NUMBER)},
         {"by": Field("`pick` where the Principal left it after a clash, `principal` where it ran `workshop note` itself, else empty", "2026-12-24", mark=NAME)},
-    )
+    ),
+    "notes_closed": Event(
+        "2026-12-29",
+        "An `override` or `send-to` sent a run on past its last build step, and closed notes no builder had read. Their text is never logged.",
+        {"count": Field("how many notes it closed", mark=NUMBER), "by": Field("who sent the command, `person` or `principal`", mark=NAME)},
+    ),
 }

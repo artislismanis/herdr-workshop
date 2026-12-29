@@ -2,6 +2,7 @@
 
 from collections import defaultdict
 from dataclasses import dataclass, field
+from datetime import datetime
 from math import ceil, sqrt
 from statistics import NormalDist, fmean, variance
 from typing import Any
@@ -14,6 +15,8 @@ LEAST = 10  # values of a figure each arm needs before a verdict
 SMALL = 0.2  # a gap below this share of the main arm is too small to act on
 SURE = NormalDist().inv_cdf(0.975)  # for a 95% range
 KEEP, DROP, SAME, EARLY = "keep the trial", "keep main", "no difference", "too early"
+STATES = {KEEP: "Proven better", DROP: "Proven worse", SAME: "Proven about the same", EARLY: "Not proven yet"}
+RECENT = 30 * 86400  # the seconds since its newest run within which the page lists a trial
 ARMS = ("main", "trial")
 PAIRED = ("cost", "minutes", "rounds", "later_bugs", "ci_failures")  # the figures the event has for both arms
 SAID = {"cost": "cost of the run", "minutes": "minutes of the run", "rounds": "rounds of the step", "stops": "stops for you", "later_bugs": "later bugs a checked PR", "ci_failures": "CI failures a PR"}
@@ -37,6 +40,20 @@ EVENTS = {
             "trial_name": Field("the step and the hash, to pick the trial from a list", "2026-12-25", mark=ID),
             "rank": Field("1 for the trial with the newest run, 2 for the next and so on", "2026-12-25", mark=NUMBER),
             **{f"{arm}_{name}": Field(f"the mean {SAID[name]} on the {arm} arm, null with no value", "2026-12-25", mark=NUMBER) for name in PAIRED for arm in ARMS},
+            **{name: Field(meaning, "2026-12-29", mark=mark) for name, mark, meaning in (
+                ("trial_title", NAME, "the trial in words: the step and what each arm runs on"),
+                ("why", NAME, "`trial.why` of the newest run, in your own words, empty with none"),
+                ("tests", NAME, "what the trial tests, in words"),
+                ("expects", NAME, "what it expects, in words"),
+                ("wins", NAME, "what counts as a win, in words"),
+                ("started", NAME, "the UTC day of the first run that drew an arm and still counts, one still going included, or `none yet`"),
+                ("state", NAME, ", ".join(f"`{state}`" for state in STATES.values())),
+                ("state_line", NAME, "the state, with each guard that decides it and its gap"),
+                ("gap_line", NAME, "the deciding figure with its gap and range, in words"),
+                ("runs", NUMBER, "the ended runs of both arms"),
+                ("progress", NUMBER, "`runs` as a share of `runs` and `runs_to_come`, and 1 with none to come"),
+                ("recent", NUMBER, "1 where a run of the trial started in the last 30 days, else 0"),
+            )},
         },
     )
 }
@@ -54,6 +71,11 @@ class Trial:
     values: dict[str, dict[str, list[float]]] = field(default_factory=lambda: {arm: defaultdict(list) for arm in ARMS})
     moved: int = 0  # runs with rounds in both arms
     rank: int = 0  # 1 has the newest run
+    set_up: dict[str, dict[str, None]] = field(default_factory=lambda: {arm: {} for arm in ARMS})  # what the draws said each arm runs on
+    others: dict[str, dict[str, None]] = field(default_factory=lambda: {arm: {} for arm in ARMS})  # the same, from runs that don't count
+    seen: dict[str, dict[str, None]] = field(default_factory=lambda: {arm: {} for arm in ARMS})  # what the runs of each arm logged, for draws that said nothing
+    first: str = ""  # when the first run that counts drew its arm
+    newest: str = ""  # when the newest run started
 
 
 def trials(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -74,9 +96,12 @@ def trials(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
             mine = held.setdefault((step, name), Trial(step, name))
             if order[id(lines[0])] >= newest.get((step, name), 0):
                 newest[step, name], mine.line = order[id(lines[0])], lines[-1]
+            mine.newest = max(mine.newest, one.events[0]["at"])
+            moved = len({e["arm"] for e in lines}) > 1
+            _describe(mine, lines, one.last and not moved)  # a run still going counts for the words
             if not one.last or not any(e["type"] == "finished" or ended_as(e) for e in one.events):
                 continue  # a run still going looks cheap
-            if len({e["arm"] for e in lines}) > 1:
+            if moved:
                 mine.moved += 1
                 continue
             _add(mine, one, lines[-1], bugs[number])
@@ -97,6 +122,23 @@ def _joins(events: list[dict[str, Any]]) -> dict[str, str]:
             if e["arm"] == "trial":
                 models[e["step"], name].add(e["model"])
     return {step: name for step, name in first.items() if not (old := models[step, ""]) or old & models[step, name]}
+
+
+def _describe(mine: Trial, lines: list[dict[str, Any]], counts: bool) -> None:
+    if counts:
+        mine.first = min(mine.first or lines[0]["at"], lines[0]["at"])
+    said = mine.set_up if counts else mine.others
+    for line in lines:
+        for arm, setting in line.get("arm_settings", {}).items():
+            said[arm][_setting(setting)] = None
+        mine.seen[line["arm"]][trial.on(line["model"], line.get("effort", ""))] = None
+
+
+def _setting(setting: dict[str, str]) -> str:
+    words = trial.on(setting["model"], setting["effort"])
+    if "prompt" in setting:
+        words += f" with {setting['prompt']}"
+    return words + (f", then {setting['again']} in later rounds" if "again" in setting else "")
 
 
 def _add(mine: Trial, one: trial.Attempt, line: dict[str, Any], bugs: list[float]) -> None:
@@ -133,11 +175,46 @@ def _judged(one: Trial) -> dict[str, Any]:
     figures = {name: _gap(one.values["main"][name], one.values["trial"][name]) for name in dict.fromkeys([decides, *guards, *trial.GUARDS, *PAIRED])}
     no_value = [name for name in guards if any(one.runs.values()) and not any(one.values[arm][name] for arm in ARMS)]
     verdict, more = _verdict(one, figures, decides, guards)
+    runs = sum(one.runs.values())
     return {
+        **_words(one, figures, decides, guards, verdict),
+        "why": one.line.get("why", ""), "runs": runs, "progress": round(runs / (runs + more), 4) if more else 1.0, "newest": one.newest,
         "step": one.step, "trial": one.id, "trial_name": f"{one.step} {one.id}" if one.id else f"{one.step}, no hash", "rank": one.rank, "verdict": verdict, "decides": decides, **{key: figures[decides][key] for key in ("gap", "low", "high")},
         "main_runs": one.runs["main"], "trial_runs": one.runs["trial"], "runs_to_come": more,
         "guards": guards, "no_value": no_value, "arms": {arm: list(one.arms[arm]) for arm in ARMS}, "figures": figures,
         "no_price": sum(one.runs[arm] - len(one.values[arm]["cost"]) for arm in ARMS), "moved": one.moved,
+    }
+
+
+def _words(one: Trial, figures: dict[str, dict[str, Any]], decides: str, guards: list[str], verdict: str) -> dict[str, str]:
+    """What the page says of a trial, from the log alone, so an ended trial keeps its words."""
+    on = {arm: " or ".join(one.set_up[arm] or one.others[arm] or one.seen[arm]) or "settings that weren't logged" for arm in ARMS}
+    tests = f"The {one.step} step. The trial arm runs on {on['trial']}. The main arm runs on {on['main']}."
+    if one.line.get("later"):
+        tests += " The first round of each run is as the step sets it. The trial starts at round 2."
+    if not (one.set_up["main"] or one.others["main"]) and any(one.seen.values()):
+        tests += " Other settings of this trial weren't logged."
+    wins = f"The whole 95% range of the gap in {SAID[decides]} is below 0."
+    if guards:
+        wins += f" No guard has its whole range above 0 or a mean over {SMALL:.0%} worse. Guards: {', '.join(SAID[name] for name in guards)}."
+    held = [] if _verdict(one, figures, decides, [])[0] == verdict else [name for name in guards if _verdict(one, figures, decides, [name])[0] == verdict]
+    named = []
+    for name in held:
+        gap = "no gap yet" if figures[name]["gap"] is None else f"gap {_said(name, figures[name]['gap'], '+')}"
+        few = ", too few values" if any(_missing(one, name, arm) for arm in ARMS) else ""
+        named.append(f"the guard {SAID[name]} ({gap}{few})")
+    found = figures[decides]
+    gap = "" if found["gap"] is None else f"gap {_said(decides, found['gap'], '+')}, "
+    likely = "no range yet" if found["low"] is None else f"95% range {_said(decides, found['low'], '+')} to {_said(decides, found['high'], '+')}"
+    return {
+        "trial_title": f"{one.step}: {on['trial']} against {on['main']}",
+        "tests": tests,
+        "expects": f"A lower figure on the trial arm: {SAID[decides]}.",
+        "wins": f"{wins} For a win, each arm needs {LEAST} values of each of those figures.",
+        "started": one.first[:10] or "none yet",
+        "state": STATES[verdict],
+        "state_line": STATES[verdict] + (f", because of {' and '.join(named)}" if named else ""),
+        "gap_line": f"{SAID[decides]}: {gap}{likely}",
     }
 
 
@@ -175,9 +252,10 @@ def _to_settle(figure: dict[str, Any], runs: int) -> int:
     return max(1, ceil(runs * ((half / target) ** 2 - 1)))
 
 
-def logged(found: dict[str, Any]) -> dict[str, Any]:
-    """The fields of a trial that its event takes."""
-    flat = found | {f"{arm}_{name}": found["figures"][name][arm] for name in PAIRED for arm in ARMS}
+def logged(found: dict[str, Any], now: float) -> dict[str, Any]:
+    """The fields of a trial that its event takes, as a look at `now` logs it."""
+    recent = bool(found["newest"]) and now - datetime.fromisoformat(found["newest"]).timestamp() <= RECENT
+    flat = found | {"recent": int(recent)} | {f"{arm}_{name}": found["figures"][name][arm] for name in PAIRED for arm in ARMS}
     event = EVENTS["trial_verdict"]
     return {name: flat[name] for name in (*event.required, *event.optional)}
 

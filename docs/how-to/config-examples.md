@@ -202,7 +202,7 @@ qa = "npm test"
 
 Use it when workshop shares a small Claude plan with your own work.
 
-It lowers the cap on one kind of run. In work hours it keeps more of your limit for you.
+It lowers the budget of one kind of run. In work hours it keeps more of your limit for you.
 
 [`tight-budget.toml`](../../plugins/workshop/examples/tight-budget.toml)
 

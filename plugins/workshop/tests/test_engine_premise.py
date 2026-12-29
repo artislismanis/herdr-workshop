@@ -239,7 +239,7 @@ class Loops(Case):
 
     def qa(self, run, code=1):
         self.assertEqual((run.current["id"], run.phase), ("qa", "prompted"))
-        (self.kept() / "qa.exit").write_text(f"{code}\n")
+        (self.records() / "qa.exit").write_text(f"{code}\n")
         return self.engine.advance(run)
 
     def review(self, run, verdict="CHANGES_NEEDED"):

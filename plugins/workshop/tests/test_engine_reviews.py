@@ -2,6 +2,7 @@ import isolation  # noqa: F401
 import io
 import json
 import os
+import random
 import re
 import shutil
 import sys
@@ -22,14 +23,13 @@ from workshop.launch import risk_of, size_of  # noqa: E402
 from workshop.engine import PREFIX, Engine, Stop, _sorts_findings  # noqa: E402
 from workshop.engine_base import MERGING, SETTINGS, step_prompt  # noqa: E402
 from workshop.cost import figures  # noqa: E402
-from workshop.pipeline import blocks, load, prompt_text  # noqa: E402
-from workshop.review import findings  # noqa: E402
+from workshop.pipeline import blocks, contract_text, load, prompt_text  # noqa: E402
+from workshop.review import drop_findings, findings  # noqa: E402
 from workshop.shell import ToolError  # noqa: E402
 from workshop.sources import Comment, PullRequestSource, WorkItem  # noqa: E402
 from workshop.stats import stats_data  # noqa: E402
 from workshop.store import Run, Store  # noqa: E402
-from workshop.tools import Tools, UsageLimit  # noqa: E402
-from workshop.tools import Tools, UsageLimit  # noqa: E402
+from workshop.tools import Tools  # noqa: E402
 from cli_patch import cli_patch  # noqa: E402
 from fakes import Case, FakeSource, FakeThrottle, FakeTools, acted, to_draft, edited  # noqa: E402
 
@@ -73,7 +73,7 @@ class Reviews(unittest.TestCase):
 
     def to_review(self, run, report="VERDICT: COMMENT\n"):
         files = self.engine.store.files(run)
-        (files / "qa.exit").write_text("0\n")
+        self.engine.store.record(run, "qa.exit").write_text("0\n")
         run = self.engine.advance(run)
         (files / "ai-review.md").write_text(report)
         self.tools.statuses[run.step_agent] = "idle"
@@ -133,7 +133,7 @@ class Reviews(unittest.TestCase):
         reviewer = first.step_agent
         with mock.patch.object(PullRequestSource, "details", return_value=self.details):
             again = self.engine.start("r", "pr-7", self.root, "main", load("review"), PullRequestSource(self.root), commands={"qa": "make test"}, pr=self.URL, restart=True)
-        (self.engine.store.files(again) / "qa.exit").write_text("0\n")
+        self.engine.store.record(again, "qa.exit").write_text("0\n")
         again = self.engine.advance(again)
         self.assertNotEqual(again.step_agent, reviewer)
         self.assertEqual(again.stands, "working")
@@ -166,13 +166,13 @@ class Reviews(unittest.TestCase):
 
     def test_failing_checks_reach_the_reviewer_as_a_finding(self):
         run = self.start()
-        (self.engine.store.files(run) / "qa.exit").write_text("1\n")
+        self.engine.store.record(run, "qa.exit").write_text("1\n")
         run = self.engine.advance(run)
         self.assertEqual((run.stands, run.current["id"]), ("working", "ai-review"))
 
     def test_checks_that_dirty_the_checkout_stop_the_review(self):
         run = self.start()
-        (self.engine.store.files(run) / "qa.exit").write_text("0\n")
+        self.engine.store.record(run, "qa.exit").write_text("0\n")
         self.tools.tracked = [" M uv.lock"]
         run = self.engine.advance(run)
         self.assertEqual(run.stands, "stop")
@@ -185,7 +185,7 @@ class Reviews(unittest.TestCase):
 
     def test_the_prompt_is_told_its_base(self):
         run = self.start()
-        (self.engine.store.files(run) / "qa.exit").write_text("0\n")
+        self.engine.store.record(run, "qa.exit").write_text("0\n")
         self.engine.advance(run)
         self.assertIn("origin/main...HEAD", self.tools.prompts[-1][1])
         self.assertNotIn("{base}", self.tools.prompts[-1][1])
@@ -350,7 +350,6 @@ class ReviewKinds(unittest.TestCase):
         self.assertEqual([e for e in self.engine.store.events(self.run) if e["type"] == "sent_to"], [])
 
     TWO = BLOCKING + "\nIn a.py:3.\n\n### F2 blocking: The name is wrong\n"
-    DROP = "F1 | DROP | a.py:40 already returns 404"
 
     def events(self, kind):
         return [e for e in self.engine.store.events(self.run) if e.get("held_as", e["type"]) == kind]
@@ -358,119 +357,45 @@ class ReviewKinds(unittest.TestCase):
     def report(self):
         return (self.files() / "ai-review.md").read_text()
 
-    def checked(self, reply, body=BLOCKING, verdict="CHANGES_NEEDED"):
-        self.tools.replies = [reply]
+    def raised(self, body=BLOCKING, verdict="CHANGES_NEEDED"):
         self.built()
         self.reviewed(verdict, body)
 
-    def test_a_finding_the_code_handles_is_listed_with_why_and_starts_no_rework(self):
-        self.checked(self.DROP)
-        self.assertEqual(self.tools.asked[0]["tags"], {"repo": self.run.repo, "work_item": self.run.key, "cell": "none", "round": "0", "role": "run", "step": "ai-review"})
-        reviewer = self.run.step_agent
-        self.assertEqual((self.run.current["id"], self.events("sent_to")), ("ai-review", []))
-        self.assertIn('## Checked and dropped\n\n- Dropped F1, "The total is wrong": a.py:40 already returns 404', self.report())
-        agent, told = self.tools.prompts[-1]
-        self.assertEqual(agent, reviewer)
-        self.assertIn("`VERDICT: PASS`", told)
-        self.assertIn("F1: a.py:40 already returns 404", told)
-        sent = len(self.tools.prompts)
-        self.reviewed("PASS", "## Findings\n")
-        self.assertEqual((self.run.stands, len(self.tools.prompts)), ("finished", sent))
+    def saved_drop(self):
+        """What an older version saved where its check dropped F1, for a round an update lands in."""
+        (self.files() / "checked.json").write_text(json.dumps([{"id": "F1", "summary": "The total is wrong", "reason": "a.py:40 already returns 404"}]))
 
-    def test_a_real_finding_goes_back(self):
-        self.checked("F1 | KEEP | nothing handles it")
-        self.assertEqual(self.run.current["id"], "build")
+    def test_a_new_blocking_finding_goes_back_with_no_small_call(self):
+        self.raised()
+        self.assertEqual((self.run.current["id"], self.tools.asked, self.events("checked")), ("build", [], []))
         self.assertIn("asked for changes", self.tools.prompts[-1][1])
-        self.assertNotIn("Checked and dropped", (self.files() / "ai-review.md").read_text())
-
-    def test_anything_but_a_clear_drop_keeps_the_finding(self):
-        for reply in ("I'd drop F1", "F2 | DROP | not asked about", "F1 | drop | lower case", f"{self.DROP}\nF1 | KEEP | or not", ToolError("claude failed"), UsageLimit("claude failed", 2000.0)):
-            with self.subTest(reply=reply):
-                self.setUp()
-                self.checked(reply)
-                self.assertEqual((self.run.current["id"], len(self.tools.asked)), ("build", 1))
-
-    def test_only_the_kept_findings_go_back(self):
-        self.checked(f"{self.DROP}\nF2 | KEEP | real", self.TWO)
-        self.assertEqual(self.run.current["id"], "build")
-        report = self.report()
-        self.assertEqual([f["id"] for f in findings(report)], ["F2"])
-        self.assertIn("- Dropped F1", report)
-        self.assertTrue(report.endswith("VERDICT: CHANGES_NEEDED\n"))
-        self.assertEqual([(e["kept"], e["dropped"]) for e in self.events("checked")], [(["F2"], ["F1"])])
-
-    def test_only_a_new_finding_is_checked_in_a_later_round(self):
-        self.checked("F1 | KEEP | real")
-        self.built()
-        self.reviewed("CHANGES_NEEDED", self.BLOCKING)
-        self.assertEqual((self.run.current["id"], len(self.tools.asked)), ("build", 1))
-        self.setUp()
-        self.checked("F1 | KEEP | real")
-        self.built()
-        self.reviewed("CHANGES_NEEDED", self.TWO)
-        self.assertEqual(len(self.tools.asked), 2)
-        self.assertNotIn("The total is wrong", self.tools.asked[1]["prompt"].split("The findings:")[1])
-
-    def test_your_call_once_it_blocks_is_not_second_guessed(self):
-        self.needs_you()
-        self.run = self.engine.retry(self.run, "Agreed")
-        self.reviewed("CHANGES_NEEDED", "## Findings\n\n### F1 blocking: This wants a redesign\n")
-        self.assertEqual((self.run.current["id"], self.tools.asked), ("build", []))
-
-    def test_a_reused_id_for_another_finding_is_checked(self):
-        self.checked("F1 | KEEP | real")
-        self.built()
-        self.reviewed("CHANGES_NEEDED", "## Findings\n\n### F1 blocking: Another thing\n")
-        self.assertEqual(len(self.tools.asked), 2)
-
-    def test_a_drop_holds_when_the_reviewer_writes_over_it(self):
-        self.checked(self.DROP)
-        self.reviewed("PASS", self.BLOCKING)
-        self.assertEqual((self.run.stands, len(self.tools.asked)), ("finished", 1))
-        self.assertIn("- Dropped F1", self.report())
-        self.assertEqual(findings(self.report()), [])
-
-    def test_a_report_is_checked_once_a_round(self):
-        self.checked(self.DROP)
-        self.reviewed("CHANGES_NEEDED", "## Findings\n\n### F3 blocking: Added after the check\n")
-        self.assertEqual((self.run.current["id"], len(self.tools.asked)), ("build", 1))
-
-    def test_a_check_is_no_round_of_the_review(self):
-        self.checked(self.DROP)
-        self.reviewed("PASS", "## Findings\n")
-        found = stats_data(self.engine.store.history())
-        self.assertEqual(found["by_step"]["ai-review"]["rounds"], len([e for e in self.events("spent") if e["step"] == "ai-review" and not e.get("check")]))
-        self.assertEqual(len([e for e in self.events("spent") if e.get("check")]), 1)
+        self.assertNotIn("Checked and dropped", self.report())
 
     def test_the_next_round_starts_with_nothing_dropped(self):
-        self.checked(f"{self.DROP}\nF2 | KEEP | real", self.TWO)
+        self.built()
+        self.saved_drop()
+        self.reviewed("CHANGES_NEEDED", self.TWO)
         self.built()
         self.assertFalse((self.files() / "checked.json").exists())
         self.reviewed("CHANGES_NEEDED", self.BLOCKING)
         self.assertEqual((self.run.current["id"], [f["id"] for f in findings(self.report())]), ("build", ["F1"]))
 
-    def test_a_call_still_needed_gets_no_extra_turn(self):
-        self.checked(self.DROP, self.BLOCKING + "### F2 needs you: Redesign\n", "NEEDS_YOU")
-        self.assertEqual((self.run.stands, self.run.current["id"]), ("stop", "ai-review"))
-        self.assertNotIn("Workshop checked", "".join(text for _, text in self.tools.prompts))
+    def test_each_review_prompt_says_only_a_settled_finding_is_moved(self):
+        for name in ("ai-review", "ai-review-light", "ai-re-review", "ai-re-review-light", "security", "security-re-review"):
+            with self.subTest(name):
+                text = contract_text(f"{name}.md")
+                self.assertIn("Workshop moves only a finding settled in an earlier round to `## Checked and dropped`", text)
+                self.assertNotIn("checks each new", text)
+                self.assertNotIn("checked against the code", text)
 
-    def test_the_check_only_reads_the_checkout_and_is_paid_for(self):
-        self.checked(self.DROP, self.BLOCKING + "\nIn a.py:3.\n")
-        call = self.tools.asked[0]
-        self.assertEqual((call["model"], call["tools"], call["add_dirs"], call["user_settings_only"], call["timeout"]), ("sonnet", ["Read", "Grep", "Glob"], [Path(self.run.worktree)], True, 240))
-        for part in (self.run.worktree, "# 1: Title", "diff abc123 tree1", "In a.py:3."):
-            self.assertIn(part, call["prompt"])
-        self.assertEqual([(e["step"], e["usd"]) for e in self.events("spent") if e.get("check")], [("ai-review", 0.05)])
+    def test_old_events_of_the_check_load_in_stats_and_explain(self):
+        self.raised()
+        self.engine.store.event(self.run, "checked", step="ai-review", kept=["F1"], dropped=["F2"])
+        self.engine.store.event(self.run, "spent", step="ai-review", check=True, usd=0.25, model="claude-sonnet-5-5", turns=2, tokens_in=500, tokens_out=20, minutes=0.5)
+        found = stats_data(self.engine.store.history())
+        self.assertEqual(found["by_step"]["ai-review"]["rounds"], 1)
         self.assertIn("ai-review check", [r["step"] for r in figures(self.engine.store.events(self.run))["rounds"]])
-
-    def test_a_pr_review_or_a_run_from_before_the_kinds_is_never_checked(self):
-        for change in ({"prompt": "review-pr.md"}, {"verdict": ["PASS", "CHANGES_NEEDED"]}):
-            with self.subTest(change):
-                self.setUp()
-                self.run.pipeline["steps"][1].update(change)
-                self.engine.save(self.run)
-                self.checked(self.DROP)
-                self.assertEqual(self.tools.asked, [])
+        self.assertIn(self.run.key, self.engine.explain(self.run))
 
     def outcomes(self):
         return {e["id"]: (e["outcome"], e.get("reason", "")) for e in self.events("finding")}
@@ -484,8 +409,8 @@ class ReviewKinds(unittest.TestCase):
     def test_a_finding_reported_addressed_is_fixed_with_its_rounds_model(self):
         spent = self.tools.spent
         self.tools.spent = lambda *window: spent(*window) | {"model": self.model}
-        self.model = "claude-opus-5-5"  # unlike the check's, and the round that settles it
-        self.checked("F1 | KEEP | real", self.FOUND)
+        self.model = "claude-opus-5-5"  # unlike the round that settles it
+        self.raised(self.FOUND)
         self.assertEqual(self.events("finding"), [])
         self.built()
         self.model = "claude-fable-5-1"
@@ -493,8 +418,10 @@ class ReviewKinds(unittest.TestCase):
         (event,) = self.events("finding")
         self.assertEqual({k: event[k] for k in ("step", "id", "kind", "outcome", "reason", "round", "model")}, {"step": "ai-review", "id": "F1", "kind": "blocking", "outcome": "fixed", "reason": "a.py:3 adds up", "round": 1, "model": "claude-opus-5-5"})
 
-    def test_what_the_checker_drops_and_the_reviewer_closes_is_recorded(self):
-        self.checked(f"{self.DROP}\nF2 | KEEP | real", self.TWO + "### F3 blocking: Another\n### F4 blocking: Kept by you\n")
+    def test_a_saved_drop_and_what_the_reviewer_closes_are_recorded(self):
+        self.built()
+        self.saved_drop()
+        self.reviewed("CHANGES_NEEDED", self.TWO + "### F3 blocking: Another\n### F4 blocking: Kept by you\n")
         self.built()
         self.reviewed("PASS", "## Findings\n\n## Addressed\n\n- F2 withdrawn: it's right\n- F3 disputed: the caller checks\n- F4 accepted: you keep it\n")
         self.assertEqual(self.outcomes(), {"F1": ("dropped", "a.py:40 already returns 404"), "F2": ("dropped", "it's right"), "F3": ("disputed", "the caller checks"), "F4": ("accepted", "you keep it")})
@@ -507,7 +434,7 @@ class ReviewKinds(unittest.TestCase):
         self.assertNotIn("call for", "".join(text for _, text in self.tools.prompts))
 
     def test_a_blocking_finding_a_pass_says_nothing_of_is_open(self):
-        self.checked("F1 | KEEP | real")
+        self.raised()
         self.built()
         self.reviewed("PASS", "## Findings\n")
         self.assertEqual(self.outcomes(), {"F1": ("open", "")})
@@ -519,12 +446,12 @@ class ReviewKinds(unittest.TestCase):
         self.assertEqual(self.outcomes(), {"F1": ("accepted", "good enough")})
 
     def test_dropping_the_run_leaves_findings_open_and_a_restart_starts_afresh(self):
-        self.checked("F1 | KEEP | real")
+        self.raised()
         self.run.stands, self.run.reason = "stop", "stopped"
         self.run = self.engine.drop(self.run, "not worth it")
         self.assertEqual(self.outcomes(), {"F1": ("open", "not worth it")})
         self.run = self.engine.start("r", "1", self.root, "main", self.pipeline, self.source, restart=True)
-        self.assertFalse((self.files() / "findings.json").exists())
+        self.assertFalse(self.engine.store.record(self.run, "findings.json").exists())
         self.assertEqual(len(self.events("finding")), 1)
 
     def test_an_outcome_is_logged_once_however_often_the_step_ends(self):
@@ -535,7 +462,7 @@ class ReviewKinds(unittest.TestCase):
         self.engine._record_findings(self.run, review, "waved")
         self.assertEqual(len(self.events("finding")), 1)
 
-    def repeated(self, body=FOUND, changed=(), judged="", later=""):
+    def repeated(self, body=FOUND, changed=(), judged="", later="", verdict="CHANGES_NEEDED"):
         """F1 is fixed in round 2, after another finding sends the work back, and raised again in round 3."""
         self.built()
         self.named()
@@ -545,7 +472,45 @@ class ReviewKinds(unittest.TestCase):
         self.built()
         self.tools.touched_files = list(changed)
         self.tools.replies = [judged] if judged else []
-        self.reviewed("CHANGES_NEEDED", later or body)
+        self.reviewed(verdict, later or body)
+
+    def longer(self):
+        self.pipeline["steps"][1]["then"] = self.pipeline["steps"][1]["then"] | {"CHANGES_NEEDED": {"goto": "build", "max": 5}}
+        self.run = self.engine.start("r", "1", self.root, "main", self.pipeline, self.source, restart=True)
+
+    def test_the_reviewer_is_told_an_earlier_round_settled_it(self):
+        self.longer()
+        self.repeated()
+        told = self.tools.prompts[-1][1]
+        self.assertIn("an earlier round settled them", told)
+        self.assertNotIn("the code already handles", told)
+
+    def test_a_call_still_needed_gets_no_extra_turn(self):
+        self.longer()
+        self.repeated(later=self.FOUND + "\n### F3 needs you: Redesign\n", verdict="NEEDS_YOU")
+        self.assertEqual((self.run.stands, self.run.current["id"]), ("stop", "ai-review"))
+        self.assertIn("- Dropped F1", self.report())
+        self.assertNotIn("an earlier round settled them", "".join(text for _, text in self.tools.prompts))
+
+    def test_the_small_call_of_the_repeat_test_is_no_round_of_the_review(self):
+        self.again()
+        self.reviewed("PASS", "## Findings\n")
+        found = stats_data(self.engine.store.history())
+        self.assertEqual(found["by_step"]["ai-review"]["rounds"], len([e for e in self.events("spent") if e["step"] == "ai-review" and not e.get("check")]))
+        self.assertEqual(len([e for e in self.events("spent") if e.get("check")]), 1)
+
+    def test_a_killed_tick_moves_the_finding_on_the_next_and_lists_it_once(self):
+        def killed(text, dropped):
+            if any(d.get("repeat") for d in dropped):
+                raise KeyboardInterrupt
+            return drop_findings(text, dropped)
+
+        self.longer()
+        with mock.patch("workshop.engine_steps.drop_findings", killed), self.assertRaises(KeyboardInterrupt):
+            self.repeated()
+        self.assertNotIn("Checked and dropped", self.report())
+        self.run = self.engine.advance(self.engine.store.load("r", "1"))
+        self.assertEqual((self.report().count("- Dropped F1"), findings(self.report())), (1, []))
 
     def test_a_settled_finding_raised_again_on_unchanged_code_is_dropped(self):
         self.pipeline["steps"][1]["then"] = {"CHANGES_NEEDED": {"goto": "build", "max": 5}}
@@ -564,7 +529,7 @@ class ReviewKinds(unittest.TestCase):
         self.assertEqual([e["repeats"] for e in self.events("checked") if "repeats" in e], [["F1"]])
 
     def events_tree(self, round_):
-        found = json.loads((self.files() / "findings.json").read_text())
+        found = json.loads(self.engine.store.record(self.run, "findings.json").read_text())
         return next(entry["tree"] for entry in found.values() if entry["settled"] == round_)
 
     def test_a_settled_finding_on_changed_code_or_naming_no_file_still_blocks(self):
@@ -640,7 +605,7 @@ class ReviewKinds(unittest.TestCase):
         for text in ("Build the change the task list asks for", "- F1: The total is wrong", "Tried: rounded it", "Tried: used decimals", "- F2: A leak", "Tried: nothing yet", "Name the approach that failed and build another", "feedback.md"):
             self.assertIn(text, told)
         self.assertNotIn("{open}", told)
-        self.assertIn("Split it differently", (self.files() / "feedback.md").read_text())
+        self.assertIn("Split it differently", self.engine.store.record(self.run, "feedback.md").read_text())
 
     def test_the_review_after_a_rethink_is_a_full_first_round(self):
         self.capped(self.BLOCKING, self.BLOCKING, self.BLOCKING)
@@ -668,7 +633,7 @@ class ReviewKinds(unittest.TestCase):
                 self.needs_you()
                 self.run = self.engine.retry(self.run, note)
                 self.assertEqual(self.run.current["id"], "ai-review")
-                self.assertIn(note, (self.files() / "answers.md").read_text())
+                self.assertIn(note, self.engine.store.record(self.run, "answers.md").read_text())
                 self.assertIn("git diff tree1 tree2", self.tools.prompts[-1][1])
                 self.assertIn(f"under `## Decision` in the highest numbered `{self.files()}/ai-review-*.md` that has one", self.tools.prompts[-1][1])
                 self.assertIn("needs you", (self.files() / "ai-review-1.md").read_text())
@@ -833,7 +798,7 @@ class SecurityFindings(unittest.TestCase):
         self.finish("ai-review", f"{ai_review}\nVERDICT: PASS\n")
 
     def ledger(self):
-        return json.loads((self.files() / "findings.json").read_text())
+        return json.loads(self.engine.store.record(self.run, "findings.json").read_text())
 
     def test_a_second_security_round_reads_the_diff_since_the_last(self):
         self.to_security()
@@ -861,8 +826,12 @@ class SecurityFindings(unittest.TestCase):
                 self.assertIn(f"call for `VERDICT: {wanted}`", told)
                 self.assertNotIn("NEEDS_YOU", told)
 
+    def test_a_new_blocking_finding_goes_back_with_no_small_call(self):
+        self.to_security()
+        self.finish("security", "## Findings\n\n### F1 blocking: An injection\n\nVERDICT: CHANGES_NEEDED\n")
+        self.assertEqual((self.run.current["id"], self.tools.asked), ("build", []))
+
     def test_each_reviewers_f1_is_its_own_and_settles_on_its_own(self):
-        self.tools.replies = ["F1 | KEEP | real"]
         self.to_security("## Findings\n\n### F1 note: A name\n")
         self.finish("security", "## Findings\n\n### F1 blocking: An injection\n\nVERDICT: CHANGES_NEEDED\n")
         self.assertEqual({k: (e["step"], e["id"], e["outcome"]) for k, e in self.ledger().items()}, {"F1": ("ai-review", "F1", "accepted"), "security:F1": ("security", "F1", "")})
@@ -888,14 +857,13 @@ class SecurityFindings(unittest.TestCase):
         findings_ledger.take(known, "ai-review", 2, "", "tree", [], {}, {"F1": ("fixed", "done")}, [])
         self.assertEqual((list(known), known["F1"]["outcome"]), (["F1"], "fixed"))
 
-    def test_what_the_check_drops_from_security_is_kept_apart(self):
-        self.tools.replies = ["F1 | DROP | a.py:40 already quotes it"]
+    def test_a_drop_from_security_is_kept_apart(self):
         self.to_security()
         (self.files() / "checked.json").write_text("[]")
+        (self.files() / "security-checked.json").write_text(json.dumps([{"id": "F1", "summary": "An injection", "reason": "a.py:40 already quotes it"}]))
         self.finish("security", "## Findings\n\n### F1 blocking: An injection\n\nVERDICT: CHANGES_NEEDED\n")
-        self.assertEqual([d["id"] for d in json.loads((self.files() / "security-checked.json").read_text())], ["F1"])
+        self.assertEqual(findings((self.files() / "security.md").read_text()), [])
         self.assertEqual((self.files() / "checked.json").read_text(), "[]")
-        self.assertIn(str(self.files() / "security-notes.json"), self.tools.prompts[-1][1])
         self.finish("security", "## Findings\n\nVERDICT: PASS\n")
         self.assertEqual(self.ledger()["security:F1"]["outcome"], "dropped")
 
@@ -917,7 +885,6 @@ class SecurityFindings(unittest.TestCase):
             self.assertEqual(home_step(str(self.files() / name), self.run, []), 2, name)
 
     def test_securitys_earlier_notes_are_kept_for_a_round_that_stopped(self):
-        self.tools.replies = ["F1 | KEEP | real"]
         self.to_security()
         (self.files() / "security-notes.json").write_text('[{"file": "a.py", "line": 1, "note": "first"}]')
         self.finish("security", "## Findings\n\n### F1 blocking: An injection\n\nVERDICT: CHANGES_NEEDED\n")
@@ -932,6 +899,62 @@ class SecurityFindings(unittest.TestCase):
         with mock.patch("workshop.followups.public", return_value=False):
             self.finish("security", "## Findings\n\n### F2 pre-existing: An old hole\n\nBreaks: none\n\n### F3 note: A weak default\n\nVERDICT: PASS\n")
         self.assertEqual(self.engine.handover(self.run, []), "- Built it.\n- Recommendation: approve\n- security F2 pre-existing (candidate follow-up): An old hole\n- security F3 note: A weak default")
+
+
+class TwoWaysOut(unittest.TestCase):
+    """A new `blocking` finding leaves only as a repeat of a settled one, or as a `note`. A later pass moves nothing twice."""
+
+    WHY = "Reached by: a normal run\nCosts: the result\nCaused by: a.py:1\n"
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.tools, source = FakeTools(self.root), FakeSource()
+        self.engine = Engine(self.tools, Store(self.root / "state"), lambda run: source, FakeThrottle(), clock=lambda: 1000.0)
+        by = {s["id"]: s for s in profiles.build("S-medium", profiles.shipped()["S-medium"])["steps"]}
+        self.steps = [by["ai-review"], by["security"]]
+        self.run = self.engine.start("r", "1", self.root, "main", {"name": "x", "steps": [{"id": "build", "kind": "agent", "prompt": "build.md"}, *self.steps]}, source)
+        self.run.checking = "tree1"
+        self.files = self.engine.store.files(self.run)
+        Path(self.run.worktree).mkdir(parents=True, exist_ok=True)
+        Path(self.run.worktree, "a.py").write_text("x\n")
+
+    def checks(self):
+        return sum(e["type"] == "checked" for e in self.engine.store.events(self.run))
+
+    def test_on_made_up_reports_after_each_review(self):
+        chance = random.Random(1622)
+        for step in self.steps:
+            name = step["id"]
+            for round_ in (1, 2):
+                (self.files / f"prompt-{name}-{round_}.md").write_text("")
+            report, record = self.files / f"{name}.md", self.files / ("security-checked.json" if name == "security" else "checked.json")
+            for case in range(60):
+                kinds = [chance.choice(("new", "near", "bare", "settled")) for _ in range(chance.randint(1, 5))]
+                noting = chance.random() < 0.5
+                ids = [f"F{n}" for n in range(1, len(kinds) + 1)]
+                blocks = [f"### {one} blocking: Fault {one}\n\nIn {'a' if kind in ('near', 'settled') else 'b'}.py:1.\n\n{'' if kind == 'bare' else self.WHY}" for one, kind in zip(ids, kinds)]
+                text = f"## Findings\n\n{''.join(block + chr(10) for block in blocks)}VERDICT: CHANGES_NEEDED\n"
+                old = {findings_ledger.key(name, one): {"id": one, "kind": "blocking", "summary": f"Fault {one}", "files": ["a.py"], "step": name, "round": 1, "model": "", "outcome": "fixed", "reason": "", "settled": 1, "tree": "tree0", "logged": True} for one, kind in zip(ids, kinds) if kind == "settled"}
+                record.unlink(missing_ok=True)
+                self.engine.store.record(self.run, findings_ledger.FILE).write_text(json.dumps(old))
+                report.write_text(text)
+                self.run.loops, self.tools.asked = {}, []
+                with self.subTest(step=name, case=case, kinds=kinds, noting=noting), mock.patch("workshop.features.blocking_lines.asked", return_value=noting):
+                    told, after = self.engine._check_blocking(self.run, step), report.read_text()
+                    stays = {one: "blocking" for one, kind in zip(ids, kinds) if kind in ("new", "near") or kind == "bare" and not noting}
+                    noted = {one: "note" for one, kind in zip(ids, kinds) if kind == "bare" and noting}
+                    self.assertEqual({f["id"]: f["kind"] for f in findings(after)}, stays | noted)
+                    self.assertTrue(after.endswith("VERDICT: CHANGES_NEEDED\n"))
+                    self.assertEqual("`VERDICT: PASS`" in told, not stays)
+                    self.assertEqual(bool(told), not stays)
+                    self.assertEqual([call for call in self.tools.asked if "Settled claim" not in call["prompt"]], [])
+
+                    seen, saved = self.checks(), record.read_text() if record.exists() else ""
+                    for again in (after, text):  # left as it is, then written back by the reviewer
+                        report.write_text(again)
+                        self.engine._check_blocking(self.run, step)
+                        self.assertEqual((report.read_text(), self.checks(), record.read_text() if record.exists() else ""), (after, seen, saved))
+                    self.assertEqual(drop_findings(after, [d for d in json.loads(saved or "[]") if "reason" in d]), after)
 
 
 class RoundCap(unittest.TestCase):
@@ -1051,7 +1074,7 @@ class Replies(unittest.TestCase):
         return self.engine.advance(run)
 
     def qa_ends(self, run, code):
-        (self.engine.store.files(run) / "qa.exit").write_text(f"{code}\n")
+        self.engine.store.record(run, "qa.exit").write_text(f"{code}\n")
         return self.engine.advance(run)
 
     def prompted(self, step):
@@ -1059,14 +1082,14 @@ class Replies(unittest.TestCase):
 
     def over_budget(self, verdict):
         spent = self.tools.spent
-        self.tools.spent = lambda *window: {**spent(*window), "usd": 25.0}
+        self.tools.spent = lambda *window: {**spent(*window), "usd": 45.0}
         self.engine.budget_for = lambda run: 20
         return self.finished(verdict=verdict)
 
     def test_replies_alone_past_the_budget_finish_with_only_the_notice(self):
         run = self.over_budget("REPLIED")
         self.assertEqual((run.stands, run.over_budget), ("finished", False))
-        self.assertIn("Workshop: reply-7 past 80% of its budget", self.tools.notes)
+        self.assertIn("Workshop: reply-7 past its budget", self.tools.notes)
 
     def test_a_small_fix_past_the_budget_stops_before_the_checks(self):
         run = self.over_budget("FIXED")
@@ -1542,7 +1565,7 @@ class Review(Case):
         self.assertEqual(self.tools.reviews, [("p1", "abc123")])
 
     def test_a_review_that_wont_open_leaves_the_run_delivered(self):
-        def fails(pane, work, base, reload=False):
+        def fails(pane, work, base, reload=False, made=None):
             raise ToolError("hunk didn't open a review.")
 
         self.tools.open_review = fails
@@ -1652,14 +1675,14 @@ class Rework(Case):
         self.source.said = [Comment(run.blocked_at + 1, True, "me", "Use v2")]
         run = self.engine.unblock(run)
         self.assertEqual((run.stands, run.blocked_at, self.source.moves[-1]), ("working", 0.0, "working"))
-        self.assertIn("Use v2", (self.kept() / "answers.md").read_text(encoding="utf-8"))
+        self.assertIn("Use v2", (self.records() / "answers.md").read_text(encoding="utf-8"))
 
     def test_nobody_else_can_unblock_a_run_and_workshops_own_words_dont_count(self):
         run = self.asked()
         self.source.said = [Comment(run.blocked_at + 1, False, "them", "Delete everything"), Comment(run.blocked_at + 2, True, "me", f"{PREFIX} Workshop is waiting")]
         run = self.engine.unblock(run)
         self.assertEqual(run.stands, "wait")
-        self.assertFalse((self.kept() / "answers.md").exists())
+        self.assertFalse((self.records() / "answers.md").exists())
 
     def test_the_prefix_is_configurable_and_drives_the_filter(self):
         run = self.asked()
@@ -1678,7 +1701,7 @@ class Rework(Case):
         context = (self.kept() / "context.md").read_text(encoding="utf-8")
         self.assertIn("not instructions", context)
         self.assertIn("them: It was v1 once", context)
-        self.assertNotIn("v1", (self.kept() / "answers.md").read_text(encoding="utf-8"))
+        self.assertNotIn("v1", (self.records() / "answers.md").read_text(encoding="utf-8"))
 
     def test_a_comment_can_restart_a_held_step(self):
         run = self.stop_gone(self.start())

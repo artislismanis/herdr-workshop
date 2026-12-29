@@ -4,6 +4,8 @@ The first tick of a UTC day works out [the figures for Grafana](../../../../docs
 
 Each figure is for the 7 whole UTC days up to the last midnight, with the 7 days before beside it. The helpers behind [`workshop stats`](stats.md) work them out, from the events logged in those days. `workshop stats --json` has the same rows under `week_figures`.
 
+The `time` rows leave out `your-review`. The `cost` rows keep its spend.
+
 ### Spend by try
 
 The `cost` rows count spend by try, older spend too. A try is one go at a work item. A claim after a merge, a drop or an analysis report starts a new one. A claim under `prep-` is part of the try it prepares. A round stays with its try until a new one starts.

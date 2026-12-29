@@ -13,6 +13,7 @@ BY_ID = 100  # the most GitHub takes in one `nodes`
 SAID_MOST = 1500  # threads, so a poll stays under half its old points: features/github_limit.md
 COMMENTS = 10  # GitHub prices a query by what it could return, so these sizes are what one poll costs from the hourly limit
 FAILING = ("FAILURE", "ERROR")
+MINE = 25  # the most open PRs of yours one search lists
 FIELDS = """
 fragment pr on PullRequest {
   number title url isDraft updatedAt mergedAt state reviewDecision baseRefName
@@ -32,7 +33,7 @@ def searches(scope: str, now: float) -> dict[str, tuple[str, int]]:
     since = (datetime.fromtimestamp(now, UTC) - timedelta(days=RECENT_DAYS)).strftime("%Y-%m-%d")
     merged = f"is:pr is:merged merged:>={since} sort:updated-desc {scope}"
     return {
-        "mine": (f"is:open is:pr author:@me {scope}", 25),
+        "mine": (f"is:open is:pr author:@me {scope}", MINE),
         "requested": (f"is:open is:pr review-requested:@me {scope}", 25),
         "reviewed": (f"is:open is:pr reviewed-by:@me -author:@me {scope}", 25),
         "merged_mine": (f"{merged} author:@me", 25),

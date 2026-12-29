@@ -10,7 +10,7 @@ from importlib import resources
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from . import leaks
+from . import leaks, record_files
 from .events import ended_as, said_no
 from .pipeline import prompt_dirs, prompt_source, workflow_files
 from .reason_codes import kind_of
@@ -179,9 +179,10 @@ class Round(NamedTuple):
     part: bool = False  # only what's new in a reply's brief
 
 
-def _rounds(folder: Path, run: Run, events: list[dict[str, Any]]) -> Iterator[Round]:
+def _rounds(folder: Path, records: Path, run: Run, events: list[dict[str, Any]]) -> Iterator[Round]:
     """A run's rounds worth learning from."""
-    reports = {path: _read(path) for path in sorted(folder.glob("*.md")) if not path.name.startswith("prompt-") and "pr-body" not in path.name and opens(path)}
+    found = [*(path for path in folder.glob("*.md") if not record_files.is_record(path.name)), *records.glob("*.md")]  # a record in the run folder is an old copy
+    reports = {path: _read(path) for path in sorted(found, key=lambda path: path.name) if not path.name.startswith("prompt-") and "pr-body" not in path.name and opens(path)}
     said: Counter[str] = Counter()
     for path, text in sorted(reports.items(), key=lambda one: one[0].stat().st_mtime):  # oldest first, and by name work-item-10 would come before work-item-2
         found = verdicts(text)
@@ -212,7 +213,7 @@ def _rounds(folder: Path, run: Run, events: list[dict[str, Any]]) -> Iterator[Ro
 
 def _of_run(store: Store, run: Run, events: list[dict[str, Any]], floor: float) -> list[Round]:
     folder = store.files(run)
-    found = list(_rounds(folder, run, events))
+    found = list(_rounds(folder, store.records(run), run, events))
     if run.reviewing:  # an unposted review is a draft you may disagree with
         posted = _posted(events)
         found = [one for one in found if one.at <= posted]
@@ -265,7 +266,7 @@ def _keys(folder: Path, run: Run, events: list[dict[str, Any]], rounds: list[Rou
         elif name.endswith(", qa failed"):
             if file := _file(text, run):
                 count(at, "qa", file)
-        elif name.endswith(".md") and not name.startswith(("context", "work-item", "feedback", "rework-plan", "build")):
+        elif name.endswith(".md") and not (name.startswith(("context", "work-item", "rework-plan", "build")) or record_files.is_record(name)):
             reviewed = max(at, reviewed)
             report = _read(folder / name)
             blocks = finding_blocks(report)

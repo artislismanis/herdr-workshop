@@ -10,7 +10,7 @@ Do not edit any file except your report. Files in your scratchpad are fine.
 
 Send all output of a test or lint run to a file in your scratchpad, then read the summary lines from that file. Never run a suite again to see its result.
 
-Run a full test suite or a full lint as `workshop suite -- <command>`. Only one then runs at a time on this machine. Put `cd` and variables before `workshop`. The wait can pass the time limit of one Bash call. So run it in the background and wait for it to end. Named test files need no wrapper.
+Run a full test suite or a full lint as `workshop suite -- <command>`. Only one then runs at a time on this machine. Put `cd` and variables before `workshop`. The wait can pass the time limit of one Bash call. So run it in the background and wait for it to end. Run named test files as `workshop suite --files -- <command>`. That can wait for cores, so run it in the background too.
 
 Look only at what changed since that review: `git diff {since} {now}`, which includes new files. The last review is the highest numbered `{run}/ai-review-*.md`. The diff can be empty, as a person's answer runs this step again on unchanged code. Say so in your report, and go by the answer.
 
@@ -51,7 +51,7 @@ An `**Invariant:**` in the work item or the plan may name one of four kinds: rou
 
 Workshop commits what's left and leaves generated files such as `__pycache__` out, so don't raise those unless a commit holds them.
 
-A finding under `## Checked and dropped` in an earlier review was checked against the code and dropped. Raise it again only with new evidence the check missed, as a new finding with a new id, and say what that evidence is.
+Workshop moves only a finding settled in an earlier round to `## Checked and dropped`. A finding under that heading in an earlier review stays there unless you have new evidence or its code has changed. With new evidence, raise it as a new finding with a new id, and say what that evidence is.
 
 Never raise again a finding an earlier round settled, whether it was fixed, withdrawn, disputed or accepted, unless the code under it has changed since. The same problem raised again keeps its earlier id.
 

@@ -231,6 +231,7 @@ class TheReader(Reading):
         for name in given - {"answers.md", "feedback.md"}:
             self.assertIn(str(reader["folder"] / "in" / name), prompt)
         self.assertIn(self.engine.store.files(self.load()), reader["closed"])
+        self.assertIn(self.engine.store.records(self.load()).parent, reader["closed"])
         self.assertEqual(reader["work"], reader["folder"] / "checkout")
 
     def test_it_can_change_nothing(self):
@@ -288,7 +289,7 @@ class TheReader(Reading):
         for number, by in enumerate(senders):
             run = moved_on(self.build(run))
             (self.kept() / "qa.md").write_text(f"FAULT {number}\n" if by == "qa" else "All passed.\n", encoding="utf-8")
-            (self.kept() / "qa.exit").write_text("1\n" if by == "qa" else "0\n", encoding="utf-8")
+            (self.records() / "qa.exit").write_text("1\n" if by == "qa" else "0\n", encoding="utf-8")
             run = moved_on(self.engine.advance(run))
             if by == "ai-review":
                 run = moved_on(self.review(run, FINDING.replace("it breaks", f"FAULT {number}")))
@@ -359,8 +360,8 @@ class TheStop(Reading):
         self.assertEqual(report.read_text(encoding="utf-8"), ANSWER)
         self.assertIn(str(report), self.engine.explain(run))
         self.assertEqual((getattr(self.tools, "notes", []), self.source.moves, self.source.sent), (notes, moves, said))
-        self.assertNotEqual(boardview.heading(run), "Needs you")
-        self.assertEqual(boardview.Standing.of(self.engine.store, self.engine.reviewable, self.now).waiting(), [])  # `needs-you` and the reminders
+        standing = boardview.Standing.of(self.engine.store, self.engine.reviewable, self.now).take(asks.listing(self.engine, {}))
+        self.assertEqual(([row.group for row in standing.rows], standing.waiting()), (["With the Principal"], []))  # the board and the reminders
         self.assertEqual(operator.stopped(run), "")
         self.assertIsNone(rules.match(run.reason, run.reason_code))  # no rule of the tick retries it
         self.assertEqual(quarantine._outcome(self.engine.store.events(run))[0], "skip")

@@ -12,7 +12,7 @@ Reply with one of these labels and nothing else:
 
 ## The run's folder
 
-`{folder}` holds the run's other files, if you need more than what's below.
+`{folder}` holds the run's other files. Its answers, notes and findings are in `{records}`. Read from either folder if you need more than what's below.
 
 ## The work item
 

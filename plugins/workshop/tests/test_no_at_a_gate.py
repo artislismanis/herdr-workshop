@@ -206,7 +206,7 @@ class Readers(unittest.TestCase):
         new = sent(3, "1", "approve", "REJECTED", "board", step="", who="principal", note="Third")
         events = read([OLD[1], OLD[2], self.OLD_NO, line(2, "resumed", "1"), new, sent(4, "1", "ci", "REJECTED", "board", who="person")])
         with tempfile.TemporaryDirectory() as folder:
-            found = learn._rounds(Path(folder), SimpleNamespace(replying=False, reviewing=False), events)
+            found = learn._rounds(Path(folder), Path(folder) / "records", SimpleNamespace(replying=False, reviewing=False), events)
             self.assertEqual([(one.name, one.text) for one in found], [("you rejected it", "Wrong way"), ("it was rejected", "Why"), ("the Principal, an agent, rejected it", "Third")])
 
     def test_an_unasked_build_stops_after_each_form_of_a_no(self):

@@ -12,7 +12,7 @@ Do not edit any file except your report. Files in your scratchpad are fine.
 
 Send all output of a test or lint run to a file in your scratchpad, then read the summary lines from that file. Never run a suite again to see its result.
 
-Run a full test suite or a full lint as `workshop suite -- <command>`. Only one then runs at a time on this machine. Put `cd` and variables before `workshop`. The wait can pass the time limit of one Bash call. So run it in the background and wait for it to end. Named test files need no wrapper.
+Run a full test suite or a full lint as `workshop suite -- <command>`. Only one then runs at a time on this machine. Put `cd` and variables before `workshop`. The wait can pass the time limit of one Bash call. So run it in the background and wait for it to end. Run named test files as `workshop suite --files -- <command>`. That can wait for cores, so run it in the background too.
 
 The work item is in `{run}/work-item.md`. The change is `git diff {from}`, which takes in what's committed and what isn't, and the new files `git status` lists. Review both. If `{run}/qa.md` exists, the repo's checks ran and passed, so read it rather than running them again. Otherwise run them.
 
@@ -30,7 +30,7 @@ Workshop commits what's left and leaves generated files such as `__pycache__` ou
 
 Write your report to `{run}/ai-review.md`:
 
-Workshop checks each new `blocking` finding against the code before it sends work back, and moves one it drops to `## Checked and dropped`, with the reason. Write no such section yourself.
+Workshop moves only a finding settled in an earlier round to `## Checked and dropped`, with the reason. Write no such section yourself.
 
 - What you checked.
 - A `## Findings` section with what is wrong, or nothing under it. Each finding is a heading such as `### F1 blocking: one line`, with free text below that gives the file and line. Findings stand on their own. An id is `F` and a number, and each finding has its own. Put no other `###` heading in this section. The kinds are:

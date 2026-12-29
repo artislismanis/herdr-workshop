@@ -151,8 +151,10 @@ def doctor(cfg: dict[str, Any]) -> list[Result]:
 def tick_ended(engine: Engine, cfg: dict[str, Any]) -> bool:
     """Writes afresh why this tick holds each PR, so `workshop status` and the board say no old reason.
 
-    False where another process is at work on the tick's merges, so none was started here.
+    False where another process is at work on the tick's merges or a run file can't be read, so none was started here.
     """
+    if engine.store.across_held():
+        return False
     with sole(engine, LANDING_LOCK) as mine:
         if mine:  # else the process that has it writes these
             engine.store.write(LOOK, {})  # first, so a pick that dies is left to the next tick

@@ -7,7 +7,7 @@ status: draft
 ---
 ## Run files
 
-The `work-item.md`, reports and notes of each run live in `~/.local/state/workshop/runs/<repo>--<key>/`, not in the repo, so they outlive the worktree. Each round's report, notes and replies are kept as `<name>-<n>`. On the board a file sits under the step that wrote it, the latest round shows, and `+n older` opens the earlier rounds in place. Only what the run started from and what people added sit with the work item. Agents reach the folder through `--add-dir`. Each agent step is typed one line pointing at `prompt-<step>-<n>.md`, the full prompt for that round, a new file each round so an agent that keeps its session never mistakes it for one it has done. They stay off the board.
+The `work-item.md`, reports and line notes of each run live in `~/.local/state/workshop/runs/<repo>--<key>/`, not in the repo, so they outlive the worktree. Your answers and notes, the findings and the exit codes are [records](#records), in a folder of their own. Each round's report, notes and replies are kept as `<name>-<n>`. On the board a file sits under the step that wrote it, the latest round shows, and `+n older` opens the earlier rounds in place. Only what the run started from and what people added sit with the work item. Agents reach the run folder through `--add-dir`, and read the records through a `Read` allow rule. Each agent step is typed one line pointing at `prompt-<step>-<n>.md`, the full prompt for that round, a new file each round so an agent that keeps its session never mistakes it for one it has done. They stay off the board.
 
 A review can stop with half a report. That is a report with none of the verdicts of its step. An API error or the usage limit makes it half done, verdict or not.
 
@@ -15,7 +15,7 @@ Workshop renames it and its line notes `stale-<n>.<name>` when the review runs a
 
 A half report gets no round number. The next reviewer takes the highest round for the last review. That way it checks the faults in the last whole report.
 
-An agent can leave a report that workshop can't open, such as a broken symlink. Workshop still counts it as a round. The next review then skips [the check of new findings](pipelines.md).
+An agent can leave a report that workshop can't open, such as a broken symlink. Workshop still counts it as a round.
 
 `work-item.json` is the copy of the work item that steps work from. It also holds what the work items before it agreed. An edit to the work item reaches the steps once workshop replaces the copy. A plain retry keeps it. A [second AI review](workflow.md) reads the copy of the run it reviews. So does a second check. Where there is no sound copy, workshop asks the source once and saves the answer. If someone who doesn't steer has edited the work item since the run began, a new copy needs [a new yes](safety.md#safety). The copy stays off the board. [Deny rules](safety.md) keep agents from writing to it, but a script can get past them.
 
@@ -53,6 +53,25 @@ An analysis run can hold `page/`, with an `index.html` and its files. It is the 
 `looks.json` sits in the state folder, not in the folder of a run. It holds [the saved looks](operator.md#saved-looks) of the Operator until a tick applies them. `looks.lock` beside it stops two ticks writing it at once.
 
 `protected-edit.md` is a [diff to a protected file](../../plugins/workshop/workshop/features/protected_edit.md) that waits for you. The last one not applied is `refused-edit.md`. An applied one stays as `protected-edit-<n>.md`. That copy has the text you said yes to, even if a stop made you say it twice. The SHA-256 of the copy is the `digest` in the `protected_edit_applied` event. A folder can't replace a file, nor a file a folder. In that case workshop renames the old `refused-edit.md` to `stale-<n>.refused-edit.md`.
+
+## Records
+
+The records of a run are the files workshop decides from. They are in `~/.local/state/workshop/records/<repo>--<key>/`. Agents read this folder, and [deny rules](safety.md#what-an-agent-is-kept-from) refuse their writes to it. An agent can't `cp` a record out of it either. A script can get past those rules. The folder holds:
+
+- `answers.md`, your answers, and `feedback.md`, your notes
+- `findings.json`, what became of each finding
+- The `.exit` and `.preflight` files, with the exit code of each test or check command that workshop ran
+- Each numbered `-<n>` and `stale-<n>.` copy of these
+
+A run from before this folder gets its records copied at its first load. The old files stay in the run folder, and workshop reads none of them. A record that is a link is not copied. For a command still running, workshop puts a link at the old path of its exit code. The code then reaches the records folder.
+
+Where the copy fails for a working run, that run alone stops. The next tick saves the stop and tells you once. The reason names the records folder and the error.
+
+Until the copy works, the run takes no action but a drop. Fix what the reason names, then retry the run.
+
+A run that waits for you or has finished shows the same reason, with no notice. It gets its own state back once the copy works, with no retry.
+
+The reviewers of the [panel](../../plugins/workshop/workshop/features/panel.md) and the [fresh read](../../plugins/workshop/workshop/features/fresh_read.md) can't read this folder. They get copies of the answers and notes.
 
 ## The decision log
 
@@ -94,6 +113,28 @@ One such file stops each command that reads, starts, merges or changes a run. So
 Raise `FORMAT` in `plugins/workshop/workshop/store.py` where an older workshop would misread the file. That means a field you rename or remove, or a value with a new meaning.
 
 A new field with a default needs no raise. An older workshop ignores the field, and its next save drops it.
+
+## A run file that can't be read
+
+Workshop leaves out a run file it can't open or parse. It leaves out one with a missing field or a wrong type too. The tick, `workshop focus`, `workshop status` and `workshop doctor` give its path. A command on that run stops with the path. Workshop never writes over the file.
+
+To repair it, mend the file or put back a copy. Then run `workshop doctor`. Move the file away and workshop counts the run as gone. The doctor fails on such a file, so an install goes back unless the new version can read it.
+
+Workshop can't tell which PR or worktree that run has. Until you mend the file, these wait in every repo:
+
+- No work item, review, fix, reply, sweep or restack starts. Workshop refuses your own `start`, `prepare`, `pr`, `reply`, `fix-ci`, `fix-conflict` and `sweep` too.
+- Workshop merges no PR, even on your go. It keeps each merge that waits.
+- A run whose PR merged doesn't end yet.
+- Workshop keeps each worktree, branch and shared pane. `workshop status` gives the reason. Once you mend the file, run `workshop tidy <key>` for each run.
+
+Each other run goes through its own steps and pushes its own branch. Two acts wait too, and neither stops a run:
+
+- A [second check](../../plugins/workshop/workshop/features/second_check.md#a-check-that-waits) waits while the run it checks has the bad file.
+- A force push waits where it would drop a change. The bad file can hold [the mark of someone else's work](safety.md#work-of-others-on-a-branch).
+
+The bad file counts towards `max_active`, like a run at work. An answer that waits for a free slot goes in as usual. On any other run or PR, `drop`, `merge-cancel` and `rerequest` work. Once you mend the file, each act that waited goes on. A run hears then if you cancelled a merge it listed.
+
+A [live check](../how-to/deploy.md#deploy) has run files of its own. While workshop can't read one, that check gives no verdict and starts no agent. Once the check is over budget, workshop ends its agent.
 
 ## Old names in the saved files
 
@@ -187,7 +228,9 @@ The old agent steps `requirements`, `design`, `grill-plan` and `draft-plan` get 
 
 A log in format 2 can hold a step name from format 1. The event gets the new name too. Where a run in format 2 has a step of yours under such a name, its events keep it.
 
-After a move, `workshop stats` gives the same figures, with one exception. On the line `without a design note`, both counts can drop. The older version counted a send-back to `requirements`, `design`, `grill-plan` or `draft-plan` there. Under the new name, it doesn't count.
+After a move, `workshop stats` gives the same figures, with three exceptions. On the line `without a design note`, both counts can drop. The older version counted a send-back to `requirements`, `design`, `grill-plan` or `draft-plan` there. Under the new name, it doesn't count.
+
+The older version counted each wait on the line `Median wait on you`. That line leaves out waits with no working time. [Cost and trust](cost-and-trust.md#cost) defines it. In `stats --json`, the `time` rows of `week_figures` leave out `your-review`.
 
 `audit.jsonl` and `audit.json` stay as they are. Each entry holds the hash of the one before. A change would look like tampering.
 
@@ -308,7 +351,7 @@ On a load, workshop takes a word in `end_word` over `left_as`. An empty `end_wor
 | `denied` | An agent was refused a command, and asks |
 | `failed` | A test, a check or a command failed, or a step had nothing to deliver |
 | `rounds` | It was sent back as often as it may be |
-| `budget` | It has spent what it may |
+| `budget` | It has spent at least twice its budget |
 | `files` | Another run changes the same files |
 | `clash` | Its plan clashes with another plan |
 | `conflict` | Its branch clashes with the base, or with the PR below it |

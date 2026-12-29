@@ -474,7 +474,7 @@ class Prompts(unittest.TestCase):
                 (self.repo / ".workshop" / "prompts" / "fix-ci.md").write_text("Read the logs our way.\n")
             text = prompt_text("fix-ci.md", self.repo)
             self.assertEqual("Read the logs our way." in text, own)
-            for words in ("Change nothing, and end with `VERDICT: NEEDS_YOU`", "outside this branch, such as a base that is already red", "The only fix weakens a check", "auth, secrets or CI config that this branch doesn't already change", "give the failing job, the cause with its log lines, and what a fix would need", "`Failed, though <base> doesn't require it`. Leave that failure out of this rule, unless a required check failed or was skipped because of it", "`Skipped, though <base> requires it`. Read the CI config to see which failed job skipped it", "fix the other failures and take the verdict from them. Where that leaves no other failure, this rule counts them all"):
+            for words in ("Change nothing, and end with `VERDICT: NEEDS_YOU`", "outside this branch, such as a base that is already red", "The only fix weakens a check", "auth, secrets or CI config that this branch doesn't already change", "give the failing job, the cause with its log lines, and what a fix would need", "`Failed, though <base> doesn't require it` or `Cancelled, though <base> doesn't require it`. Leave that failure out of this rule, unless a required check failed or was skipped because of it", "`Skipped, though <base> requires it`. Read the CI config to see which failed job skipped it", "fix the other failures and take the verdict from them. Where that leaves no other failure, this rule counts them all"):
                 with self.subTest(own=own, words=words):
                     self.assertIn(words, text)
 
@@ -594,7 +594,7 @@ class Prompts(unittest.TestCase):
 
     def test_every_step_prompt_has_a_mark(self):
         for name in resources.files("workshop.prompts").iterdir():
-            if name.name.endswith(".md") and name.name not in {"asking.md", "decision.md", "proposals.md", "contract.md", "check-findings.md", "rubric.md", "premise-reset.md", "same-premise.md", "same-finding.md", "same-reason.md", "rethink.md", "check-premise.md", "score.md", "publish.md", "finding-test.md", "fix-finding-tests.md", "visible.md", "reports.md", "odd-cases.md", "built-on.md", "panel-review.md", "panel-check.md", "plan-clash.md", "weigh-clash.md", "check-hidden-test.md", "say-hidden-failure.md", "sum-up-comment.md", "fresh-read.md"}:  # the checks, the scorers, the publishers, the sum-up of a comment, the fresh read and what's added to a step's prompt are no step's: nothing of yours replaces them
+            if name.name.endswith(".md") and name.name not in {"asking.md", "decision.md", "proposals.md", "contract.md", "rubric.md", "premise-reset.md", "same-premise.md", "same-finding.md", "same-reason.md", "rethink.md", "check-premise.md", "score.md", "publish.md", "finding-test.md", "fix-finding-tests.md", "visible.md", "reports.md", "odd-cases.md", "built-on.md", "panel-review.md", "panel-check.md", "plan-clash.md", "weigh-clash.md", "check-hidden-test.md", "say-hidden-failure.md", "sum-up-comment.md", "fresh-read.md"}:  # the checks, the scorers, the publishers, the sum-up of a comment, the fresh read and what's added to a step's prompt are no step's: nothing of yours replaces them
                 self.assertIn(MARK, name.read_text(encoding="utf-8"), name.name)
 
 

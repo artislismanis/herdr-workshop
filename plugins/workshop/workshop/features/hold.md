@@ -27,7 +27,7 @@ Your own acts still work, by command, board or work item comment. An act that se
 
 Each hold saves the time it began. A second `workshop hold` starts that time again. So does a hold after the last one ended.
 
-Past the `on_hold` limit, [`workshop focus`](focus.md#the-lines-worst-first) prints an `on_hold` line. The limit is in minutes and defaults to 240. The line gives the run, the reason and the start of the hold. For how often you hear it, see [the wait](principal_wait.md#the-same-thing-once-in-30-minutes). The line changes nothing. The hold stands until somebody ends it.
+Past the `on_hold` limit, [`workshop focus`](focus.md#the-lines-worst-first) prints an `on_hold` line. The limit is in minutes and defaults to 240. The line gives the run, the reason and the start of the hold. For how often you hear it, see [the wait](principal_wait.md#a-standing-line-is-told-once). The line changes nothing. The hold stands until somebody ends it.
 
 A hold saved with no time counts from the first look of `workshop focus`.
 

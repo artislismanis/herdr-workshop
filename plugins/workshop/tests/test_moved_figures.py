@@ -37,6 +37,8 @@ RENAMED = {
     "sent_back": "senders", "sent_back_again": "came_back_again", "Lead cost per merged work item": "Chat cost per merged work item",
 }
 IN_WORDS = re.compile(rf"(?<![\w-])({'|'.join(sorted(RENAMED, key=len, reverse=True))})(?![\w-]| note)")
+# A record from bd55f932 can't give these: docs/reference/run-files.md, Names, paths and events in a move.
+MEDIANS = {"format 1, state 0": 14.0, "format 1, state 3": 92.0, "format 1, state 4": 58.0, "format 2, state 2": 246.0, "format 2, state 3": 304.0}
 
 
 class Made:
@@ -194,19 +196,32 @@ class Figures(base.State):
                 self.apply()
                 then, now = with_new_names(recorded[name]), said_of(self)
                 fewer += self.expect_design_note(then)
+                self.expect_waits_left_out(name, then)
                 now["stats --json"] = {key: now["stats --json"].get(key) for key in then["stats --json"]}  # a later version can have more
+                for title, key in (("needs you", "needs_you"), ("with the Principal", "with_principal")):  # the older version had no counts
+                    now["status"].remove(f"{title}: {now['status --json'].pop(key)}, see workshop needs-you")
                 self.assertEqual(in_order(now), in_order(then))
         self.assertLessEqual({"rejected", "sent_to", "unparked", "landed", "landed_by_tick", "lead_answered", "lead_left", "lead_retried", "lead_acted"}, kinds)
         self.assertGreater(fewer, 0)
 
     def expect_design_note(self, then):
-        """The one row that differs: the rounds without a design note, and how many of them came back again. A send-back to a talk is no such round. The older version knew the talks by their new names alone, so it counted one to an old name. The record has its row for the same log with the new names, which the move has to give."""
+        """A row that differs: the rounds without a design note, and how many of them came back again. A send-back to a talk is no such round. The older version knew the talks by their new names alone, so it counted one to an old name. The record has its row for the same log with the new names, which the move has to give."""
         was, new = then["stats --json"]["design_note"], then.pop("design_note")
         self.assertEqual(was["with_note"], new["with_note"])
         row = "  without a design note: {rounds} rounds, {came_back_again} sent back again"
         then["stats --json"]["design_note"] = new
         then["stats"][then["stats"].index(row.format(**was["without_note"]))] = row.format(**new["without_note"])
         return was["without_note"]["rounds"] - new["without_note"]["rounds"]
+
+    def expect_waits_left_out(self, name, then):
+        """The median wait on you differs too, as it skips waits with no working time. The older version counted them as zero. In these states, its line says how many there were."""
+        was = then["stats --json"]["interventions"]
+        at, line = next((at, line) for at, line in enumerate(then["stats"]) if line.startswith("Median wait on you: "))
+        left_out = int(re.search(r"(\d+) of them wholly out of hours", line)[1])
+        self.assertEqual(name in MEDIANS, bool(left_out))
+        median = MEDIANS.get(name, was["median_wait_minutes"])
+        then["stats --json"]["interventions"] = was | {"median_wait_minutes": median, "waits_left_out": left_out}
+        then["stats"][at] = f"Median wait on you: {median:.0f} min of working time, over {was['stops_measured'] - left_out} stops, {left_out} more left out with no working time"
 
 
 def record():

@@ -18,15 +18,17 @@
 # max_waiting = 0             # 0 is off. At this many items waiting on you, no new work items or sweeps start
 # max_load = 0                # 0 is off. While the load on the machine over the last minute is above this, no new work items or sweeps start. The number of cores is a fair start
 # done_hours = 24             # how long finished work stays on Delivery and Review
+# test_cores = 12             # cores all test runs share. Default: three quarters of the machine's, so 12 of 16
 # comment_prefix = "[ai]"     # starts everything workshop posts, so it never reads as your comment. Can't be empty
-# max_usd = 0                 # 0 is off. A run that has spent this stops for you, with a notice at 80%. docs/reference/cost-and-trust.md, Cost
-# budget_stop = true          # false: a notice at 100% instead of the stop. A repo's table can set it too
+# max_usd = 0                 # 0 is off. Notices at 80% and 100% of this. One stop for you at 200%. docs/reference/cost-and-trust.md, Cost
+# budget_stop = true          # false: the notices and no stop. A repo's table can set it too
 # prose_skill = "say-less:prose"  # the skill the prompts tell agents to load for cards, PR text and replies. A repo's table can set it too. Doctor warns where it isn't installed
 # update_checkouts = true    # false: the tick fetches each repo but never moves its main checkout. See the how-to: Run on a schedule
 # quiet_minutes = 20          # a working agent whose pane and branch show nothing new this long is told to carry on, once
 # herdr_socket = "~/.config/herdr/herdr.sock"  # the herdr server workshop lives on: `herdr session list` prints a named session's path. Change it only with no run in progress, as the new server doesn't know their agents. Never taken from HERDR_SOCKET_PATH, and doctor warns when it differs from the shell's
 # prompt_minutes = 10         # an agent at a prompt in its pane this long stops the run for you
 # stall_minutes = 45          # a working agent with no new commit this long gets a stalled mark on the board. It never stops the run
+# agents_skip_memory = ["~/MASTER_PROMPT.md"]  # memory files that agents of a run leave out. Their @ imports go too. Full paths, or paths that start with ~/. The Principal, lead chats and `workshop talk` still load them
 
 
 # ══ 1. Required ══════════════════════════════════════════════════════════════════════════════════
@@ -69,6 +71,7 @@ label = "ai"
 # qa = "npm test"             # strongly recommended. Without it the qa step is skipped and the AI reviewer runs checks itself
 #                             # or a list, such as ["npm run lint", "npm test"]: every one runs, and the step fails at the end
 # touched = { "tests/**/test_*.py" = "uv run pytest {files}" }  # only where CI runs the full suite: qa then runs its own commands and the tests that cover the change
+# whole_repo = "uv run pytest @tests/whole_repo.txt"  # one command for the tests that read the whole repo. The builder and qa both run it. Needs qa
 # test = "uv run pytest \"$TEST\""  # one test, its id in $TEST. A bug's regression test is run with it, at the base and with the fix
 # preflight = "gh auth status"   # runs before qa. A failure, or 2 minutes, stops the run as an expired login
 # logs = "kubectl logs ..."   # only for the logs sweep (section 3). Without it that sweep proposes nothing
@@ -329,6 +332,9 @@ token = ""                    # an API token from id.atlassian.com. JIRA_TOKEN i
 # flaky_checks = ["e2e-nightly"]
 #                             # default: none. Checks rerun once, by their name in gh pr checks, before
 #                             # the builder looks for a cause. GitHub Actions only
+# test_runners = ["npx jest", "go test"]
+#                             # default: none. Commands that run tests here, besides pytest, unittest, bats and npm test. A hook refuses
+#                             # them to an agent outside workshop suite. docs/reference/safety.md, An agent's test commands
 # merge = "admin"             # default: M on the board merges only an approved PR. admin merges without,
 #                             # with GitHub's admin override, for repos you merge alone
 # without_me = { queue = ["S-low", "M-low"], merge = ["S-low", "M-low"], admin = ["S-low"] }   # by size and risk, what talks and the Principal queue and what

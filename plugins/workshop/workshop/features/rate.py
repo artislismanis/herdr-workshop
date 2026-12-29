@@ -9,7 +9,7 @@ from .. import risk, sizing
 from ..engine import Engine
 from ..engine_base import STOPS
 from ..finishing import on_its_own
-from ..launch import being_prepared, prepare_source, running
+from ..launch import being_prepared, prepare_source, slots_used
 from ..shell import ToolError
 from ..sources import PrepareSource, left_queue, make_source, needs_labels, takes_labels
 from ..store import SNAPSHOT, read_state
@@ -24,6 +24,7 @@ LOCK = "rate.lock"  # its own, as a read can outlast many ticks
 WAIT = 60 * 60
 TRIES = 3  # failures before the timer leaves a work item alone
 HOURLY = 10  # ratings the timer starts in an hour, at most
+LEFT = "so the timer leaves it alone."  # a reason that ends so has had its notice: rate.md
 READERS = {"size": sizing, "risk": risk}
 SETTLED = {"size": "sized", "risk": "rated"}
 
@@ -38,10 +39,12 @@ def _record(engine: Engine, work_item: str, why: str = "", began: bool = False) 
     state, now = read_state(engine.store, STATE), engine.clock()
     failed, tries = state.get("failed", {}), state.get("tries", {})
     reads = [at for at in state.get("reads", []) if at > now - WAIT]
-    failed.pop(work_item, None)  # to the back, so it is tried after the rest
+    before = failed.pop(work_item, "")  # to the back, so it is tried after the rest
     if began:
         tries[work_item] = tries.get(work_item, 0) + 1
         reads.append(now)
+        if before.endswith(LEFT):  # a read that is killed must not lose it
+            why += f" It was tried {tries[work_item]} times, {LEFT}"
     if why:
         failed[work_item] = why
     count = tries.get(work_item, 0) if why else tries.pop(work_item, 0)
@@ -83,6 +86,24 @@ def _unread(engine: Engine, name: str, key: str, why: object) -> None:
     engine.store.note(name, key, "check_failed", reason=f"The AI rating couldn't read it: {said}")
 
 
+def _give_up(engine: Engine, name: str, key: str, why: str) -> None:
+    engine.store.note(name, key, "check_failed", reason=why)
+    engine.tools.notify(f"Workshop: {name}/{key} isn't rated", why)
+
+
+def _tell_cut_off(engine: Engine, cfg: dict[str, Any]) -> None:
+    """A killed read sends nothing itself. Call it under the lock, so no read is still going."""
+    state = read_state(engine.store, STATE)
+    for work_item in _flagged(engine, cfg):
+        count = state.get("tries", {}).get(work_item, 0)
+        if count < TRIES or state["failed"].get(work_item, "").endswith(LEFT):
+            continue
+        why = f"The AI rating was cut off before it finished. It was tried {count} times, {LEFT}"
+        state["failed"][work_item] = why
+        engine.store.write(STATE, state)  # before the notice, so it is never sent twice
+        _give_up(engine, *work_item.split("/", 1), why)
+
+
 def _rate(engine: Engine, name: str, key: str, source: PrepareSource, missing: list[str]) -> str:
     """Adds each label in `missing`, and never removes one."""
     work_item, added = f"{name}/{key}", []
@@ -96,6 +117,7 @@ def _rate(engine: Engine, name: str, key: str, source: PrepareSource, missing: l
         else:
             engine.store.note(name, key, "rated", risk=value, by=by, suggested="")
 
+    told = failures(engine.store).get(work_item, "").endswith(LEFT)
     _record(engine, work_item, "The AI rating started and hasn't finished.", began=True)  # first, so a job that's killed waits too
     try:
         logged = _settled(engine.store.history(), name, key)
@@ -128,11 +150,12 @@ def _rate(engine: Engine, name: str, key: str, source: PrepareSource, missing: l
         why = f"The AI rating failed: {hide(' '.join(str(failed).split()))}"
         count = read_state(engine.store, STATE)["tries"][work_item]
         if count >= TRIES:
-            why += f" It has failed {count} times, so the timer leaves it alone."
+            why += f" It has failed {count} times, {LEFT}"
         _record(engine, work_item, why)
-        engine.store.note(name, key, "check_failed", reason=why)
-        if count == TRIES:
-            engine.tools.notify(f"Workshop: {work_item} isn't rated", why)
+        if count >= TRIES and not told:
+            _give_up(engine, name, key, why)
+        else:
+            engine.store.note(name, key, "check_failed", reason=why)
         raise ToolError(f"{work_item}: {why}") from failed
     _record(engine, work_item)
     return f"{work_item}: added {' and '.join(added)}." if added else f"{work_item}: added no label, as it got one during the read."
@@ -184,6 +207,8 @@ def rate(engine: Engine, cfg: dict[str, Any], argv: list[str]) -> str:
             raise ToolError("A rating is already going, so nothing was read.") from None
         named, settled = bool(key), set()
         if not named:
+            if not repo:
+                _tell_cut_off(engine, cfg)
             if left := _waiting(engine):
                 return f"No rating starts for {until(left)}. `workshop rate <repo> <key>` rates one now."
             if not (found := _next(engine, cfg, repo)):
@@ -209,7 +234,7 @@ def tick_last(engine: Engine, cfg: dict[str, Any], root: Path) -> None:
     """Starts the job where the last poll saw a queued work item that lacks a label. It makes no call of its own."""
     idle = read_state(engine.store, STATE).get("idle", {})
     passed = set(idle.get("work_items", [])) if idle.get("until", 0) > engine.clock() else set()
-    if set(_flagged(engine, cfg)) - passed and not _waiting(engine) and not engine.throttle.hold_new(len(running(engine))):
+    if set(_flagged(engine, cfg)) - passed and not _waiting(engine) and not engine.throttle.hold_new(slots_used(engine)):
         on_its_own("rate")
 
 

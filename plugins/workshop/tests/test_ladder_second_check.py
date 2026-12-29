@@ -29,6 +29,18 @@ class KeptAgentAtWork(test_ladder.Ladder):
         self.assertIn(old, self.tools.closed)
         self.assertEqual((self.on(run), [up[4] for up in self.ups(run)]), (("sonnet", "high"), ["retry"]))
 
+    def test_one_kept_as_its_rung_does_not_fit_still_reads_as_at_a_prompt(self):
+        for limit, up in ((8, True), (20, False)):
+            with self.subTest(limit=limit):
+                self.setUp()
+                self.limit = limit
+                run = self.again(self.begin(build="fix-ci", fresh=False))
+                self.tools.statuses[self.agent(run)] = "blocked"
+                run = self.engine.advance(run)
+                self.now += PROMPT_MINUTES * 60 + 1
+                run = self.engine.advance(run)
+                self.assertEqual((run.stands, self.engine.prompt_up(run, retry=True)), ("stop", up))
+
 
 class SentBackBySecondCheck(test_second_check.Checks):
     def judged(self, head, report):

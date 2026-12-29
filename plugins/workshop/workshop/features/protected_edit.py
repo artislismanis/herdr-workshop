@@ -549,7 +549,8 @@ def _send(engine: Engine, pr: str) -> None:
     if not engine.store.exists(entry["repo"], entry["key"]):
         _owe(engine, pr, {})
         return
-    run = engine.store.load(entry["repo"], entry["key"])
+    if not (run := engine.store.peek(entry["repo"], entry["key"])):
+        return  # its file can't be read, so it stays on the list
 
     def listing(text: str) -> str:
         return fold_new(text, _put(text, entry["found"]))

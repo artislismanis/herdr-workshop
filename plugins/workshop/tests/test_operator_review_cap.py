@@ -139,7 +139,7 @@ class Capped(Case):
         for summary in ("The total is wrong", "made-up-token"):
             self.assertNotIn(summary, posted)
             self.assertIn(summary, self.events("retried")[-1]["note"])
-            self.assertIn(summary, (self.engine.store.files(run) / "answers.md").read_text(encoding="utf-8"))
+            self.assertIn(summary, self.engine.store.record(run, "answers.md").read_text(encoding="utf-8"))
 
     def test_the_second_stop_is_retried_and_the_third_is_yours(self):
         run = self.look(self.at_cap())
