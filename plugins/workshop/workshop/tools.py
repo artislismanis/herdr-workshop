@@ -29,6 +29,7 @@ from typing import Any, NamedTuple
 from urllib.parse import quote
 
 from . import cost, etags, features, gh_login, hidden, leaks, livecheck, pack, prs, pushes, scanners, spacing, system, transcripts, workstreams
+from .acting import parents
 from .commit_check import added_lines, leaked_lines, lines_at, unquoted
 from .gh_login import TOKEN_KEYS, token_env
 from .pipeline import ACTING, PRINCIPAL_TAB, SUBAGENT_MODEL, config, config_folders, config_path, state_root
@@ -2239,13 +2240,13 @@ class Tools:
         run("wt", "remove", "--foreground", "--yes", "-C", str(repo), *(["--no-delete-branch"] if keep_branch else []), str(work), timeout=LONG_LIMIT, plain_io=True)
 
     def processes_in(self, work: Path, panes: Sequence[str] = ()) -> list[str]:
-        """What runs in a folder, less the shell of each pane and the Claude agent in front of it. What those started counts."""
-        spared: set[int] = set()
+        """What runs in a folder, less the shell of each pane and the idle Claude agent in front of it. What those started counts. This command and what launched it don't."""
+        spared = {os.getpid(), *(pid for pid, _ in parents())}
         for pane in panes:
             if self.pane_exists(pane):
                 found = run_json("herdr", "pane", "process-info", "--pane", pane)["result"]["process_info"]
                 front = found["foreground_process_group_id"]
-                spared |= {found["shell_pid"], *(p["pid"] for p in found["foreground_processes"] if p["pid"] == front and p["name"] == "claude")}
+                spared |= {found["shell_pid"], *(p["pid"] for p in found["foreground_processes"] if p["pid"] == front and p["name"] == "claude" and not self.pane_agent_active(pane))}
         return system.working_in(work, spared)
 
     def back_to_board(self, pane: str) -> None:

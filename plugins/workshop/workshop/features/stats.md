@@ -61,7 +61,7 @@ These features add their own lines:
 - `security_rounds`: `before` and `after`, each with `runs`, `rounds` and `per_run`. `after` holds the runs where `security` reads before any work goes back. `rounds` counts the send-backs of `security` alone. `per_run` is null with no runs.
 - `stops`: the reason, such as `login`, to a count. It comes from [the reason code](../../../../docs/reference/run-files.md#the-reason-code-of-a-stop) or the text of the stop.
 - `retried_by_rule`: the rule to a count.
-- `interventions`: `count`, `per_work_item`, `where`, `median_wait_minutes` and `stops_measured`.
+- `interventions`: `count`, `per_work_item`, `where`, `median_wait_minutes`, `stops_measured` and `waits_left_out`. The median leaves out waits with no working time, and `waits_left_out` counts them. `median_wait_minutes` is null when no wait has working time.
 - `board`: what you did on the board, each figure with the count it rests on.
 - `corrections`: repo to `open`, `merged`, `rejected` and `released`.
 

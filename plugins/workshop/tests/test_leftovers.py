@@ -6,6 +6,7 @@ import functools
 import io
 import json
 import os
+import random
 import shutil
 import subprocess
 import sys
@@ -368,7 +369,9 @@ class ClosedWorkItems(World):
         said = {"result": {"process_info": {"shell_pid": shell, "foreground_process_group_id": agent, "foreground_processes": front}}}
         looked = functools.partial(system.working_in, proc=proc)
         with mock.patch("workshop.tools.run_json", return_value=said), mock.patch.object(Tools, "pane_exists", return_value=True), mock.patch.object(system, "working_in", looked):
-            self.assertEqual(Tools().processes_in(self.work, ["w5:1"]), [f"{started} claude"])
+            for busy, held in ((False, [started]), (True, [agent, started])):
+                with self.subTest(busy=busy), mock.patch.object(Tools, "pane_agent_active", return_value=busy):
+                    self.assertEqual(Tools().processes_in(self.work, ["w5:1"]), [f"{pid} claude" for pid in held])
 
     def test_a_process_of_yours_that_hides_its_folder_counts_and_the_manager_of_your_login_doesnt(self):
         me, proc = os.getuid(), self.root / "proc"
@@ -380,6 +383,119 @@ class ClosedWorkItems(World):
         with mock.patch("workshop.system.os.readlink", side_effect=PermissionError):
             self.assertEqual(system.working_in(self.work, set(), proc), ["41 ssh-agent, whose folder can't be read"])
             self.assertEqual(system.working_in(self.work, {41}, proc), [])
+
+
+class AProgramInTheWorktree(World):
+    """A merge, close, drop and tidy keep it as the hourly look does."""
+
+    def setUp(self):
+        super().setUp()
+        self.source.is_closed = False
+
+    def merged(self):
+        self.tools.pr = {"state": "MERGED", "isDraft": False, "headRefOid": git(self.work, "rev-parse", "HEAD"), "baseRefName": "main", "mergeCommit": {"oid": "x"}, "body": ""}
+        return self.engine.land(self.stopped(repo_path=str(self.repo), pr=PR, stands="finished"))
+
+    def left(self):
+        return self.engine.store.load("r", "7")
+
+    def reasons(self):
+        return [e["reason"] for e in self.engine.store.history() if e["type"] == "kept_worktree"]
+
+    def why(self, held):
+        return f"a process still runs in it: {held.pid} sleep"
+
+    def assert_held(self, held):
+        self.assertEqual((self.work.exists(), bool(git(self.repo, "branch", "--list", "workshop/7")), self.tools.closed_workspaces), (True, True, []))
+        self.assertEqual((self.reasons(), self.engine.kept_why(self.left())), ([self.why(held)], self.why(held)))
+
+    def ends_then_goes(self, held):
+        held.kill()
+        held.wait()
+        self.source.is_closed = True
+        self.look()
+        self.assertEqual((self.work.exists(), self.left().worktree), (False, ""))
+
+    def test_a_merge_keeps_it_until_the_program_ends_and_the_work_item_closes(self):
+        held = self.process_in(self.work / "sub")
+        self.merged()
+        self.assert_held(held)
+        self.ends_then_goes(held)
+
+    def test_a_drop_keeps_it_and_its_branch_until_the_program_ends_and_the_work_item_closes(self):
+        held = self.process_in(self.work)
+        self.drop()
+        self.assert_held(held)
+        self.ends_then_goes(held)
+
+    def test_a_closed_pr_keeps_it(self):
+        held = self.process_in(self.work)
+        self.tools.pr = {"state": "CLOSED", "isDraft": False, "reviewDecision": "", "headRefOid": git(self.work, "rev-parse", "HEAD")}
+        self.engine.land(self.stopped(repo_path=str(self.repo), pr=PR, stands="finished"))
+        self.assert_held(held)
+
+    def test_tidy_and_a_run_that_waits_keep_it_too(self):
+        held = self.process_in(self.work)
+        self.engine._follow(self.stopped(repo_path=str(self.repo), stands="working", merged_by="ann"), {"id": "x"}, {"wait": 60, "max": 3}, "LATER", "")
+        with self.assertRaisesRegex(ToolError, f"Kept {self.work}: {self.why(held)}"):
+            self.engine.tidy(self.stopped(repo_path=str(self.repo), stands="finished", left_as="merged", merged_by="ann"))
+        self.assertTrue(self.work.exists())
+        self.assertEqual(self.reasons(), [self.why(held)])
+
+    def test_two_tries_on_any_path_log_it_once(self):
+        held = self.process_in(self.work)
+        run = self.drop()
+        with self.assertRaises(ToolError):
+            self.engine.tidy(run)
+        self.source.is_closed = True
+        self.look()
+        self.look()
+        self.assert_held(held)
+
+    def test_a_check_that_fails_keeps_it(self):
+        with mock.patch.object(self.tools, "processes_in", side_effect=ToolError("no answer")):
+            run = self.drop()
+        self.assertEqual((self.work.exists(), self.engine.kept_why(run)), (True, "no answer"))
+
+    def test_every_pane_of_the_run_is_spared(self):
+        with mock.patch.object(self.tools, "processes_in", return_value=[]) as looked:
+            self.engine._tidy(self.stopped(repo_path=str(self.repo), stands="finished", step_pane="w5:2", talk_pane="w5:3"))
+        looked.assert_called_once_with(self.work, ["w5:1", "w5:2", "w5:3"])
+
+    def test_the_command_that_removes_it_doesnt_count_itself_or_what_launched_it(self):
+        script = "import sys; from pathlib import Path; from workshop.tools import Tools; print([one for one in Tools().processes_in(Path(sys.argv[1])) if \"can't be read\" not in one])"
+        env = os.environ | {"PYTHONPATH": str(Path(__file__).resolve().parents[1])}
+        out = subprocess.run(["sh", "-c", '"$0" -c "$1" "$2"; true', sys.executable, script, str(self.work)], cwd=self.work, env=env, check=True, capture_output=True, text=True).stdout
+        self.assertEqual(out.strip(), "[]")
+
+    def test_the_checkout_of_a_second_check_goes_with_a_program_in_it(self):
+        self.process_in(self.work)
+        with mock.patch.object(self.tools, "remove_checkout") as removed:
+            self.engine._tidy(self.stopped(repo_path=str(self.repo), check_of="6"))
+        removed.assert_called_once_with(self.repo, self.work)
+
+    def test_no_order_of_ends_removes_it_while_held_or_logs_a_reason_twice(self):
+        def tidy():
+            with contextlib.suppress(ToolError):
+                self.engine.tidy(self.left())
+
+        def closed():
+            self.source.is_closed = True
+            self.look()
+
+        ends = {"drop": lambda: self.engine._clear_dropped(self.left()), "merge": lambda: self.engine._tidy(self.left(), git(self.work, "rev-parse", "HEAD")), "tidy": tidy, "hourly": closed}
+        pick = random.Random(1660)
+        for case in range(25):
+            order, checked = pick.choices(list(ends), k=4), pick.choice([["41 sleep"], ToolError("no answer")])
+            with self.subTest(case=case, order=order, checked=checked):
+                self.stopped(repo_path=str(self.repo), stands="finished", left_as="merged", merged_by="ann", pr="")
+                (self.engine.store.root / "events.jsonl").unlink(missing_ok=True)
+                before = len(self.reasons())
+                with mock.patch.object(self.tools, "processes_in", **({"side_effect": checked} if isinstance(checked, ToolError) else {"return_value": checked})):
+                    for end in order:
+                        ends[end]()
+                        self.assertTrue(self.work.exists())
+                self.assertEqual(len(self.reasons()) - before, 1)
 
 
 class TestCopies(World):
