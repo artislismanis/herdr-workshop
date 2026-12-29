@@ -3100,22 +3100,27 @@ class Tools:
 
     def push_commit(self, repo: Path, commit: str, branch: str) -> None:
         """Makes the branch on origin at this commit. One already there passes, and one at another commit is refused. Offline where origin gave no answer."""
+        self._push_from(repo, commit, branch, "")
+
+    def drop_branch(self, repo: Path, branch: str, at: str) -> str:
+        """Deletes the branch on origin only while it is at this commit. Why it stays, or nothing once it is gone. Offline where origin gave no answer."""
         try:
-            run("git", "push", "-q", f"--force-with-lease=refs/heads/{branch}:", "origin", f"{commit}:refs/heads/{branch}", cwd=repo, env=os.environ | NO_LOGIN, timeout=LONG_LIMIT)
+            self._push_from(repo, "", branch, at)
+        except ToolError as failed:
+            now = self.branches_like(repo, branch).get(branch, "")
+            if now == at and isinstance(failed, Offline):
+                raise
+            return "" if not now else str(failed) if now == at else "it has a commit workshop didn't make"
+        return ""
+
+    def _push_from(self, repo: Path, commit: str, branch: str, at: str) -> None:
+        """Moves the branch on origin from the commit `at` to `commit`. A blank is no branch."""
+        try:
+            run("git", "push", "-q", f"--force-with-lease=refs/heads/{branch}:{at}", "origin", f"{commit}:refs/heads/{branch}", cwd=repo, env=os.environ | NO_LOGIN, timeout=LONG_LIMIT)
         except ToolError as failed:
             if PASSING.search(str(failed)) or not PUSH_REFUSED.search(str(failed)):
                 raise Offline(str(failed)) from failed
             raise
-
-    def drop_branch(self, repo: Path, branch: str, at: str) -> bool:
-        """Deletes the branch on origin only while it is at this commit. Whether it is gone."""
-        try:
-            run("git", "push", "-q", f"--force-with-lease=refs/heads/{branch}:{at}", "origin", f":refs/heads/{branch}", cwd=repo, env=os.environ | NO_LOGIN, timeout=LONG_LIMIT)
-        except ToolError:
-            if (now := self.branches_like(repo, branch).get(branch, "")) == at:
-                raise
-            return not now
-        return True
 
     def fetch_pr_head(self, repo: Path, url: str) -> None:
         self.fetch_refs(repo, f"refs/pull/{url.rstrip('/').rsplit('/', 1)[-1]}/head")

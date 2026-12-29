@@ -41,13 +41,13 @@ Workshop runs failed checks once more. Each of them must be a GitHub Actions run
 
 These end a trial with no result:
 
-- Its checks have no full result after 60 minutes. A rerun starts a new 60 minutes.
+- Its checks have no full result 60 minutes after its PR opened. A rerun starts a new 60 minutes.
 - GitHub or a push hook refuses it. Where GitHub gives no answer, the next tick tries again.
 - Someone pushes to its branch, or closes or merges its PR.
 - GitHub won't say which checks the base needs.
 - Someone turns the setting off.
 
-After any result, workshop closes the trial PR and deletes its branch. It leaves a branch where someone else added a commit, and `why` says so.
+After any result, workshop closes the trial PR and deletes its branch. It leaves a branch where someone else added a commit. GitHub can also refuse to close the PR or to delete the branch. `why` in the event says what stays.
 
 Some repos have CI that skips drafts. A trial there gets no checks and ends at the time limit. It ends that way too where GitHub skips each check, or one the base needs. A trial can pass with any other check skipped.
 
@@ -55,12 +55,18 @@ Some repos have CI that skips drafts. A trial there gets no checks and ends at t
 
 Each trial logs one `merge_trial` event. `workshop events` lists its fields.
 
-A new commit on the base or a PR leaves the trial running. `moved` in the event is then true.
+A new commit on the base or a PR leaves the trial running. `moved` in the event is then true. `moved` is also true where GitHub refuses to show the base or a PR.
 
 `minutes` runs from the start of the trial to the end of its last check.
+
+## Two installs on one repo
+
+You and a colleague can each run workshop on the same repo. Each install puts a mark of its own in the names of its trial branches. It never closes or deletes a trial with another mark.
+
+The mark is in `merge-trial-mark.json` in the state folder. An install that loses this file gets a new mark. Where [the saved trial](#after-a-tick-that-stopped-halfway) goes too, its PR stays open. Close that PR and delete its branch yourself.
 
 ## After a tick that stopped halfway
 
 Workshop keeps the trial in `merge-trials.json` in the state folder. It saves the trial before each step. The next tick goes on from there.
 
-A lost or damaged file counts as no trial. Before the next trial, workshop looks for old trial branches in the repo. It closes the PR of each and deletes the branch. A branch where someone else added a commit stays. The lost trial logs no event.
+A lost or damaged file counts as no trial. Before the next trial, workshop looks for old branches with [its own mark](#two-installs-on-one-repo). It closes the PR of each and deletes the branch. A branch where someone else added a commit stays. The lost trial logs no event.

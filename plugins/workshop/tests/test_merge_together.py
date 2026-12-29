@@ -193,6 +193,27 @@ class Trials(World):
                 said = self.result()
                 self.assertEqual((said["result"], said["reran"], said["minutes"], said["checks"]), (result, True, 20.0, ["ci"] if again == ACTIONS else []))
 
+    def test_a_rerun_that_github_never_gives_fails_and_is_asked_for_once(self):
+        self.prs[self.begin()]["checks"] = ACTIONS
+        self.tick()
+        self.now += 90
+        self.tick()
+        self.assertEqual((self.result()["result"], len(self.reran)), ("failed", 1))
+
+    def test_a_rerun_late_in_the_limit_gets_its_full_time(self):
+        self.prs[self.begin()]["checks"] = ACTIONS
+        self.now += 3700
+        self.tick()
+        self.assertEqual((len(self.reran), self.kinds("merge_trial")), (1, []))
+
+    def test_a_tick_after_a_trial_reads_nothing_from_origin(self):
+        self.prs[self.begin()]["checks"] = GREEN
+        self.tick()
+        self.result()
+        with mock.patch.object(self.tools, "fetch_refs") as fetched, mock.patch.object(self.tools, "branches_like") as looked:
+            self.tick()
+        self.assertEqual((fetched.call_count, looked.call_count), (0, 0))
+
     def test_a_red_check_from_elsewhere_or_a_refused_rerun_fails_at_once(self):
         for red, why in ((RED, ""), (ACTIONS, "HTTP 403")):
             with self.subTest(why):
@@ -284,6 +305,27 @@ class Trials(World):
         self.assertIn("<hidden secret>", said["why"])
         self.assertNotIn(token, str(self.engine.store.history()))
 
+    def test_a_close_or_a_read_that_github_refuses_does_not_hold_back_the_result(self):
+        for call, moved, why in (("close_pr", False, "refused to close its PR: HTTP 403"), ("commit_sha", True, "")):
+            with self.subTest(call):
+                self.doCleanups()
+                self.setUp()
+                self.prs[self.begin()]["checks"] = GREEN
+                with mock.patch.object(self.tools, call, side_effect=ToolError("HTTP 403")):
+                    self.tick()
+                [said] = self.kinds("merge_trial")
+                self.assertEqual((said["result"], said["moved"], self.branches()), ("passed", moved, {}))
+                self.assertIn(why, said["why"])
+
+    def test_a_branch_that_github_keeps_stops_no_later_trial(self):
+        self.prs[self.begin()]["checks"] = GREEN
+        git(self.git.origin, "config", "receive.denyDeletes", "true")
+        self.tick()
+        self.assertIn("stays on GitHub", self.kinds("merge_trial")[0]["why"])
+        self.add(1, {"1.md": "again\n"})
+        self.tick()
+        self.assertEqual((len(self.opened), len(self.branches())), (2, 2))
+
     def test_push_commit_tells_a_refusal_from_no_answer(self):
         self.add(1)
         clone, head = self.git.clone, self.prs[url(1)]["head"]
@@ -311,6 +353,25 @@ class Trials(World):
                     self.tick()
                 self.assertEqual((self.prs[old]["state"], len(self.branches())), ("CLOSED", 2))
                 self.assertIn("merge-trial/mine", self.branches())
+
+    def test_a_live_trial_of_another_install_or_another_name_stays(self):
+        for whose in ("install", "name"):
+            with self.subTest(whose):
+                self.doCleanups()
+                self.setUp()
+                old, store, cfg = self.begin(), self.engine.store, self.cfg()
+                if whose == "install":  # its files are on another machine
+                    store.state_path(merge_together.STATE).unlink()
+                    store.state_path(merge_together.MARK).unlink()
+                else:
+                    cfg["repos"]["two"] = cfg["repos"]["repo"]
+                    store.write(merge_together.STATE, {"two": store.read(merge_together.STATE)["repo"]})
+                self.add(3)  # so the new trial has a commit of its own
+                with contextlib.redirect_stdout(io.StringIO()):
+                    merge_together.tick_ended(self.engine, cfg)
+                self.assertEqual(([self.prs[pr]["state"] for pr, *_ in self.opened], self.kinds("merge_trial")), (["OPEN", "OPEN"], []))
+                self.assertIn(self.prs[old]["branch"], self.branches())
+                self.assertIn("is a trial", refused_to(self.engine, self.cfg(), old, True))
 
     def test_nobody_merges_a_trial_however_its_link_is_spelled(self):
         self.prs[self.begin()]["checks"] = GREEN
