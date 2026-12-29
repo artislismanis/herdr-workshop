@@ -50,6 +50,7 @@ ASSIGNED = re.compile(
     rf"([\w+/=.!@#%^&*-]{{16,}}+(?:(?!{NAME}[\w-]{{0,64}}+[\s\"'\]:=]|{HIDDEN})[^\s\"',;)}}\]\[(])*+)([(\[]?)"
 )
 CODE_NAME = re.compile(r"[A-Za-z_]\w{0,15}(?:[._]\w{1,15})+")  # unquoted, such as self.tools.agent_token
+MARK = re.compile(r"[^\w+/=.~!@#%^&*-]")  # ~ is no mark, as a bearer value holds it
 HIDE_HOOK = f"{COMMAND} hide-tokens"  # here, as features/hide_tokens.py must load without tools.py
 ENTROPY = 3.0  # bits a character: words and placeholders sit below, generated values above
 
@@ -66,9 +67,17 @@ def _random(value: str) -> bool:
     return -sum(n / len(value) * math.log2(n / len(value)) for n in Counter(value).values()) >= ENTROPY
 
 
+def bare(value: str) -> str:
+    """An unquoted value up to its first mark, or all of it where a random value follows one."""
+    mark = MARK.search(value)  # a pattern that takes in the punctuation retries from each start, which takes minutes
+    if not mark or any(len(part) >= 16 and _random(part) and not CODE_NAME.fullmatch(part) for part in MARK.split(value[mark.start() :])):
+        return value
+    return value[: mark.start()].rstrip("+/=.~!@#%^&*-")
+
+
 def is_value(quote: str, value: str, after: str = "") -> bool:
     """Whether what ASSIGNED found is a secret, and not code or a placeholder."""
-    return not after and _random(value) and (bool(quote) or not CODE_NAME.fullmatch(value))
+    return not after and _random(value) and (bool(quote) or not CODE_NAME.fullmatch(bare(value)))
 
 
 def kind_of(line: str) -> str:

@@ -153,6 +153,16 @@ class OneList(unittest.TestCase):
         text = "token = make_token_v2(name)\ntoken = make_the_token_v2_for(name)"
         self.assertEqual(hide_tokens.hide(text), text)
 
+    def test_a_uuid_before_punctuation_stays(self):
+        uuid = "6f1c2a9e-" + "3b4d-4c5e-8f70-1a2b3c4d5e6f"
+        for tail in ("`", ":", "?.value", "->x"):
+            with self.subTest(tail=tail):
+                self.assertEqual(hide_tokens.hide(f"token = {uuid}{tail}"), f"token = {uuid}{tail}")
+        for before in (uuid, "self.tools.agent_token_v2"):
+            with self.subTest(before=before):
+                self.assertEqual(hide_tokens.hide(f"token = {before}:{VALUE}"), "token = <hidden secret>")
+        self.assertEqual(hide_tokens.hide(f'token = "{uuid}:{VALUE}"'), 'token = "<hidden secret>"')
+
     def test_a_placeholder_password_in_a_url_stays(self):
         for word in ("password", "<password>", "changeme"):
             text = "postgres://me:" + word + "@db.test"

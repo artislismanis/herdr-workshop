@@ -69,6 +69,15 @@ class Shapes(unittest.TestCase):
             with self.subTest(line=line):
                 self.assertEqual(leaks.kind_of(line), "")
 
+    def test_punctuation_before_a_mark_leaves_a_code_name_code(self):
+        for after in ("->x", "=>x", "!?", ">", "$", "…", ":", "{", "|", "<T>"):
+            with self.subTest(after=after):
+                self.assertEqual(leaks.kind_of(f"token = self.tools.agent_token_v2{after}"), "")
+        self.assertEqual(leaks.kind_of("token = self.tools.agent_token_v2->next_token_v2_value"), "")
+        for line in (f"token = {VALUE}->x", f'token = "{VALUE}`"', f"Authorization: Bearer abc.def_1~{VALUE}", f"token = self.tools.agent_token_v2:{VALUE}"):
+            with self.subTest(line=line):
+                self.assertTrue(leaks.kind_of(line))
+
     def test_a_name_behind_a_value_that_is_none_is_still_read(self):
         for line in (f"token=/var/lib/abcdefghij$password={VALUE}", f'token={"a" * 40}$secret": {VALUE}'):
             with self.subTest(line=line):

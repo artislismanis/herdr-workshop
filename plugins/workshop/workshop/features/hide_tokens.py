@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from ..events import Event, Field
-from ..leaks import ASSIGNED, BEARER, DECIDES, HIDDEN, HIDE_HOOK as HOOK, JWT, KEY_HEADER, SHAPES, START, URL_PASSWORD, WHOLE, is_value
+from ..leaks import ASSIGNED, BEARER, DECIDES, HIDDEN, HIDE_HOOK as HOOK, JWT, KEY_HEADER, SHAPES, START, URL_PASSWORD, WHOLE, bare, is_value
 
 FAILED_CALL = "a failed call printed what looks like a token, and a hook can't change that output"
 MANAGED = Path("/etc/claude-code/managed-settings.json")
@@ -37,7 +37,7 @@ NAMED = re.compile(r"(?i)token|secret|passw|api[_-]?key")
 
 
 def _value(found: re.Match[str]) -> str:
-    name, value = found[0][: found.start(2) - found.start()], found[2]
+    name, value = found[0][: found.start(2) - found.start()], found[2] if found[1] else bare(found[2])
     return name + HIDDEN if is_value(*found.groups()) and not NOT_SECRET.search(name) and not UUID.fullmatch(value) else found[0]
 
 

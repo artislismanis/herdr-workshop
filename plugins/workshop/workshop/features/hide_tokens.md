@@ -4,7 +4,7 @@ Claude Code runs `workshop hide-tokens` after each tool call of an agent. This h
 
 The token types are in `SHAPES` in [`leaks.py`](../leaks.py). The [commit scan](../../../../docs/reference/safety.md#safety) reads the same list. The hook also finds a token stuck to other text. It hides a private key from its header to its footer. Where the footer is missing, the next 16,000 characters go.
 
-A random value set on a name such as `password` goes too. The hook leaves a UUID set on such a name. The value of a name that ends in `_id` or `_hash` stays as well. Any other secret gets through. A secret split over two results does too. An agent that copies hidden text into a file writes `<hidden secret>` there.
+A random value set on a name such as `password` goes too. The hook leaves a UUID set on such a name. The hook also leaves an unquoted name in code, such as `self.tools.agent_token`. Punctuation after that name or after a UUID changes nothing. Both go where a random value of 16 characters or more follows the punctuation. The value of a name that ends in `_id` or `_hash` stays as well. Any other secret gets through. A secret split over two results does too. An agent that copies hidden text into a file writes `<hidden secret>` there.
 
 ### A failed hook shows on the run
 
