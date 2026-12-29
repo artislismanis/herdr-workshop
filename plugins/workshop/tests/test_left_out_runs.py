@@ -152,6 +152,18 @@ class Focus(World):
 
 
 class Command(Commands):
+    def test_status_has_a_line_for_each_left_out_file_until_it_is_mended(self):
+        paths = [self.rewrite(key) for key in "123"][:2]
+        whole = [path.read_bytes() for path in paths]
+        said = lambda: [line for line in self.main("status")[1].splitlines() if line.startswith("left out")]
+        self.assertEqual(said(), [])
+        for path in paths:
+            path.write_text("{", encoding="utf-8")
+        self.assertEqual(said(), [f"left out  {path} can't be read, see workshop doctor" for path in paths])
+        for path, good in zip(paths, whole):
+            path.write_bytes(good)
+        self.assertEqual(said(), [])
+
     def test_explain_names_the_file_and_leaves_it(self):
         path = self.rewrite("T")
         path.write_text("{", encoding="utf-8")
