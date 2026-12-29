@@ -19,6 +19,7 @@ from . import Command
 FILE, LOCK = ledger.PRIVATE_FAULTS, "private-faults.lock"
 WORDS = ("state", "reason", "repo", "run", "step", "at", "summary", "place", "text", "test")
 OPEN, CLOSED = "open", "closed"
+TOLD = "Only you are given this, as it can name an old security fault. Follow it, and quote none of it in your report, your notes or a file."
 USAGE = 'Usage: workshop private-faults [--json], or workshop private-faults close <number> "<reason>"'
 
 
@@ -93,6 +94,11 @@ def save(engine: Engine, run: Run, new: dict[str, Any], same: Callable[[str], bo
 def summaries(store: Store, repo: str) -> set[str]:
     """Each summary a fault of this repo was found under."""
     return {words for entry in load(store) if entry["repo"] == repo for words in (entry["summary"], *(summary for summary, _ in entry["also"]))}
+
+
+def prompt_added(engine: Engine, run: Run, step: dict[str, Any]) -> str:
+    kept = run.private_answers.get(step["id"], [])
+    return "\n\n".join(["## Answers to your earlier stops", TOLD, *kept]) if kept else ""
 
 
 def record(engine: Engine, run: Run, step: dict[str, Any]) -> list[dict[str, Any]]:

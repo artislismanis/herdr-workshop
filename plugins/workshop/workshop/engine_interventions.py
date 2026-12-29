@@ -10,7 +10,7 @@ from typing import Any
 from . import answers, features, hidden, stops, work_item_copy
 from .card import parse
 from .cost import figures, summary
-from .engine_base import BESIDE, DATA_GATES, DATA_WAIT, EDIT_FILE, MOVED, OTHERS, OUTLINE, PLACES, PLACES_ANSWER, RETHINK, RETHINK_OPEN, REVIEW_CALL, YOUR_REVIEW_FILES, SIDE_FILES, STOPS, WORK_ITEM_CLOSED, WAITING, Stop, _agreed_as, _at_cap, _review_files, _sorts_findings, at_gate, awaits_files, counted, drop_merge, fix_step, gate_code, holding, next_number, no_rule, on_change, sharing, spoken, delivers, files_of, planned, unbuilt, usual
+from .engine_base import BESIDE, DATA_GATES, DATA_WAIT, EDIT_FILE, MOVED, ON_BOARD, OTHERS, OUTLINE, PLACES, PLACES_ANSWER, RETHINK, RETHINK_OPEN, REVIEW_CALL, YOUR_REVIEW_FILES, SIDE_FILES, STOPS, WORK_ITEM_CLOSED, WAITING, Stop, _agreed_as, _at_cap, _review_files, _sorts_findings, at_gate, awaits_files, counted, drop_merge, fix_step, gate_code, holding, next_number, no_rule, on_change, sharing, spoken, delivers, files_of, planned, unbuilt, usual
 from .engine_proof import DEPARTURES, DISPUTED
 from .findings import FILE as FINDINGS
 from .pipeline import blocks, moves_branch
@@ -213,7 +213,7 @@ class Interventions:
 
             settles = self._settles(run) if settles is None else settles
             for question, words in picks or [(gate_pick.ask_of(self, run, said), said)]:
-                answers.record(self.store, run, act or what, words, who or self._by(), question or settles, bool(settles), source)
+                answers.record(self.store, run, act or what, words, who or self._by(), question or settles, bool(settles), source, private=run.hushed)
         self.store.event(run, "intervened", what=what, step=step if step is not None else run.current["id"] if run.current else "", source=source)
 
     def _fresh_rounds(self, run: Run) -> None:
@@ -251,11 +251,21 @@ class Interventions:
     def _keep_guidance(self, run: Run, note: str) -> None:
         """No agent is waiting for it, so it goes where the next one reads."""
         if note:
-            self._note(run, "answers.md", f"Q: {self._for_builder(run, run.reason)}\n\nA: {self._said(note)}")
+            self._keep_answer(run, self._for_builder(run, run.reason), self._said(note))
+
+    def _keep_answer(self, run: Run, asked: str, said: str) -> None:
+        """Where every later agent reads it, or at a hushed stop where only that reviewer does."""
+        entry = f"Q: {asked}\n\nA: {said}"
+        if run.hushed:
+            run.private_answers.setdefault(run.current["id"], []).append(entry)
+        else:
+            self._note(run, "answers.md", entry)
 
     def _keep_pass(self, run: Run, note: str) -> None:
-        """A pass with no note of the Principal is kept too, or the PR text can give it to the person."""
-        self._keep_guidance(run, note or ("It passed this stop, with no note." if self.principal else ""))
+        """A pass with no note of the Principal is kept too, or the PR text can give it to the person. One at a hushed stop is kept without its words."""
+        self._keep_guidance(run, note or ("It passed this stop, with no note." if self.principal and not run.hushed else ""))
+        if self.principal and run.hushed:
+            self._note(run, "answers.md", f"Q: {ON_BOARD}\n\nA: {self._said('It passed this stop.')}")
 
     def _let_go(self, run: Run, keep: bool = True) -> None:
         self._ask_file(run).unlink(missing_ok=True)
@@ -346,9 +356,9 @@ class Interventions:
                 self._forget_pushes(run)
         if accept_hooks and run.hooks_pending:
             self._accept_hooks(run)
-        theirs = self._spoken(note) if person else note
+        theirs = "" if run.hushed else self._spoken(note) if person else note
         if not noted:
-            self._post(run, f"Retrying {run.current['id'] if run.current else 'the run'}. {self._said(theirs) if posted is None else posted}".strip())
+            self._post(run, f"Retrying {run.current['id'] if run.current else 'the run'}. {self._said(theirs) if posted is None or run.hushed else posted}".strip())
         self.store.event(run, "retried", note=theirs, by=self._by() if person else "")
         fresh_read.chose(self, run, "go on")
         if going_on:  # the step it was sent to starts as the send-back left it, with its rounds used
@@ -458,6 +468,7 @@ class Interventions:
 
         self._log_answer(run, "overridden")
         self._intervened(run, "override", said=note or "override")
+        told = "" if run.hushed else note  # what goes past this stop
         fresh_read.chose(self, run, "override")
         if _on_files(run):  # the pass ends the wait on shared files, not the step after it
             others = holding(self.store, run.repo, self.overlap_waits_for(run), self.tools)
@@ -490,9 +501,9 @@ class Interventions:
         if to:
             open_ = [one["id"] for one in self._held_blocking(run, step["id"])]
             left = f"Sent on to {run.pipeline['steps'][to]['id']}, leaving out {', '.join(one['id'] for one in run.pipeline['steps'][run.step + 1 : to]) or 'no step'}. " + (f"Still open: {', '.join(open_)}. " if open_ else "")
-        self._post(run, f"Passed {step['id']} by hand. {left}{self._posted(note)}".strip())
+        self._post(run, f"Passed {step['id']} by hand. {left}{self._posted(told)}".strip())
         for one in taken:
-            self._pass_step(run, one, note)
+            self._pass_step(run, one, told)
         self._keep_pass(run, note)
         self._let_go(run)
         run.stands, run.reason, run.blocked_at, run.cut_step, run.wake_at, run.ci_owed, run.measure_ready = "working", "", 0.0, "", 0.0, False, False
@@ -547,8 +558,9 @@ class Interventions:
     def _carry_on(self, run: Run, step: dict[str, Any], note: str) -> Run:
         """A pass at a budget stop. The step had finished, so its verdict still routes the run: skipping to the next step would lose that."""
         self._rearm(run)
-        self._post(run, f"Carrying on {'after' if run.phase else 'with'} {step['id']}. {self._posted(note)}".strip())  # no phase: it has yet to start
-        self.store.event(run, "budget", step=step["id"], passed=True, note=self._spoken(note), by=self._by())
+        told = "" if run.hushed else note
+        self._post(run, f"Carrying on {'after' if run.phase else 'with'} {step['id']}. {self._posted(told)}".strip())  # no phase: it has yet to start
+        self.store.event(run, "budget", step=step["id"], passed=True, note=self._spoken(told), by=self._by())
         self._keep_pass(run, note)
         run.stands, run.reason, run.blocked_at = "working", "", 0.0
         self._move(run, "working")
@@ -607,7 +619,7 @@ class Interventions:
             self._take_out_hidden(run)  # workshop's own copies, so they aren't taken for your work
         except STOPS as failed:
             self.store.event(run, "check_failed", reason=f"hidden tests: {failed}")
-        theirs = spoken(reason) if person else reason
+        theirs = "" if person and run.hushed else spoken(reason) if person else reason
         if run.merged_by:  # the work has merged, so only the checks stop, and the work item still follows the PR to prod
             self._post(run, f"Stopped the checks after the merge. {theirs}".strip())
             self.store.event(run, "dropped", reason=theirs)
@@ -921,14 +933,15 @@ class Interventions:
             if to == "build" and (at_round_cap(run) or found and stops.kind(run) == stops.STEP_QUESTION):  # findings sent on from the limit or a `NEEDS_YOU`, noted before their reports are set aside
                 fresh_read.note_send_back(self, run, [by, *(one["id"] for one in self._held_reviews(run, by) if self._report(run, one).exists())])
             fresh_read.chose(self, run, fresh_read.REDESIGN if to == "tasks" else f"send to {to}")
-            if fixing:
+            if fixing or run.hushed:
                 self._keep_guidance(run, note)
             self._let_go(run)
             self._intervened(run, what, said=note or what, who=who, settles=settles)
             if accept_hooks and run.hooks_pending:
                 self._accept_hooks(run)
-            self._post(run, f"Sent back to {to}. {self._posted(note)}".strip())
-            self.store.event(run, "retried", note=self._spoken(note), by=who)
+            told = "" if run.hushed else note
+            self._post(run, f"Sent back to {to}. {self._posted(told)}".strip())
+            self.store.event(run, "retried", note=self._spoken(told), by=who)
             self._lose_go(run, f"was sent back to {to}")
             self._rearm(run)
             self._fresh_rounds(run)
@@ -1035,6 +1048,8 @@ class Interventions:
 
     def answer(self, run: Run, text: str, who: str = "A person", person: bool = True, replied: bool = False, where: str = "with workshop answer", guided: bool = True, settles: str | None = None, edit_done: bool = False) -> Run:
         """`replied` says the work item already has the reply, so the question needs no note under it. The note says `where` it was answered, never what was said, as anyone may read the work item. `settles` is as for `_intervened`. `edit_done` says a yes applied the diff to a protected file, so a file left behind isn't one that was turned down."""
+        from .features import private_faults  # here, as `workshop update` loads no feature file
+
         step = run.current
         if run.independent and run.offered and run.stands == "wait":
             return self.close_offer(run, text)
@@ -1061,7 +1076,7 @@ class Interventions:
             who, text = "The Principal, an agent,", self._said(text)
         if not edit_done and (left := self._leave_edit(run)):
             text = f"{text}\n\n{left}"
-        self._note(run, "answers.md", f"Q: {asked}\n\nA: {text}")
+        self._keep_answer(run, asked, text)
         self._fresh_rounds(run)
         if guided and not who.startswith("The Operator"):
             self._new_guidance(run)
@@ -1070,7 +1085,8 @@ class Interventions:
             run.loops.pop(f"{run.current['id']}!!", None)  # the next ask in the step is checked too
         run.stands, run.reason, run.blocked_at = "working", "", 0.0
         self.store.event(run, "answered", by=by)
-        prompt = f"You asked:\n\n{asked}\n\n{who} answered:\n\n{text}\n\nIt's also in `{self.store.files(run)}/answers.md`. Carry on with the same step."
+        also = private_faults.TOLD if run.hushed else f"It's also in `{self.store.files(run)}/answers.md`."
+        prompt = f"You asked:\n\n{asked}\n\n{who} answered:\n\n{text}\n\n{also} Carry on with the same step."
         if self.full() and not self._open_to_a_note(run, step):  # the run takes no slot until a tick finds one: the answer is in answers.md and the agent hears it then
             run.queued_at, run.queued_prompt, run.queued_question = self.clock(), prompt, settles
             self.save(run)

@@ -167,6 +167,8 @@ class Engine(Steps, Rules, Interventions, Landing, Keeping, Planning, Reviews, S
             if run.fixing:  # a new red or a new conflict, so nothing said or found about the last one counts
                 for name in ("answers.md", "feedback.md", "qa.md", "ci.md"):
                     self._keep_earlier(self.store.files(run) / name)
+            else:
+                run.private_answers = old.private_answers
             if run.reviewing and not check_of:  # a check starts its clock and its commit afresh
                 if run.worktree:
                     self._catch_up(run, old.reviewed)

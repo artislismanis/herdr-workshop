@@ -68,6 +68,19 @@ In these cases, workshop posts a question from a reviewer without its words. You
 - Its report has an old security fault that workshop has yet to check
 - The repo is public, and workshop can't read a report from that reviewer
 
+## Your answer goes to that reviewer alone
+
+Your answer can name the fault too. In the cases above, workshop gives your words to that reviewer alone. That holds when the review fails and stops too.
+
+The words stay out of `answers.md`, which later agents read. Each later prompt of that reviewer holds them, even after a restart.
+
+- Your words with a retry, a pass or a drop stay off the work item. The learning sweep doesn't get them
+- Where the Operator answers, workshop posts that it did and no more
+- `workshop answers` lists your answer. The Operator proposes no decision from it, and the [second check](second_check.md) doesn't get it
+- For a pass by the Principal, `answers.md` says that it passed and no more
+
+The builder and later agents read a note you send back with the work. Workshop keeps it off the work item and out of the learning sweep. Leave the fault out of that note. The builder can put it in a commit.
+
 ## A review that ends with no check
 
 A run can move past a review before workshop checks its report. You can pass or drop the run, or send the work back. The PR can merge first. A review can also stop halfway. In each case, workshop saves each old security fault with no check. It then clears the report as above.
@@ -85,6 +98,7 @@ Mend the file by hand. You can also move it away, and workshop starts a new list
 ## What gets past
 
 - The text of another finding can hint at the fault. The builder needs that text, so it stays.
+- The builder gets each fault you name in `workshop note` or in a note you send back.
 - A script an agent runs can read the list.
 - A report whose findings workshop can't read keeps its text.
 - `ai-review` can leave `Security:` off a finding. Workshop then treats it as any other old fault. A public work item can hold it.

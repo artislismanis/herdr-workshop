@@ -228,10 +228,11 @@ class Steps:
         """All a stop sends after a denial, or where a private fault can be in its words, so that no word of an agent goes with it. "" at any other."""
         from .features import pre_existing  # here, as `workshop update` loads no feature file
 
+        run.hushed_at = run.current["id"] if run.current and pre_existing.withheld(self, run) else ""
         work = run.worktree or run.tidied_from
         commands = self.tools.denied_commands(Path(work)) if work else {}
         if not commands:
-            return ON_BOARD if pre_existing.withheld(self, run) else ""
+            return ON_BOARD if run.hushed else ""
         rules = self._deny_rules(run)
         labels = dict.fromkeys(denied_label(tool, kind, commands.get(call, ""), rules) for call, tool, kind in self.tools.denied_calls(Path(work), 0, float("inf")))
         now = run.denied_step.get(run.current["id"], []) if run.current else []  # first, as the cap would else drop what stopped it

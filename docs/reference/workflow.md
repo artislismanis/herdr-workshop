@@ -121,7 +121,7 @@ Your words reach the agents as yours. Workshop [marks what the Principal sends o
 
 An answer or retry note goes to a live agent even with every slot full. More than `max_active` runs can then be going until some stop or finish.
 
-With every slot full, an answer waits if its step needs a new agent. It also waits if herdr can't say the agent is alive. Workshop keeps it in `answers.md`, and `workshop status` says `answer queued, waiting for a free slot`.
+With every slot full, an answer waits if its step needs a new agent. It also waits if herdr can't say the agent is alive. Workshop keeps it in `answers.md`, or with the run where [it can name an old security fault](../../plugins/workshop/workshop/features/private_faults.md#your-answer-goes-to-that-reviewer-alone). `workshop status` says `answer queued, waiting for a free slot`.
 
 A run that waits on you holds no slot, so the next ready work item starts. That goes for a question, a stop and a talk that waits for your turn.
 

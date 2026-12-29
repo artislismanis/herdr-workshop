@@ -543,10 +543,20 @@ class Whole(base.Old):
         self.turn(f"## Findings\n\n{old}{''.join(more)}{free}VERDICT: {verdict}\n")
         self.both(base.SAME, base=f"E  {MARK}", head=f"E  {MARK}")
 
+    def ask(self, act):
+        """The reviewer asks about the marker, and the words that answer it hold it too."""
+        (self.folder / "ask.md").write_text(Unread.CARD, encoding="utf-8")
+        self.turn("")
+        self.assertEqual((self.run_.stands, MARK in self.run_.reason), ("wait", True))
+        self.run_ = act(self.run_, f"The {MARK} is known.")
+        self.assertEqual(self.run_.stands, "working")
+
     def test_no_word_of_an_old_security_fault_gets_out_of_a_run(self):
         self.start()
+        self.ask(self.engine.answer)
         self.raise_old(finding("(a.py:2) ", "blocking", "F2", "At a.py:2 it waits.", "The export waits"), verdict="CHANGES_NEEDED")
         self.assertEqual(self.run_.current["id"], "security")
+        self.ask(self.engine.retry)
         self.raise_old(verdict="PASS")
         self.assertEqual((self.run_.current["id"], len(private_faults.load(self.engine.store))), ("build", 1))
         self.built()
