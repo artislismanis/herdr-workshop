@@ -1660,6 +1660,8 @@ class Tools:
         return self._lead_tab(space, home, brief, servers, None, label, label, resume=False, changes_nothing=True)
 
     def _lead_tab(self, space: str, home: Path, brief: str, servers: list[str] | None, allow: list[str] | None, label: str, name: str, resume: bool, issues: bool = True, prepare: bool = True, changes_nothing: bool = False, keep: tuple[str, ...] = (), remote_control: bool = False) -> str:
+        from .features import first_use_trial, short_start  # here, as tools.py imports no feature file at load
+
         home.mkdir(parents=True, exist_ok=True)
         # Files, not flags, as herdr brings an agent back with a bare claude --resume.
         (home / "CLAUDE.md").write_text(brief, encoding="utf-8")
@@ -1676,12 +1678,15 @@ class Tools:
         local = settings | {"model": "opus", "permissions": settings["permissions"] | {"defaultMode": permission_mode(), "additionalDirectories": folders}}
         if not resume:  # keeps out the brief of the Principal in the folder above, which says to act without asking
             local["claudeMdExcludes"] = [str(home.parent / name) for name in ("CLAUDE.md", ".claude/CLAUDE.md", "CLAUDE.local.md")]
+            local["skillOverrides"] = dict.fromkeys(short_start.JOBS, "off")  # and the skills of that folder, which point to parts of its brief
         text = json.dumps(local, indent=2) + "\n"
         write_private(home / LOCAL_SETTINGS, text)
         flag = settings_file(home / LEAD_FLAG, settings)
         made = run_json("herdr", "tab", "create", "--workspace", space, "--cwd", str(home), "--label", label, "--focus")
         talked = resume and any((Path.home() / ".claude" / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(home))).glob("*.jsonl"))
         handed = handed_over(home) if resume else ""
+        if resume:
+            first_use_trial.opened(brief, talked and not handed)
         # Typed, not herdr agent start, which fails while the first open waits for you to trust the folder.
         pane = made["result"]["root_pane"]["pane_id"]
         run("herdr", "pane", "run", pane, f"claude --settings {flag} --name {shlex.quote(name)}" + (f" --remote-control {shlex.quote(label)}" if remote_control else "") + (f" {shlex.quote(HANDED_ON.format(handover()))}" if handed else " --continue" if talked else ""))

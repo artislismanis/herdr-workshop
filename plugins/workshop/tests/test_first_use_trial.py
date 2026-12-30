@@ -291,7 +291,11 @@ class Trial(unittest.TestCase):
                     turns.append(first_use_trial.after(turns[-1]))
                 for at in range(1, len(turns) - 3):
                     self.assertEqual(set(turns[at : at + 4]), pairs, turns)
-            self.lighter()  # it goes on from an event with no second factor
+            (self.home / "config.toml").write_text('[principal]\nfirst_use_trial = true\nshort_start_trial = true\n[repos.r]\npath = "/r"\n', encoding="utf-8")
+            (self.root / "principal").mkdir()
+            (self.root / "principal" / "CLAUDE.md").write_text("brief", encoding="utf-8")
+            with mock.patch.object(first_use_trial.time, "sleep"):
+                self.lighter()  # it goes on from an event with no second factor
             self.assertEqual(self.version(), "lighter+a")
             self.assertIn("additionalContext", self.guard("workshop hold r/5")[2])
 
