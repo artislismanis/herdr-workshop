@@ -138,6 +138,7 @@ A number such as `#12` fits a repo with an open work item, an open PR or a live 
 - It counts once, within 24 hours. It counts again only where its command failed.
 - A new question, option, title, size or risk ends it. That holds for a merge that waits for its checks too. Type the go again, in the same turn if you like.
 - A command that dies halfway has used its go. Type it again.
+- A command uses the go it started with and no other. You can give a newer go on the same item before the command marks its own as used. The command then does nothing, and your newer go stays. After that mark, a newer go stops nothing.
 - It counts for what it says alone. Changed hooks, a committed secret and an edit to a protected file still wait for the board or your terminal.
 
 ### A merge you type

@@ -301,6 +301,60 @@ class AtOnce(Prompts):
                 self.queue()  # it fails, so its go is put back
         self.assertEqual(held, [True] * 5)
 
+    def looks(self):
+        """An engine, and the go on 7 that a command has in hand."""
+        engine = self.engine()
+        engine.clock = lambda: self.now
+        return engine, question_guard.saved(engine, "work_item", "r/7")
+
+    def test_a_newer_go_with_the_same_words_or_one_that_cannot_be_read_stops_the_command(self):
+        file = self.store.root / question_guard.file_of("work_item", "r/7")
+        for what, why in (("newer", "A newer go on r/7"), ("broken", "used already or taken back")):
+            with self.subTest(what):
+                self.type("queue #7")
+                engine, click = self.looks()
+                self.now += 1
+                if what == "newer":
+                    self.type("yes queue #7")
+                else:
+                    file.write_text("{")
+                before = file.read_text()
+                with self.assertRaisesRegex(typed.ToolError, why), question_guard.using(engine, [click]):
+                    self.fail("it acts")
+                self.assertEqual(file.read_text(), before)
+
+    def test_an_older_go_back_under_the_one_in_hand_stops_nothing(self):
+        self.type("queue #7")
+        self.now += 1
+        self.hears("wait with #7")
+        self.now += 1
+        self.type("yes queue #7")
+        engine, click = self.looks()
+        self.assertEqual(len(question_guard.versions(click)), 1)
+        self.write(scheduled("wait with #7"))
+        acted = []
+        with question_guard.using(engine, [click]):
+            acted.append(True)
+        self.assertEqual(acted, [True])
+
+    def test_a_command_leaves_the_newer_go_that_another_one_uses(self):
+        for fails in (True, False):
+            with self.subTest(fails=fails):
+                self.type("queue #7")
+                engine, older = self.looks()
+                first = question_guard.using(engine, [older])
+                first.__enter__()
+                self.now += 1
+                self.type("yes queue #7")
+                engine, newer = self.looks()
+                used = question_guard.used_of(engine, "work_item", "r/7")
+                with question_guard.using(engine, [newer]):
+                    first.__exit__(*(typed.ToolError, typed.ToolError("no such move"), None) if fails else (None, None, None))
+                    self.assertEqual(question_guard.saved(engine, "work_item", "r/7"), {})
+                    self.assertTrue(used.exists())
+                self.assertFalse(used.exists())
+                self.assertNotEqual(self.queue(), QUEUED)
+
 
 if __name__ == "__main__":
     unittest.main()

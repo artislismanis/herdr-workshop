@@ -789,25 +789,35 @@ def work_item_click(engine: Engine, cfg: dict[str, Any], name: str, key: str) ->
 
 @contextmanager
 def using(engine: Engine, clicks: list[dict[str, Any]]) -> Iterator[None]:
-    """Marks each click as used before the act. They count again only where the act fails."""
+    """Marks each click as used before the act. They count again only where the act fails. It moves and clears only the go in hand, as a newer one can take its place at any time: typed_go.md, "How long a typed go lasts"."""
     folder, moved = Path(engine.store.root), []
+
+    def ours(used: Path, saved_go: dict[str, Any]) -> bool:
+        return read_state(engine.store, f"{GOES}/{used.name}") == saved_go
+
     try:
         with goes_lock(engine):
             faults = settle_locked(engine)  # a no can come between the look at the go and here
             for click in clicks:
                 path, used = folder / file_of(click["kind"], click["ref"]), used_of(engine, click["kind"], click["ref"])
+                gone = f"The click on {click['ref']} was used already or taken back. Open the box again."
+                there = read_state(engine.store, file_of(click["kind"], click["ref"]))
+                if (newest := versions(counts(engine, there))[0]) != versions(click)[0]:
+                    raise ToolError(f"A newer go on {click['ref']} came in after this command started, so nothing was done. Run the command of the newer go." if newest else gone)
                 try:
                     os.rename(path, used)
                 except FileNotFoundError:
-                    raise ToolError(f"The click on {click['ref']} was used already or taken back. Open the box again.") from None
-                moved.append((path, used))
+                    raise ToolError(gone) from None
+                moved.append((path, used, there))
         for fault in faults:
             print(f"workshop: {fault}", file=sys.stderr)
         yield
     except Exception:
         with tried_lock(engine) as unlocked:
-            for path, used in moved:
-                with suppress(FileNotFoundError):  # the person took it back meanwhile
+            for path, used, there in moved:
+                if not ours(used, there):  # the person took it back meanwhile, or another command has a newer one
+                    continue
+                with suppress(FileNotFoundError):
                     used.unlink() if unlocked or path.exists() else os.rename(used, path)
         for fault in settled(engine):  # a no that came during the act holds it again
             print(f"workshop: {fault}", file=sys.stderr)
@@ -815,9 +825,10 @@ def using(engine: Engine, clicks: list[dict[str, Any]]) -> Iterator[None]:
     with tried_lock(engine):
         for fault in drop_aside(engine, [(click["kind"], click["ref"]) for click in clicks]):  # this go is the newer one, so no older one on the item comes back
             print(f"workshop: {fault}", file=sys.stderr)
-    for click, (_, used) in zip(clicks, moved):
+    for click, (_, used, there) in zip(clicks, moved):
         log_go(engine, "used", click)
-        used.unlink(missing_ok=True)
+        if ours(used, there):
+            used.unlink(missing_ok=True)
 
 
 def to_the_box(ref: str) -> str:
