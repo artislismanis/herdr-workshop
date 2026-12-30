@@ -476,6 +476,19 @@ class Merges(base.Whole, Decisions):
         self.type(f"no {number}")
         self.assertRegex(" ".join(self.run_main("merge", URL)[2].split()), "typed go on .* does not count, as the person said no after it")
 
+    def test_the_same_words_after_a_no_merge_only_where_the_hook_saved_them(self):
+        self.type("merge #9")
+        self.type("no #9")
+        self.write(base.user("merge #9"))
+        self.assertIn("the person said no after it", " ".join(self.run_main("merge", URL)[2].split()))
+        with mock.patch.object(base.Tools, "numbered", side_effect=ToolError("no answer")):
+            self.assertIn("Nothing was saved", self.type("merge #9"))
+        self.assertIn("the person said no after it", " ".join(self.run_main("merge", URL)[2].split()))
+        self.assertEqual(self.hub.merged, [])
+        self.type("merge #9")
+        code, out, err = self.run_main("merge", URL)
+        self.assertEqual((code, self.hub.merged), (0, [URL]), out + err)
+
     def test_a_no_by_number_ends_a_merge_go_though_the_command_repairs_the_list(self):
         self.type("merge #9")
         self.type("no 42")

@@ -10,8 +10,9 @@ from unittest import mock
 import test_decision_number_go as base
 from test_typed_go import HUMAN, mid_turn, user
 from workshop import transcripts
-from workshop.features import asks, typed_go
+from workshop.features import asks, question_guard, typed_go
 from workshop.pipeline import config
+from workshop.store import Store
 
 SYSTEM = {"isMeta": True, "promptSource": "system"}
 NO = "the person said no after it"
@@ -113,6 +114,46 @@ class NoAfterAGo(base.Decisions):
             self.heard(text)
             self.write(mid_turn(text))
         self.assertEqual(self.queue(), "Queued r/7.")
+
+    def test_the_same_words_again_never_bring_back_a_go_where_the_hook_saved_nothing_for_them(self):
+        for way, (give, command, item) in self.ways.items():
+            for no in (f"no {item}", "stop"):
+                with self.subTest(way=way, no=no):
+                    self.begin()
+                    give()
+                    self.type(no)
+                    self.write(user(f"{command[0]} {item}"))
+                    self.assertIn(NO, self.run_main(*command)[2])
+                    self.write(mid_turn(f"{command[0]} {item}"))
+                    self.assertIn(NO, self.run_main(*command)[2])
+
+    def test_a_go_typed_again_in_the_same_turn_counts_where_the_first_one_never_reached_the_transcript(self):
+        self.turn += 1
+        self.heard("queue #7")
+        for text in ("no #7", "queue #7"):
+            self.heard(text)
+            self.write(mid_turn(text))
+        self.assertEqual(self.queue(), "Queued r/7.")
+
+    def test_a_new_go_that_cannot_be_written_leaves_the_old_one_ended(self):
+        self.type("queue #7")
+        self.type("no #7")
+        real = Store.write
+
+        def full(store, name, *more):
+            if question_guard.GOES in str(name):
+                raise OSError("disk full")
+            return real(store, name, *more)
+
+        with mock.patch.object(Store, "write", autospec=True, side_effect=full):
+            self.assertIn("the go can't be written", self.type("queue #7"))
+        self.assertIn(NO, self.refuses())
+
+    def test_a_no_ends_a_go_of_a_machine_before_the_person_types_its_words(self):
+        self.says("queue #7", user("queue #7", None) | SYSTEM)
+        self.type("no #7")
+        self.write(user("queue #7"))
+        self.assertIn(NO, self.refuses())
 
     def test_a_no_in_the_words_of_the_go_itself_does_not_end_it(self):
         card = "Ask: Which?\nWhy now: Two fit.\nOption 1: Split it\nOption 2: Do not split it\nRecommendation: 1, it fits.\n"

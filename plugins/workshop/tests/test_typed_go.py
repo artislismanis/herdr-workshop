@@ -1010,8 +1010,9 @@ class Record(Typed):
                 self.turn += 1
                 self.assertIn("is saved", self.heard("queue #7"))
                 saved, proven, used = True, saved and proven and not used, False  # one that still counts stays
-            elif act == "again" and self.turn and saved:
+            elif act == "again" and self.turn:
                 self.heard("queue #7")
+                saved = saved or not used
             elif act == "prove":
                 self.write(rolls.choice((user, mid_turn))("queue #7"))
                 proven = saved
@@ -1020,7 +1021,7 @@ class Record(Typed):
             elif act == "no":
                 self.assertEqual(self.heard("no #7"), "")
                 self.write(user("no #7"))
-                proven = False
+                saved = proven = False
             elif act == "a machine says no":
                 self.write(user("no #7, stop", {"kind": "task-notification"}))
             elif act == "queue":

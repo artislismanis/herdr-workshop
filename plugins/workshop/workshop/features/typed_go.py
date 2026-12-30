@@ -228,6 +228,15 @@ class Now:
         return asks.idents(self.engine.store)
 
     @cached_property
+    def unlisted(self) -> bool:
+        """Whether the list of decisions can't be read, so `idents` can lack a number."""
+        try:
+            asks.check_idents(self.engine.store)
+        except asks.UNREADABLE:
+            return True
+        return False
+
+    @cached_property
     def gates(self) -> list[Run]:
         return [run for run in self.engine.store.all() if at_gate(run)]
 
@@ -404,9 +413,10 @@ def keep(engine: Engine, cfg: dict[str, Any], event: dict[str, Any], text: str, 
     if read_state(engine.store, f"{question_guard.GOES}/used-{Path(file).name}").get("go") == go or any(e.get("go") == go for e in used_goes(engine)):
         return f"Nothing was saved, as that go for {click['ref']} was used already. To give it again, the person types it in their next turn."
     was = question_guard.kept(engine, click["kind"], click["ref"])
-    if was and same_go(was, click) and not unproven(engine, cfg, was) and not says_no(Now(engine, cfg), text, was):
+    why = unproven(engine, cfg, was) if was else ""
+    if was and same_go(was, click) and not why and not says_no(Now(engine, cfg), text, was):
         restamp(engine, file, was | {"go": go})
-    elif was.get("go") != go or not click.items() <= was.items():
+    elif why == SAID_NO or was.get("go") != go or not click.items() <= was.items():
         engine.store.write(file, click | {"at": engine.clock(), "question": "", "source": TYPED, "go": go, "text": hide(text)} | spot)
     line = f"Run `{question_guard.line_of(click)}` now."
     if "decision" in click:  # the title goes last, as anyone can write it
@@ -448,9 +458,7 @@ def says_no(now: Now, text: str, click: dict[str, Any]) -> bool:
         return True
     backs = [one for one in message.backs if one.decision or one.said or one.repo.casefold() in now.repos]  # else words such as `and/or`
     if any(one.decision for one in backs):
-        try:
-            asks.check_idents(now.engine.store)
-        except asks.UNREADABLE:  # it can name this go
+        if now.unlisted:  # it can name this go
             return True
     return any(its_go(now, one, click) for one in named_by(now, [click], backs))
 
@@ -510,7 +518,7 @@ def end_refused(engine: Engine) -> None:
 
 
 def unproven(engine: Engine, cfg: dict[str, Any], click: dict[str, Any], anywhere: bool = False) -> str:
-    """Why a click or a typed go doesn't count, or nothing. The line of a typed go must come after the hook ran, so no earlier message proves it. No later message of the person can be a no to it. With `anywhere`, the chat of this command doesn't matter."""
+    """Why a click or a typed go doesn't count, or nothing. The line of a typed go must come after the hook ran, so no earlier message proves it. No message of the person since then can be a no to it, whatever was typed again after that no. With `anywhere`, the chat of this command doesn't matter."""
     if click in engine.ended.values():
         return SAID_NO
     path, start, text, source = click.get("transcript"), click.get("start"), click.get("text"), click.get("source", "click")
@@ -526,15 +534,16 @@ def unproven(engine: Engine, cfg: dict[str, Any], click: dict[str, Any], anywher
         later = typed_after(Path(path), start)
     except OSError as failed:
         return f"its transcript can't be read: {failed}"
+    now = Now(engine, cfg)
+    if any(says_no(now, one, click) for one, _ in later):
+        return SAID_NO
     if source == TYPED:
         said = [hide(one) if human else "" for one, human in later]
         if text not in said:
             if any(f"\n{text}\n" in f"\n{one}\n" for one in said):  # Claude Code can join messages that waited, and says who sent none of them
                 return "it came with other words, and its transcript doesn't say who sent each part. Ask the person to type it again by itself"
             return "its transcript doesn't show that a person typed it"
-        later = later[len(said) - said[::-1].index(text) :]  # after the last time, as the same go can be typed again after a no
-    now = Now(engine, cfg)
-    return SAID_NO if any(says_no(now, one, click) for one, _ in later) else ""
+    return ""
 
 
 # A merge on typed goes
