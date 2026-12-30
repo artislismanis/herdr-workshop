@@ -2,7 +2,7 @@ Workshop broke your change one line at a time. It ran the tests of each line. No
 
 For each break, add a test that fails with it in. Lines that no test runs need a test that runs them. Where no test can tell, say why under `## Untested breaks` in your report. Say so where a break leaves the behaviour as it was. Each break comes to you once.
 
-Change production code where the break shows a fault, and nowhere else. Don't weaken a test. Write no script that breaks the code. Workshop runs its own again once you finish.
+Change production code where the break shows a fault, and nowhere else. Don't weaken a test. Never break the code by hand to try a test. Workshop does that again once you finish.
 
 <!-- workshop -->
 
