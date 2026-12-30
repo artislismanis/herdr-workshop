@@ -19,6 +19,7 @@ from cli_patch import cli_patch
 from fakes import send_as_shown
 from workshop import __main__ as cli, launch
 from workshop.engine_base import LATE_FINDINGS, PENDING, PR_BODY
+from workshop.engine_steps import SECURITY_NOTE
 from workshop.features import late_findings
 from workshop.finishing import finish_reply
 from workshop.followups import private_in
@@ -30,8 +31,52 @@ FIX, OLD = "c0ffee1234567890", "0dd0dd1234567890"
 FOUND = "### F1 blocking: the total is wrong\n\nIn `total.py:12`, a zero total divides.\n\n### F2 note: a name could be clearer\n\nOn `names.py:3`."
 ONE = "### F1 blocking: the total is wrong\n\nIn `total.py:12`."
 FIXED, KEPT = {"id": "F1", "commit": FIX[:8]}, {"id": "F2", "reason": "The name matches the page."}
+REFUSED = {"id": "F1", "reason": "The total is right."}
 SECRET, HOME = "ghp_" + "a1B2" * 9, "/home/someone/notes.txt"
 MADE_UP = "x9Kd83jf" + "Q0plMz72bV"
+DENIED = "curl https://example.test/x"
+SOUND = "The name matches the page"
+KINDS = ("blocking", "note", "needs you", "pre-existing")
+
+
+def generated(rand):
+    """A review's findings, the answers to them, and each finding with its answer. Good answers come up often, so that some runs settle."""
+    given, answers = [], []
+    for n in range(1, rand.randint(1, 3) + 1):
+        ident, kind = f"F{n}", rand.choice([*KINDS, "note", "note"])
+        summary = rand.choice(["the total is wrong"] * 6 + ["Security: anyone can log in", f"it reads {HOME}"])
+        answer = {"id": ident}
+        if rand.random() < 0.7:
+            answer["reason"] = rand.choice([f"{SOUND}."] * 8 + ["", "  ", ".", None, 7, [SOUND], HOME, SECRET, DENIED])
+        if rand.random() < 0.4:
+            answer["commit"] = rand.choice([FIX, FIX[:8]] * 3 + [OLD, "", None, "deadbeef", "the fix", 7, 0])
+        said = rand.random() < 0.9
+        answers += [answer] if said else []
+        given.append((ident, kind, summary, answer if said else {}))
+    return "\n\n".join(f"### {ident} {kind}: {summary}\n\nOn `a.py:3`." for ident, kind, summary, _ in given), answers, given
+
+
+def old_comment(engine, run):
+    """The comment as the code before 1747 built it."""
+
+    def line_of(finding, answer, commit, clean):
+        reason = answer["reason"] if isinstance(answer.get("reason"), str) else ""
+        summary, why = (" ".join(clean(text).split()).rstrip(".") for text in (finding["summary"], reason))
+        end = f"Fixed in {commit[:7]}." if commit else "It has no fix."
+        if SECURITY_NOTE.match(finding["summary"]):
+            return f"- A security fault. {end}"
+        name = f"- {finding['id']} ({finding['kind']})"
+        if private := private_in([finding["summary"], reason, f"{summary} {why}"]):
+            return f"{name}: left out, as its text looks to hold {private}. {end}"
+        if not commit:
+            end = f"No fix: {why[:late_findings.MOST]}." if why else "No fix: the commit given isn't one this run pushed." if answer.get("commit") else "No answer was recorded for it."
+        return f"{name}: {summary[:late_findings.MOST]}. {end}"
+
+    found = findings(f"## Findings\n\n{run.review_findings}")
+    said = late_findings.answers(engine.store.files(run) / LATE_FINDINGS)
+    lines = [line_of(f, said.get(f["id"], {}), late_findings.fixed_in(said.get(f["id"], {}).get("commit"), run.pushed_commits), lambda text: engine._scrub(run, text)) for f in found or []]
+    head = "A second AI review read this PR after it opened. This is what became of each finding."
+    return "\n".join([engine.mark + head, "", *(lines or ["- Workshop couldn't read the findings."]), *late_findings.by_hand_and_tests(engine.store.events(run))])
 
 
 class Gh:
@@ -235,7 +280,7 @@ class Hold(Late):
                 self.assertEqual((len(self.look()), self.now_().with_you), (1, False))
 
     def test_it_waits_for_you_with_a_finding_not_fixed_or_words_drafted(self):
-        for why, how in (("no fix", {"answers": (FIXED, KEPT), "found": FOUND}), ("a reply", {"replies": '[{"comment": 12, "reply": "Fixed"}]'}), ("a description with no copy of the first one", {})):
+        for why, how in (("no fix", {"answers": (REFUSED, KEPT), "found": FOUND}), ("a reply",{"replies": '[{"comment": 12, "reply": "Fixed"}]'}), ("a description with no copy of the first one", {})):
             with self.subTest(why):
                 self.doCleanups()
                 self.setUp()
@@ -243,6 +288,101 @@ class Hold(Late):
                     self.engine.store.files(self.other("reply-9")).joinpath(PR_BODY).write_text("New words")
                 self.ends(**how)
                 self.assertEqual((len(self.look()), self.now_().with_you, self.tick()), (1, True, []))
+
+    def test_each_finding_fixed_or_declined_with_a_reason_lets_the_run_settle_and_the_tick_merge(self):
+        for name, answers, found in (("each fixed", (FIXED,), ONE), ("a declined note", (FIXED, KEPT), FOUND)):
+            with self.subTest(name):
+                self.doCleanups()
+                self.setUp()
+                self.ends(answers, found)
+                self.assertEqual((len(self.look()), self.now_().findings_told, self.now_().findings_open, self.now_().with_you), (1, "settled", "", False))
+                self.assertEqual(self.tick(), [])
+                self.report(landing.CLEAN)
+                self.assertEqual(self.tick(), [(test_merge_by_tick.URL, FIX)])
+
+    def holds(self, held, *args, **how):
+        """The comment goes up, and the finding `held` still keeps the run and the merge."""
+        self.doCleanups()
+        self.setUp()
+        self.tools.denied_text = {"call": DENIED}
+        self.ends(*args, worktree=str(self.root), **how)
+        self.assertEqual((len(self.look()), self.now_().findings_told, self.now_().with_you, self.tick()), (1, "up", True, []))
+        self.assertTrue(self.now_().findings_open.startswith(f"### {held} "), self.now_().findings_open)
+
+    def test_a_finding_of_any_other_kind_holds_without_a_fix_even_with_a_reason(self):
+        for kind in ("blocking", "needs you", "pre-existing"):
+            with self.subTest(kind):
+                self.holds("F1", [REFUSED], f"### F1 {kind}: the total is wrong")
+
+    def test_a_note_with_no_answer_or_no_reason_to_show_holds(self):
+        for reason in (None, "", "  \n ", ".", " . ", 7, ["The name is fine."], {"why": "fine"}):
+            with self.subTest(reason=reason):
+                self.holds("F2", (FIXED, {"id": "F2", "reason": reason}), FOUND)
+        self.holds("F2", (FIXED,), FOUND)
+
+    def test_a_note_that_claims_a_commit_this_run_did_not_push_holds_beside_its_reason(self):
+        for claim in (OLD, "deadbeef", "the fix", " ", 7, 0, False, []):
+            with self.subTest(claim=claim):
+                self.holds("F2", (FIXED, KEPT | {"commit": claim}), FOUND)
+
+    def test_a_note_holds_where_the_comment_leaves_its_reason_out(self):
+        for why, summary, reason in (
+            ("security", "Security: anyone can log in", "Tokens rotate."),
+            ("a secret in the summary", f"it logs {SECRET}", "Fine."),
+            ("a home path in the reason", "a name could be clearer", f"It is in {HOME}"),
+            ("a denied command in the reason", "a name could be clearer", f"I ran {DENIED} and it passed."),
+        ):
+            with self.subTest(why):
+                self.holds("F2", (FIXED, {"id": "F2", "reason": reason}), f"{ONE}\n\n### F2 note: {summary}")
+
+    def test_findings_that_workshop_cannot_read_hold(self):
+        for found in ("### The total is wrong", "F1 note - the total is wrong"):
+            with self.subTest(found):
+                self.doCleanups()
+                self.setUp()
+                self.ends([REFUSED], found)
+                (text,) = self.look()
+                self.assertIn("Workshop couldn't read the findings.", text)
+                self.assertEqual((self.now_().findings_told, self.now_().findings_open, self.now_().with_you, self.tick()), ("up", found, True, []))
+
+    def test_a_run_settles_only_with_each_finding_fixed_or_declined_with_its_reason_in_the_comment(self):
+        """A rule that always holds: the code that builds the comment and settles the run."""
+        rand, outcomes = random.Random(1747), set()
+        self.ends()
+        self.tools.denied_text = {"call": DENIED}
+        for case in range(300):
+            found, answers, given = generated(rand)
+            run = self.now_()
+            run.review_findings, run.findings_told, run.findings_open, run.worktree = found, "owed", "", str(self.root)
+            self.engine.save(run)
+            (self.engine.store.files(run) / LATE_FINDINGS).write_text(json.dumps(answers))
+            self.gh.comments.clear()
+            late_findings.look(self.engine, self.cfg(), run)
+            (text,) = self.gh.comments
+            told = self.now_().findings_told
+            outcomes.add(told)
+            if told != "settled":
+                continue
+            for ident, kind, _, answer in given:
+                claim = answer.get("commit")
+                fixed = claim in (FIX, FIX[:8])
+                declined = kind == "note" and claim in (None, "") and f"- {ident} (note): the total is wrong. No fix: {SOUND}." in text.split("\n")
+                self.assertTrue(fixed or declined, (case, found, answers, text))
+        self.assertEqual(outcomes, {"up", "settled"})
+
+    def test_the_comment_reads_as_it_did_for_the_same_findings_and_answers(self):
+        """Old and new code agree: the text of the comment."""
+        rand = random.Random(1747)
+        self.ends()
+        self.tools.denied_text = {"call": DENIED}
+        run = self.now_()
+        run.worktree = str(self.root)
+        for case in range(300):
+            run.review_findings, answers, _ = generated(rand)
+            if rand.random() < 0.1:
+                run.review_findings = rand.choice(["### The total is wrong", "Nothing in the usual form"])
+            (self.engine.store.files(run) / LATE_FINDINGS).write_text(json.dumps(answers))
+            self.assertEqual(late_findings.comment(self.engine, run)[0], old_comment(self.engine, run), (case, run.review_findings, answers))
 
     def test_a_fix_that_waits_for_your_go_gets_its_comment_after_it(self):
         self.ends(draft=False)
@@ -291,7 +431,7 @@ class Retries(Late):
         self.assertEqual((len(self.later()), self.now_().owes_comment), (1, False))
 
     def test_a_kill_after_the_post_leaves_one_comment_and_the_next_tick_ends_the_hold(self):
-        self.ends()
+        self.ends((FIXED, KEPT), FOUND)
         with mock.patch.object(self.engine, "_told", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
             self.look()
         self.assertEqual((len(self.gh.comments), self.now_().owes_comment), (1, True))
@@ -330,7 +470,7 @@ class Rounds(Late):
         self.assertIn(f"the date is off. Fixed in {OLD[:7]}.", self.gh.comments[1])
 
     def test_the_next_run_gets_what_is_still_open_and_not_the_comment(self):
-        for answers, brings in (([FIXED, KEPT], ["F2 note"]), ([FIXED, {"id": "F2", "commit": FIX}], [])):
+        for answers, brings in (([REFUSED, KEPT], ["F1 blocking"]), ([FIXED], ["F2 note"]), ([FIXED, KEPT], []), ([FIXED, {"id": "F2", "commit": FIX}], [])):
             with self.subTest(brings):
                 self.doCleanups()
                 self.setUp()
@@ -358,7 +498,7 @@ class NoSecret(unittest.TestCase):
         for case in range(2000):
             path.write_text(json.dumps([{"id": rand.choice(["F1", words()]), "reason": rand.choice([words(), None, [words()]]), "commit": rand.choice([FIX, words(), None])}]))
             answer = late_findings.answers(path).get("F1", {})
-            line = late_findings.line_of({"id": "F1", "kind": "note", "summary": words().replace("\n", " ")}, answer, late_findings.fixed_in(answer.get("commit"), [FIX]))
+            line, _ = late_findings.line_of({"id": "F1", "kind": "note", "summary": words().replace("\n", " ")}, answer, late_findings.fixed_in(answer.get("commit"), [FIX]))
             self.assertEqual((private_in([line]), line.count("\n")), ("", 0), (case, line))
 
 
@@ -416,11 +556,12 @@ class Draft(Drafted):
         self.assertEqual((self.posted, order, self.now_().with_you, self.now_().replied), ([(BEGUN, NEW)], ["pr_body_updated", "second_ai_review"], False, False))
         self.assertEqual([e["sent_by"] for e in self.kinds("pr_body_updated")], ["tick"])
 
-    def test_a_reply_with_findings_and_a_draft_goes_from_its_push_to_the_merge_with_no_go(self):
+    def test_a_reply_with_a_fix_a_declined_note_and_a_draft_goes_from_its_push_to_the_merge_with_no_go(self):
         seen, write = [], self.tools.edit_pr_body
         self.tools.edit_pr_body = lambda *args: (seen.append((len(self.gh.comments), self.started())), write(*args))
-        self.drafts(found=ONE, answers=(FIXED,))
-        self.look()
+        self.drafts(found=FOUND, answers=(FIXED, KEPT))
+        (text,) = self.look()
+        self.assertIn(f"- F1 (blocking): the total is wrong. Fixed in {FIX[:7]}.\n- F2 (note): a name could be clearer. No fix: {SOUND}.", text)
         self.assertEqual((seen, self.started(), self.tick()), ([(1, 0)], 1, []))
         self.report(landing.CLEAN)
         self.assertEqual((self.tick(), len(self.gh.comments), self.started(), self.kinds("replied")), ([(test_merge_by_tick.URL, FIX)], 1, 1, []))
@@ -485,7 +626,7 @@ class Draft(Drafted):
 
         for why, how, after in (
             ("a reply waits", {"replies": ASKED}, lambda: None),
-            ("a finding has no fix", {"answers": (FIXED, KEPT), "found": FOUND}, lambda: None),
+            ("a finding has no fix", {"answers": (REFUSED, KEPT), "found": FOUND}, lambda: None),
             ("isn't pushed", {}, lambda: left(worktree=str(self.root)) or setattr(self.tools, "changed", [" M a.py"])),
             ("isn't pushed", {}, lambda: left(push_waits="The PR isn't a draft.")),
             ("isn't pushed", {}, lambda: left(left_unpushed=1)),
@@ -626,7 +767,7 @@ class Draft(Drafted):
 
     def test_the_log_names_all_that_waits_where_the_run_drafted_no_description(self):
         reply, finding, push = "a reply waits for your go", "a finding has no fix", "a fix in it isn't pushed"
-        open_finding = {"answers": (FIXED, KEPT), "found": FOUND}
+        open_finding = {"answers": (REFUSED, KEPT), "found": FOUND}
         for how, unpushed, named in (
             (open_finding, 0, [finding]),
             ({"replies": ASKED}, 0, [reply]),
