@@ -1,4 +1,5 @@
 import isolation  # noqa: F401
+import random
 import sys
 import unittest
 from pathlib import Path
@@ -35,6 +36,24 @@ class Comment(unittest.TestCase):
         run = self.land("None.")
         said = (self.engine.store.files(run) / "release.md").read_text()
         self.assertEqual((run.current["id"], "- Refresh the data" in said, "- Run the backfill" in said, "Ship it." in said), ("release", True, True, False))
+
+    def test_on_many_made_up_work_items_only_the_description_starts_a_live_check(self):
+        rng = random.Random(1509)
+        steps = "Why.\n\n## Release steps\n\n"
+        starts = {f"{steps}- Do x": [], f"{steps}None.": [], f"{steps}- Do x\n```\nmake": [], f"{base.LINE}\n\n{steps}- Do x": [], "": [], f"{steps}{base.LINE}": [2.5]}
+        others = ("Ship it.", "{}", "## Release steps\n\n{}", "First.\n\n# Release steps\n\n{}", "```\n{}", "```\nmake\n```\n## Release steps\n\n{}")
+        for case in range(120):
+            other = lambda: rng.choice(others).format(rng.choice((base.LINE, base.LINE.replace("$2.50", "$1.25"))))  # noqa: E731
+            description, texts, files = rng.choice(list(starts)), [other() for _ in range(rng.randrange(3))], [other() for _ in range(rng.randrange(3))]
+            self.setUp()
+            if rng.random() < 0.5:
+                steers.GitHub(*map(steers.said, texts), body=description).patched(self)
+                self.source.get = steers.github_source().get
+            else:
+                attached = [steers.attached(name, "me", text) for name, text in zip(("design.md", "requirements.md"), files)]
+                self.source.get = steers.Jira(*map(steers.remark, texts), body=description, files=attached).source(self).get
+            self.land(rng.choice(("None.", base.LINE, base.LINE.replace("$2.50", "$1.25"))))
+            self.assertEqual([e["budget"] for e in self.events("live_check")], starts[description], (case, description, texts, files))
 
     def test_a_live_check_line_in_a_file_attached_to_the_work_item_starts_nothing(self):
         description = "Do it.\n\n## Release steps\n\n- Refresh the data"

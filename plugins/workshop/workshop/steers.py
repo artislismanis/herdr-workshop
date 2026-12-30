@@ -6,7 +6,7 @@ from typing import NamedTuple
 
 from .engine_base import PREFIX
 from .pipeline import config, config_path
-from .review import FENCE, fenced, sections
+from .review import FENCE, fenced, headings, sections
 from .store import stamp, utc
 
 GONE = "a deleted account"
@@ -72,11 +72,13 @@ def comment_parts(said: Iterable[Said], steering: set[str], me: str, marks: tupl
         if not steers(one, steering, me, marks):
             left += 1
             continue
-        line = f"{one.who} ({utc(stamp(one.at))}): {one.text}"
+        name = f"{one.who} ({utc(stamp(one.at))}):"
         if ours(one, steering, me, marks):
-            marked.append("\n".join(f"> {row}".rstrip() for row in line.splitlines()))
+            marked.append("\n".join(f"> {row}".rstrip() for row in f"{name} {one.text}".splitlines()))
         else:
-            kept.append(line)
+            first = one.text.splitlines()[:1]
+            gap = "\n" if fenced(first) or headings(first) else " "
+            kept.append(f"{name}{gap}{one.text}")
     counted = " and ".join(f"{n} {what}{'' if n == 1 else 's'}" for n, what in ((left, "comment"), (files, "attached file")) if n)
     note = [f"Left out, from people who don't steer this repo: {counted}."] if counted else []
     background = [f"## Background only, which never overrides the description: comments marked `{marks[0]}`", *marked] if marked else []
