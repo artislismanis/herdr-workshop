@@ -1,0 +1,58 @@
+# Breaking the code to test the tests
+
+On a high-risk run, one script breaks the changed code, one break at a time. It then runs the tests of the broken line. A break that no test notices shows a weak test. The script calls no model. `ai-review` and `security` read its report.
+
+It starts as `qa` starts, once for each state of the files. The first review waits for it. The report is `breaks.md` in the [run folder](../../../../docs/reference/run-files.md#run-files).
+
+## The breaks
+
+- The script takes a check out. An `if` never passes, a `raise` goes or a call on its own line goes.
+- It loosens a condition. It drops a part of an `and` or `or`, moves a limit or flips `return True`.
+- It makes a function do nothing.
+- It takes a row out of a data file that Python tests read.
+
+It breaks Python code and data files. For other code, such as shell, the report says "not tried". It leaves tests, docs and prompts alone. A changed Python statement that no test runs counts as not noticed. A changed line of any other shape, such as a constant, gets no break.
+
+## What it runs
+
+The script runs the changed test files. It adds those whose names or imports match the changed code, up to 100 in all. The report lists each one. Any other test file counts for nothing.
+
+First it records which tests run which lines, in child processes too. Then it runs those tests on each break. A test that fails with nothing broken never counts. If a break makes the tests hang, they noticed it.
+
+For Python test files, the commands come from the `touched` table of the repo. Where that names none, the script uses `python3 -m pytest`. A repo with no Python test file gets a report with nothing tried.
+
+## The time limit
+
+The test runs take cores from the [pool of `workshop suite`](../../../../docs/reference/commands.md). A waiting `qa` gets its own first. Lines with the fewest tests go first. At the limit, the report lists the rest as not tried.
+
+```toml
+[repos.shop]
+break_minutes = 15   # the default, and 0 turns it off
+```
+
+The clock starts as the script gets its first core. Recording gets half the time at most. Where a test file is cut off, a line with no other test is not tried.
+
+## A break that no test notices
+
+The run goes back to `build` before the reviews start. The builder adds a test, or says why no test can tell. Each break goes back once. Breaks send a run back twice at most.
+
+After that, the break stays in the report and the run goes on. Such a send-back starts no [fresh read](fresh_read.md).
+
+A later round makes the breaks again. It skips one that a test noticed, where its lines stay the same.
+
+## What can go wrong
+
+Each test run gets a copy of the files, with no remote. It gets an empty `HOME`, and no token in its environment. The copy holds no hidden acceptance test.
+
+A broken check can still do harm, as the tests run as you. A test can then stop a process of yours. It can also read or write files outside the copy. An empty `HOME` stops neither.
+
+Where the script fails, the run goes on. The report says why, and so does the `breaks` event. The output of the script is in `breaks.log`, with the [records](../../../../docs/reference/run-files.md#records).
+
+## By hand
+
+Run this from `plugins/workshop` in a checkout of workshop:
+
+```bash
+python3 -c 'import sys; from workshop.breaking import main; sys.exit(main(sys.argv[1:]))' <base> <commit> \
+    --repo <path> --command 'tests/test_*.py=python3 -m pytest {files}'
+```

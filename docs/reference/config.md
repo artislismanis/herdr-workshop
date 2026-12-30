@@ -80,6 +80,7 @@ One table for each repo. Workshop and the board call the repo by `<name>`.
 | `overlap_waits_for` | If two work items share a file, the next one waits for the `pr` or the `merge` | `"pr"` |
 | `never_holds` | Files and parts that never make a work item wait | `[]` |
 | `qa_minutes` | How long `qa` may take | the limit of the step, else `45` |
+| `break_minutes` | How long the script that [breaks the changed code](../../plugins/workshop/workshop/features/breaks.md) of a high-risk run may take. `0` turns it off | `15` |
 | `flaky_checks` | Checks to run once more before the builder looks | `[]` |
 | `test_runners` | More commands that run tests here, such as `["npx jest", "go test"]`. A hook [refuses an agent each one](safety.md#an-agents-test-commands) outside `workshop suite` | `[]` |
 | `merge` | `"admin"` lets you merge a PR with no review | off |

@@ -17,12 +17,13 @@ from ..review import finding_blocks, findings
 from ..shell import ToolError
 from ..store import Run
 from ..tools import claude_reply, launch_profile, reviewer_settings
+from . import breaks
 
 STEP = "ai-review"
 FIRST = "reviewer-1"  # the step's own agent
 OUT = "panel.json"
 # What a reviewer is given of the run's folder. No report of a reviewer is one of them.
-INPUTS = ("work-item.md", "tasks.md", "answers.md", "context.md", "feedback.md", "qa.md", "evidence.md", "departures.md", "standards.md", "rubric.md", "pack-*.txt")
+INPUTS = ("work-item.md", "tasks.md", "answers.md", "context.md", "feedback.md", "qa.md", "evidence.md", "departures.md", "standards.md", "rubric.md", "breaks.md", "pack-*.txt")
 SAID = re.compile(r"(P\d+) \| (KEEP|DROP|SAME P\d+) \| (\S.*)")
 
 
@@ -68,6 +69,8 @@ def _prompt(engine: Engine, run: Run, step: dict[str, Any], inputs: Path) -> str
     mine = {"id": "panel", "interactive": True} | {key: step[key] for key in ("rubric",) if key in step}
     fills = {"{run}": str(inputs), "{from}": run.panel["since"], "{standards}": str(inputs / "standards.md"), "{rubric}": str(inputs / "rubric.md")}
     text = step_prompt(run, mine, "\n\n".join(part for part in parts if part), fills)
+    if (inputs / breaks.REPORT).exists():
+        text += f"\n\n{breaks.told(inputs / breaks.REPORT)}"
     return text + "".join(pack_note(str(path)) for path in sorted(inputs.glob("pack-*.txt"))) + "\n"
 
 

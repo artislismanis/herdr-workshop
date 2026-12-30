@@ -331,6 +331,7 @@ token = ""                    # an API token from id.atlassian.com. JIRA_TOKEN i
 #                             # folder. ** crosses folders and * stays in one name. docs/reference/commands.md#json-output
 # qa_minutes = 90             # default: the qa step's minutes, else 45. Past it qa is stopped and runs once more,
 #                             # then the run waits for you. A qa that changed files waits at once
+# break_minutes = 15          # how long the script that breaks the changed code of a high-risk run may take. 0 turns it off
 # flaky_checks = ["e2e-nightly"]
 #                             # default: none. Checks rerun once, by their name in gh pr checks, before
 #                             # the builder looks for a cause. GitHub Actions only

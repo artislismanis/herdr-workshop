@@ -1,0 +1,239 @@
+"""The engine's side of the script that breaks each changed line: features/breaks.md."""
+
+import isolation  # noqa: F401
+import json
+import random
+import shlex
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from workshop import breaking  # noqa: E402
+from workshop.features import breaks  # noqa: E402
+from fakes import Case, to_draft  # noqa: E402
+
+COMMANDS = {"qa": "make check", "touched": {"tests/test_*.py": "pytest {files}"}}
+
+
+class Breaks(Case):
+    def setUp(self):
+        super().setUp()
+        self.tools.tree = "tree1"
+        self.tools.listed = lambda work, pattern: []  # no test file, so `touched` adds nothing to qa
+
+    def to_review(self, cell="M-high", pipeline=None):
+        """Runs as far as qa, which is then under way."""
+        run = self.engine.start("repo", "DE-1", self.root, "main", pipeline or to_draft("ci"), self.source, commands=COMMANDS, cell=cell)
+        for _ in range(4):
+            if run.current["id"] == "qa":
+                break
+            done = run.current["id"]
+            run = self.finish_agent(run, run.step_agent or run.agent, done, "VERDICT: READY\n" if done == "tasks" else "done")
+        self.assertEqual((run.current["id"], run.phase), ("qa", "prompted"))
+        return run
+
+    def scripts(self):
+        return [command for command in self.tools.commands if "workshop.breaking" in str(command)]
+
+    def qa(self, run, code=0):
+        self.engine.store.record(run, "qa.exit").write_text(f"{code}\n")
+        return self.engine.advance(run)
+
+    def script_done(self, run, *missed, noticed=("n1",)):
+        """The script saves its results and ends."""
+        records = self.records()
+        job = json.loads((records / "breaks-job.json").read_text(encoding="utf-8"))
+        found = [breaking.Break("calc.py", n, f"break {key}", key, outcome, "", ["tests/test_calc.py::test_one"]) for n, (key, outcome) in enumerate([*((key, breaking.MISSED) for key in missed), *((key, breaking.NOTICED) for key in noticed)], 1)]
+        (records / "breaks-next.json").write_text(breaking.saved(found, base=job["base"], tree=job["tree"], finished=True), encoding="utf-8")
+        (records / "breaks.exit").write_text("0\n")
+        return self.engine.advance(run)
+
+    def prompts(self, step):
+        return [path.read_text(encoding="utf-8") for path in sorted(self.kept().glob(f"prompt-{step}-*.md"), key=lambda path: int(path.stem.rpartition("-")[2]))]
+
+    def report(self):
+        return (self.kept() / "breaks.md").read_text(encoding="utf-8")
+
+
+class Starting(Breaks):
+    def test_it_starts_as_qa_starts_and_a_second_look_starts_nothing(self):
+        run = self.to_review()
+        self.assertEqual(len(self.scripts()), 1)
+        self.assertIn("make check", str(self.tools.commands[-2]))
+        self.assertEqual(run.command_pid, 4242)  # qa is still the step's command
+        self.engine.advance(run)
+        self.assertEqual(len(self.scripts()), 1)
+
+    def test_the_job_names_the_tree_the_base_and_no_hidden_test(self):
+        hidden = self.kept() / "hidden-tests" / "tree" / "tests" / "test_secret.py"
+        hidden.parent.mkdir(parents=True)
+        hidden.write_text("x", encoding="utf-8")
+        self.to_review()
+        written = (self.records() / "breaks-job.json").read_text(encoding="utf-8")
+        job = json.loads(written)
+        self.assertEqual((job["tree"], job["base"], job["minutes"], job["commands"]), ("tree1", "abc123", 15, COMMANDS["touched"]))
+        self.assertEqual(job["hidden"], str(self.kept() / "hidden-tests" / "tree"))
+        self.assertNotIn("test_secret", written)
+
+    def test_the_command_it_starts_runs_the_script(self):
+        self.to_review()
+        with tempfile.TemporaryDirectory() as folder:
+            repo = Path(folder) / "repo"
+            repo.mkdir()
+            git = lambda *args: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=repo, check=True, capture_output=True, text=True).stdout.strip()
+            git("init", "-q")
+            git("commit", "-q", "--allow-empty", "-m", "base")
+            job = {"repo": str(repo), "base": git("rev-parse", "HEAD"), "tree": git("rev-parse", "HEAD^{tree}"), "work": f"{folder}/work", "out": f"{folder}/out.json", "minutes": 1}
+            (self.records() / "breaks-job.json").write_text(json.dumps(job), encoding="utf-8")
+            done = subprocess.run(shlex.split(self.scripts()[0]), cwd=folder, capture_output=True, text=True, timeout=60)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertTrue(breaking.load(Path(folder) / "out.json")[0]["finished"])
+
+    def test_a_second_start_on_the_same_files_starts_nothing(self):
+        run = self.to_review()
+        random_, last = random.Random(1470), "tree1"
+        for _ in range(200):
+            tree = f"tree{random_.randint(1, 4)}"
+            if random_.random() < 0.3:
+                self.script_done(run)
+                run.breaks["state"] = "done"
+            before, report = len(self.scripts()), run.breaks.get("tree")
+            breaks.start(self.engine, run, tree)
+            breaks.start(self.engine, run, tree)
+            self.assertEqual(len(self.scripts()) - before, int(tree != last), (tree, last, report))
+            last = tree
+
+    def test_a_run_at_medium_risk_starts_no_script(self):
+        run = self.to_review("M-medium")
+        run = self.qa(run)
+        self.assertEqual(self.scripts(), [])
+        self.assertTrue(self.prompts("ai-review"))
+        self.assertNotIn("Which tests notice", self.prompts("ai-review")[0])
+
+    def test_zero_minutes_turns_it_off(self):
+        with mock.patch.object(breaks, "config", lambda: {"repos": {"repo": {"break_minutes": 0}}}):
+            self.qa(self.to_review())
+        self.assertEqual(self.scripts(), [])
+        self.assertTrue(self.prompts("ai-review"))
+
+    def test_a_time_limit_that_is_no_whole_number_is_refused(self):
+        for value in (-1, 1.5, "15", True):
+            self.assertIn("repos.repo.break_minutes", breaks.check_config({"repos": {"repo": {"break_minutes": value}}}), value)
+        for value in (0, 15):
+            self.assertEqual(breaks.check_config({"repos": {"repo": {"break_minutes": value}}}), "")
+
+
+class Waiting(Breaks):
+    def test_the_first_review_waits_for_the_script(self):
+        run = self.qa(self.to_review())
+        self.assertEqual((run.current["id"], run.phase, run.stands), ("ai-review", "", "working"))
+        run = self.engine.advance(run)
+        self.assertEqual(self.prompts("ai-review"), [])
+        run = self.script_done(run)
+        self.assertEqual(run.phase, "prompted")
+        self.assertIn(f"Read `{self.kept() / 'breaks.md'}`", self.prompts("ai-review")[0])
+        self.assertIn("`calc.py:1` break n1.", self.report())
+
+    def test_waiting_for_a_core_counts_for_nothing_and_past_the_limit_it_is_stopped(self):
+        run = self.qa(self.to_review())
+        self.now += 2 * 3600
+        run = self.engine.advance(run)
+        self.assertEqual((self.prompts("ai-review"), self.tools.stopped), ([], []))
+        (self.records() / "breaks.started").write_text(str(self.now), encoding="utf-8")
+        self.now += 15 * 60
+        run = self.engine.advance(run)
+        self.assertEqual(self.prompts("ai-review"), [])
+        self.now += breaks.GRACE + 1
+        self.engine.advance(run)
+        self.assertEqual(self.tools.stopped, [4242])
+        self.assertTrue(self.prompts("ai-review"))
+        self.assertIn("Nothing was tried.", self.report())
+
+    def test_a_script_that_died_holds_no_run_and_the_log_says_why(self):
+        run = self.to_review()
+        self.tools.dead = {4242}
+        (self.records() / "breaks-next.json").write_text("{", encoding="utf-8")
+        self.qa(run)
+        self.assertTrue(self.prompts("ai-review"))
+        event = [one for one in self.engine.store.history() if one["type"] == "breaks"][-1]
+        self.assertIn("The script saved no result. breaks-next.json can't be read", event["reason"])
+
+    def test_results_of_another_tree_never_count(self):
+        run = self.qa(self.to_review())
+        (self.records() / "breaks-next.json").write_text(breaking.saved([breaking.Break("calc.py", 1, "old", "k", breaking.MISSED)], tree="other"), encoding="utf-8")
+        (self.records() / "breaks.exit").write_text("0\n")
+        self.engine.advance(run)
+        self.assertNotIn("old", self.report())
+        self.assertEqual(self.prompts("build")[1:], [])
+
+    def test_a_script_that_cannot_start_holds_no_run(self):
+        def start(command, *args, **kwargs):
+            if "workshop.breaking" in str(command):
+                raise OSError("no memory")
+            return type(self.tools).start_command(self.tools, command, *args, **kwargs)
+
+        with mock.patch.object(self.tools, "start_command", start):
+            self.qa(self.to_review())
+        self.assertIn("The script didn't start: no memory.", self.report())
+        self.assertTrue(self.prompts("ai-review"))
+
+    def test_a_qa_that_fails_stops_the_script_and_the_next_qa_starts_a_new_one(self):
+        run = self.to_review()
+        run = self.qa(run, 1)
+        self.assertEqual(self.tools.stopped, [4242])
+        self.tools.tree = "tree2"
+        run = self.finish_agent(run, run.step_agent, "build")
+        self.assertEqual(run.current["id"], "qa")
+        self.assertEqual(len(self.scripts()), 2)
+        self.assertEqual(json.loads((self.records() / "breaks-job.json").read_text())["tree"], "tree2")
+
+
+class SecondRead(Breaks):
+    def test_security_reads_the_report_ai_review_read_and_starts_no_script(self):
+        run = self.script_done(self.qa(self.to_review()))
+        run.reads = {"ai-review": ["tree1", "PASS"]}
+        self.tools.tree = "tree2"  # a review left a file behind
+        self.assertFalse(breaks.holds(self.engine, run, {"id": "security", "kind": "agent"}))
+        self.assertEqual(len(self.scripts()), 1)
+
+
+class SendingBack(Breaks):
+    def again(self, run, tree, *missed):
+        """The builder's fix, then qa and the script on the files it left."""
+        self.tools.tree = tree
+        run = self.finish_agent(run, run.step_agent, "build")
+        return self.script_done(self.qa(run), *missed)
+
+    def test_an_unnoticed_break_goes_to_build_before_the_review_starts(self):
+        run = self.script_done(self.qa(self.to_review()), "k1")
+        self.assertEqual(run.current["id"], "build")
+        self.assertEqual(self.prompts("ai-review"), [])
+        self.assertIn(f"Read `## Not noticed` in `{self.kept()}/breaks.md`", self.prompts("build")[-1])
+
+    def test_each_break_goes_back_once_and_the_run_goes_on(self):
+        run = self.script_done(self.qa(self.to_review()), "k1")
+        run = self.again(run, "tree2", "k1")
+        self.assertEqual((run.current["id"], run.stands), ("ai-review", "working"))
+        self.assertIn("break k1", self.report())
+        self.assertEqual(len(self.prompts("build")), 2)
+
+    def test_new_breaks_from_each_fix_cannot_loop_it(self):
+        run = self.script_done(self.qa(self.to_review()), "k1")
+        run = self.again(run, "tree2", "k2")
+        self.assertEqual(run.current["id"], "build")
+        run = self.again(run, "tree3", "k3")
+        self.assertEqual((run.current["id"], run.stands), ("ai-review", "working"))
+        self.assertEqual(len(self.prompts("build")), 3)
+
+    def test_it_takes_no_round_from_the_review(self):
+        run = self.script_done(self.qa(self.to_review()), "k1")
+        self.assertEqual(run.loops.get("ai-review", 0), 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

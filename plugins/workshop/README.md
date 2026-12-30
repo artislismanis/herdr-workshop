@@ -44,6 +44,7 @@ Each run gives its agent a folder of its own under `~/.local/state/workshop/runs
 | [When two plans clash](workshop/features/plan_clash.md) | The plans it compares · Who picks the rule · A new pair of rules is a new clash · What counts as high · The log |
 | [Overlap log](workshop/features/overlap_log.md) | What counts as shared · Figures in `workshop stats` · What it misses |
 | [The reviewer panel](workshop/features/panel.md) | `reviewers` and `reviewer_models` |
+| [Breaking the code to test the tests](workshop/features/breaks.md) | The breaks · What it runs · The time limit · A break no test notices · What can go wrong |
 | [What focus says](workshop/features/focus.md) | `workshop focus` and the `[focus]` settings |
 | [The order of the queue](workshop/features/queue_order.md) | How to add a link · Which starts first · What holds a work item · The text of a wait · Reading the links |
 | [The list for the night](workshop/features/tonight.md) | `workshop needs-you --tonight` · Steps that need you · Work items in the queue · What it can't see |
