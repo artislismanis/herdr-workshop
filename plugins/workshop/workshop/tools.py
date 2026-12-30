@@ -48,6 +48,7 @@ HANDED_STOP: ContextVar[str] = ContextVar("handed_stop", default="")  # each thr
 REVIEW_WAIT = 40  # half-second checks while hunk starts
 PREFLIGHT_SECONDS = 120  # a login check that takes longer is waiting for someone to sign in
 KILL_GRACE = 30  # seconds a stopped command has to clean up before it's killed
+MOST_GRACE = 300  # the longest a caller may ask for, as a helper that waits it out holds the worktree
 # Wakes workshop once a command is past its limit. The finished file counts too, as an exited wrapper nobody has waited for still answers kill -0.
 WATCH = 'while kill -0 "$1" 2>/dev/null && [ ! -e "$2" ]; do [ "$(date +%s)" -ge "$3" ] && { sh -c "$4" >/dev/null 2>&1; exit; }; sleep 1; done'
 # The same for a command that waits in a line first: $3 is its limit, counted from the time in $5 once that is written.
@@ -3062,8 +3063,10 @@ class Tools:
         """Runs workshop with another config and state, as a live check keeps its own."""
         return run(str(Path(__file__).resolve().parent.parent / "bin" / "workshop"), *argv, env=os.environ | env, timeout=600)
 
-    def stop_command(self, pid: int, grace: float = KILL_GRACE, started: str = "") -> None:
+    def stop_command(self, pid: int, grace: float = KILL_GRACE, *, started: str = "") -> None:
         """Asks the command to stop, and kills whatever of it is left after the grace, which gives a trap time to clean up. A number that went to another process is left alone."""
+        if not grace <= MOST_GRACE:  # `not <=`, so that nan is refused too
+            raise ValueError(f"a stopped command gets at most {MOST_GRACE} seconds to clean up, not {grace}")
         if transcripts.another(pid, started):
             return
         try:

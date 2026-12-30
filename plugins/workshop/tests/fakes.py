@@ -373,7 +373,7 @@ class FakeTools:
         self.running_started.append((pid, started))
         return pid not in self.dead
 
-    def stop_command(self, pid, grace=0, started=""):
+    def stop_command(self, pid, grace=0, *, started=""):
         self.stopped.append(pid)
         self.stopped_started.append(started)
 

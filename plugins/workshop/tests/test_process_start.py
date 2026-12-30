@@ -239,11 +239,39 @@ class NeverTaken(unittest.TestCase):
             same = not (saved and now and saved != now)
             with mock.patch.object(transcripts, "started", return_value=now), mock.patch("os.kill"), mock.patch("os.killpg") as signalled, mock.patch("subprocess.Popen") as later, mock.patch("time.sleep"):
                 self.assertEqual(tools.running(99, saved), same, (saved, now))
-                tools.stop_command(99, 1, saved)
+                tools.stop_command(99, 1, started=saved)
                 self.assertEqual((signalled.called, later.called), (same, same), (saved, now))
                 signalled.reset_mock()
                 workshop_tools.kill_after(99, 1, saved)
                 self.assertEqual(signalled.called, same, (saved, now))
+
+
+class Grace(unittest.TestCase):
+    def stopped(self, *given, **how):
+        """The signals sent and the helpers started, with no real process touched."""
+        with mock.patch("os.killpg") as signalled, mock.patch("subprocess.Popen") as later:
+            try:
+                Tools().stop_command(99, *given, **how)
+            except ValueError:
+                self.assertEqual((signalled.called, later.called), (False, False), given)
+                return None
+        return [float(call.args[0][-2]) for call in later.call_args_list]
+
+    def test_a_grace_over_five_minutes_is_refused_before_anything_is_done(self):
+        self.assertEqual(self.stopped(300), [300.0])
+        for grace in (300.001, 301, 10**9, float("inf"), float("nan")):
+            with self.subTest(grace=grace):
+                self.assertIsNone(self.stopped(grace))
+
+    def test_no_helper_ever_waits_over_five_minutes(self):
+        made = random.Random(1760)
+        for _ in range(500):
+            grace = made.choice([made.uniform(0, 600), made.randrange(10**12), 300])
+            self.assertEqual(self.stopped(grace), [float(grace)] if grace <= 300 else None, grace)
+
+    def test_the_start_time_is_taken_by_name_alone(self):
+        with self.assertRaises(TypeError):
+            self.stopped(1, "12345")
 
 
 class Proof(Proving):
