@@ -10,7 +10,7 @@ Each entry is a full path or starts with `~/`. It is a top-level key. Leaving a 
 
 Each agent of a run gets the list as `claudeMdExcludes`. Workshop also writes it to the local settings of the worktree. A resumed agent reads it there. Workshop keeps your own entries. It drops its own when it hands the worktree to you.
 
-The Principal chat, lead chats and `workshop talk` load every file. A talk in the worktree of a run skips the local settings. Workshop passes it what it wrote there, less the files on the list. Claude Code then skips `CLAUDE.local.md` too, so workshop asks the talk to read it.
+The Principal chat, lead chats and `workshop talk` load every file. [A trial](short_start.md) can leave the files on the list out of the Principal chat. A talk in the worktree of a run skips the local settings. Workshop passes it what it wrote there, less the files on the list. Claude Code then skips `CLAUDE.local.md` too, so workshop asks the talk to read it.
 
 You can open a session by hand in that worktree. Before the handover, it leaves the files out.
 

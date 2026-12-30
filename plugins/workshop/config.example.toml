@@ -28,7 +28,7 @@
 # herdr_socket = "~/.config/herdr/herdr.sock"  # the herdr server workshop lives on: `herdr session list` prints a named session's path. Change it only with no run in progress, as the new server doesn't know their agents. Never taken from HERDR_SOCKET_PATH, and doctor warns when it differs from the shell's
 # prompt_minutes = 10         # an agent at a prompt in its pane this long stops the run for you
 # stall_minutes = 45          # a working agent with no new commit this long gets a stalled mark on the board. It never stops the run
-# agents_skip_memory = ["~/MASTER_PROMPT.md"]  # memory files that agents of a run leave out. Their @ imports go too. Full paths, or paths that start with ~/. The Principal, lead chats and `workshop talk` still load them
+# agents_skip_memory = ["~/MASTER_PROMPT.md"]  # memory files that agents of a run leave out. Their @ imports go too. Full paths, or paths that start with ~/. The Principal, lead chats and `workshop talk` still load them. `[principal] short_start_trial` leaves them out of the Principal chat in turn
 
 
 # ══ 1. Required ══════════════════════════════════════════════════════════════════════════════════
@@ -285,6 +285,7 @@ token = ""                    # an API token from id.atlassian.com. JIRA_TOKEN i
 # block_questions = true      # no question dialog in the Principal while a run is live. An open one stops the tab. false allows it
 # remote_control = false      # true starts the Principal with Remote Control on, so you can reach it from a phone
 # first_use_trial = false     # true takes turns between the first-use hook and a lighter one: workshop/features/first_use_trial.md
+# short_start_trial = false   # true takes turns between the start of the Principal chat and a shorter one: workshop/features/short_start.md
 
 # ── Live checks ──────────────────────────────────────────────────────────────────────────────────
 # A release step of the form: - Live check: `<recipe>` on `<repo>`, $<budget>, with `stack = true`

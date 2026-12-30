@@ -9,7 +9,7 @@
 | Its `Breaks:` line names something, or is missing | It becomes `blocking`. No test runs |
 | It has a work item from an earlier check | It keeps its label and that work item |
 | Its test passes where the branch began and fails on the branch | It becomes `blocking` |
-| Its test fails on both sides for the reason in the finding | It keeps its label and gets [a work item](#the-work-item-for-an-old-fault), or [a draft](#an-old-security-fault-in-a-public-repo-gets-a-draft) |
+| Its test fails on both sides for the reason in the finding | It keeps its label and gets [a work item](#the-work-item-for-an-old-fault). A [security fault in a public repo](#an-old-security-fault-in-a-public-repo-gets-a-draft) gets a draft instead. So does any fault in [a run on an old fault](#a-run-on-an-old-fault-files-no-new-work-item) |
 | None of these | [`git blame`](#three-answers-old-touched-or-unchecked) decides |
 
 A prompt of your own may not ask for the `Breaks:` line. Its findings then get `git blame` alone.
@@ -69,6 +69,7 @@ These make the finding `blocking`, and `check_failed` says why:
 - Workshop can't file with the tracker or read its open work items
 - The text the model wrote for the work item can't be used
 - The run is on a PR, and workshop can't trace it to a single delivery run
+- Workshop can't read the work item of the run
 
 Workshop tries once a round. The PR text lists each work item under `## Old faults`, in a fold. The title says how many there are. The handover gives it beside the finding. After the merge, that finding gets no follow-up work item.
 
@@ -76,13 +77,39 @@ In a public repo, the PR text leaves out the title of a linked work item. The tr
 
 Workshop looks for the fault in all open work items, claimed ones too. A `command` source stops listing a work item once a run claims it. Workshop keeps its own copy, and finds the work item there until it closes it.
 
+## A run on an old fault files no new work item
+
+A run can work on a work item that workshop filed for an old fault. If its reviews find another one, workshop files and links no work item for that. Each fix would otherwise file more work items without end.
+
+The finding keeps its label, and a line under it says so. After the merge, workshop drafts [a follow-up](../../../../docs/reference/operator.md#follow-up-work-items). You choose whether to file it.
+
+Workshop knows such a work item by the mark in its description. The mark is a line of its own: `Workshop's mark for this fault:` and a code of 12 characters. Never change those words, as open work items already hold them. A mark in a comment or within a sentence doesn't count.
+
+A run on a PR goes by the work item of that PR. The follow-up for a fault it finds is listed under that work item.
+
+## Old faults that wait for a follow-up
+
+A [run on an old fault](#a-run-on-an-old-fault-files-no-new-work-item) saves each whole fault it holds back in `waiting-faults.json`. The file is with [the records](../../../../docs/reference/run-files.md#records) of the run that opened the PR. A run on that PR adds to the same file.
+
+Once the PR merges, the follow-up for each fault comes from that file alone. If you drop the run that opened the PR before then, no follow-up comes.
+
+A restart, a send-back or a later round takes no fault out of it. Nor does stopping or dropping a run on the PR.
+
+You can get a follow-up you don't need, and you can skip it. That happens in three cases:
+
+- A later round fixed the fault
+- A reviewer words the same fault another way or gives it a new place
+- `ai-review` and `security` both find it
+
+If workshop can't save the fault or read that file, the finding becomes `blocking`. After the merge, workshop drafts nothing for that run until it can read the file. `check_failed` says why.
+
 ## An old security fault in a public repo gets a draft
 
 The rules above decide if such a fault blocks. Workshop files no work item for it. A fault that keeps its label gets a line under its heading. The line says that workshop drafts [a follow-up](../../../../docs/reference/operator.md#follow-up-work-items) after the merge. You choose whether to file it. The PR text and the reports can describe the fault.
 
 Each finding of `security` is a security fault. A finding of `ai-review` is one if its summary starts with `Security:`. A repo that won't say if it is public counts as public. A finding can have a work item from when the repo was private. It keeps that one and gets no draft.
 
-A run on an open PR gets no drafts, and the line says that.
+A run on an open PR gets no draft for such a fault, and the line says that.
 
 ## What the Draft PR ready comment leaves out
 
