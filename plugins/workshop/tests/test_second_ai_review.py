@@ -302,6 +302,25 @@ class Review(Case):
                     self.assertEqual((run.stands, run.offered, report.exists()), (status, False, False))
                 self.assertIn("finished without writing second-ai-review.md", run.reason)
 
+    def test_a_report_planted_between_two_tries_at_a_stalled_prompt_is_never_taken(self):
+        run = self.asked(BLOCKED)
+        report = self.engine.store.files(run) / "second-ai-review.md"
+        real, tried = self.tools.prompt, []
+
+        def stalls_once(agent, text):
+            tried.append(text)
+            if len(tried) > 1:
+                return real(agent, text)
+            report.write_text(CLEAN, encoding="utf-8")
+            raise ToolError("agent_prompt_stalled")
+
+        self.tools.prompt = stalls_once
+        run = self.engine.answer(run, "the gross one")
+        self.assertEqual((run.stands, tried, report.exists()), ("working", [tried[0]] * 2, False), run.reason)
+        self.tools.statuses[run.step_agent] = "idle"  # it replies and leaves the file alone
+        run = self.engine.advance(run)
+        self.assertEqual((run.stands, run.offered, report.exists()), ("working", False, False), run.reason)
+
     def test_a_reviewer_sent_back_to_its_report_writes_it_again(self):
         self.draft()
         self.tick()
