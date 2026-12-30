@@ -48,6 +48,7 @@ HANDED_STOP: ContextVar[str] = ContextVar("handed_stop", default="")  # each thr
 REVIEW_WAIT = 40  # half-second checks while hunk starts
 PREFLIGHT_SECONDS = 120  # a login check that takes longer is waiting for someone to sign in
 KILL_GRACE = 30  # seconds a stopped command has to clean up before it's killed
+MOST_GRACE = 300  # the longest a caller may ask for, as a helper that waits it out holds the worktree
 # Wakes workshop once a command is past its limit. The finished file counts too, as an exited wrapper nobody has waited for still answers kill -0.
 WATCH = 'while kill -0 "$1" 2>/dev/null && [ ! -e "$2" ]; do [ "$(date +%s)" -ge "$3" ] && { sh -c "$4" >/dev/null 2>&1; exit; }; sleep 1; done'
 # The same for a command that waits in a line first: $3 is its limit, counted from the time in $5 once that is written.
@@ -1558,16 +1559,19 @@ class Tools:
             run("git", "fetch", "-q", "origin", f"refs/pull/{url.rstrip('/').rsplit('/', 1)[-1]}/head", cwd=work)
         return subprocess.run(["git", "merge-base", "--is-ancestor", "HEAD", pr_head], cwd=work, capture_output=True).returncode == 0
 
-    def lone_commit(self, work: Path, url: str = "", pr_head: str = "") -> str:
-        """A commit this worktree has been on that would go with it, or "". One is safe on a local branch, on origin, in the PR, or in the log of the branch checked out, which outlasts the worktree."""
+    def lone_commit(self, work: Path, url: str = "", pr_head: str = "", branch_goes: bool = False) -> str:
+        """A commit this worktree has been on that would go with it, or "". One is safe on a local branch, on origin, in the PR, or in the log of the branch checked out, which outlasts the worktree. Where `branch_goes` too, that branch and its log keep nothing safe."""
         been = self._been_on(work, "HEAD")
         if not been:
             raise ToolError("git kept no log of its HEAD, so a commit it moved away from can't be seen")
         branch = self.current_branch(work)
         safe = self._been_on(work, f"refs/heads/{branch}") if branch else []
+        but: list[str] = []
+        if branch and branch_goes:
+            been, safe, but = [*been, *safe], [], [f"--exclude={branch}"]
 
         def lone() -> str:
-            return run("git", "rev-list", "--max-count=1", *been, "--not", "--branches", "--remotes=origin", *safe, cwd=work).strip()
+            return run("git", "rev-list", "--max-count=1", *been, "--not", *but, "--branches", "--remotes=origin", *safe, cwd=work).strip()
 
         if (found := lone()) and pr_head:
             self.on_pr(work, url, pr_head)  # fetches the head where it isn't here
@@ -3065,8 +3069,10 @@ class Tools:
         """Runs workshop with another config and state, as a live check keeps its own."""
         return run(str(Path(__file__).resolve().parent.parent / "bin" / "workshop"), *argv, env=os.environ | env, timeout=600)
 
-    def stop_command(self, pid: int, grace: float = KILL_GRACE, started: str = "") -> None:
+    def stop_command(self, pid: int, grace: float = KILL_GRACE, *, started: str = "") -> None:
         """Asks the command to stop, and kills whatever of it is left after the grace, which gives a trap time to clean up. A number that went to another process is left alone."""
+        if not grace <= MOST_GRACE:  # `not <=`, so that nan is refused too
+            raise ValueError(f"a stopped command gets at most {MOST_GRACE} seconds to clean up, not {grace}")
         if transcripts.another(pid, started):
             return
         try:
