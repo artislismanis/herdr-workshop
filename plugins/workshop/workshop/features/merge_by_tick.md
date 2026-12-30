@@ -112,7 +112,7 @@ The tick reruns only [GitHub Actions runs](../../../../docs/reference/pipelines.
 
 To merge a PR the tick gave up here, rerun its red checks by hand. Once they pass, give [a new go](#your-own-go).
 
-Before it starts a merge, the tick [tries each pair of green PRs for a clash](merge_clash.md).
+Before it starts a merge, the tick [tries each pair of green PRs for a clash](merge_clash.md). Workshop can also [test up to four finished PRs together](merge_together.md). That test merges nothing, and the rules on this page don't change.
 
 ### A head a reply run pushed
 

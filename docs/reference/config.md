@@ -83,6 +83,7 @@ One table for each repo. Workshop and the board call the repo by `<name>`.
 | `flaky_checks` | Checks to run once more before the builder looks | `[]` |
 | `test_runners` | More commands that run tests here, such as `["npx jest", "go test"]`. A hook [refuses an agent each one](safety.md#an-agents-test-commands) outside `workshop suite` | `[]` |
 | `merge` | `"admin"` lets you merge a PR with no review | off |
+| `merge_together` | `true` [tests up to four finished PRs](../../plugins/workshop/workshop/features/merge_together.md) on one CI run. Nothing merges on that run | `false` |
 | `key_files` | Paths and patterns of [key files](../../plugins/workshop/workshop/features/key_files.md). A PR that changes one waits for you, not the Principal. Files that set rules or change checks always count | `[]` |
 | `second_check` | A [fresh agent checks the PR](../../plugins/workshop/workshop/features/second_check.md) at each risk you list. It takes `medium` and `high` | `[]`, no check |
 | `decisions` | `true` keeps a [glossary and ADRs](glossary-and-adrs.md) | `false` |
@@ -403,6 +404,7 @@ Sets up the [Principal](operator.md#talk-to-the-principal), the one you talk to.
 | `block_questions` | `false` lets the Principal [open a question box](../../plugins/workshop/workshop/features/question_guard.md) while a run is live | `true` |
 | `remote_control` | `true` lets you reach the Principal from a phone | `false` |
 | `first_use_trial` | `true` [takes turns](../../plugins/workshop/workshop/features/first_use_trial.md) between the first-use hook and a lighter one | `false` |
+| `short_start_trial` | `true` [takes turns](../../plugins/workshop/workshop/features/short_start.md) between the start of the chat and a shorter one | `false` |
 
 ## `[reconcile]`
 
