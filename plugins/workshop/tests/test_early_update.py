@@ -58,7 +58,7 @@ class GitTools(FakeTools):
         git(self.work, "reset", "-q", "--hard", "origin/main")
         for name in self.REAL:
             setattr(self, name, getattr(self.git, name))
-        self.up_to_date, self.rule_fails, self.fetched = True, None, 0
+        self.up_to_date, self.rule_fails, self.fetched, self.merge_state = True, None, 0, "CLEAN"
 
     def worktree(self, repo, branch, base):
         self.made_branch = branch
@@ -78,8 +78,6 @@ class GitTools(FakeTools):
         self.fetched += branch == "main"
         return self.git.tip(work, branch)
 
-    strict = Tools.strict
-
     def answers(self, test):
         """GitHub answers what the real reads of the rule ask, until the test ends."""
         patch = mock.patch("workshop.tools.run_json", self.gh)
@@ -93,7 +91,7 @@ class GitTools(FakeTools):
                 raise self.rule_fails
             return [RULE] if self.up_to_date else []
         if asked.endswith("--json mergeStateStatus"):
-            return {"mergeStateStatus": "CLEAN"}
+            return {"mergeStateStatus": self.merge_state}
         if asked.endswith("/branches/main"):
             return {"protected": False}
         raise AssertionError(f"no answer for {asked}")
@@ -300,6 +298,14 @@ class BeforeThePush(Update):
         self.says("build")
         self.assertEqual(self.updates(), [("open-pr", tip, self.tools.pushed_head())], self.run_.reason)
 
+    def test_classic_protection_brings_it_in_once_github_says_the_pr_is_behind(self):
+        self.tools.up_to_date = False  # no ruleset asks, so the state alone says it
+        self.opened(moved=False)
+        self.says("ai-review", BLOCKS)
+        tip, self.tools.merge_state = self.tools.move_base(), "BEHIND"
+        self.says("build")
+        self.assertEqual(self.updates(), [("open-pr", tip, self.tools.pushed_head())], self.run_.reason)
+
     def test_a_run_on_hold_gets_none(self):
         self.begin()
         commit(self.tools.work, "app.py", "mine\n")
@@ -459,8 +465,9 @@ class Invariants(Case):
         self.tools = GitTools(self.root)
         self.tools.answers(self)
         self.engine = self.fresh_engine()
+        self.tools.move_base("shared.py", "".join(f"line {n}\n" for n in range(9)))
+        git(self.tools.work, "fetch", "-q", "origin")
         self.tools.worktree(None, BRANCH, "main")
-        commit(self.tools.work, "shared.py", "".join(f"line {n}\n" for n in range(9)))
         git(self.tools.work, "push", "-q", "-u", "origin", BRANCH)
         run = Run(repo="repo", key="DE-1", repo_path=str(self.root), base="main", pipeline={"steps": []}, branch=BRANCH, worktree=str(self.tools.work), pr=URL)
         self.engine.save(run)
@@ -485,6 +492,7 @@ class Invariants(Case):
         return git(self.tools.origin, "rev-list", f"{since}..{BRANCH}").split()
 
     def test_no_push_holds_conflict_markers_or_a_merge_that_is_not_committed(self):
+        clashes = 0
         for seed in range(30):
             with self.subTest(seed=seed):
                 rng = self.fresh(seed)
@@ -504,6 +512,8 @@ class Invariants(Case):
                         self.assertEqual(self.sent(before), [])
                         break
                     self.assertFalse(self.tools.merging(self.tools.work))
+                clashes += sum(e["type"] == "check_failed" and "merging main before the push" in e["reason"] for e in self.engine.store.history())
+        self.assertGreater(clashes, 0, "no seed made a conflict, so nothing above was tried on one")
 
     def test_a_second_try_of_a_push_adds_no_second_merge_event_or_record(self):
         points = [(where, name, when) for where, name in (("tools", "merge_in"), ("tools", "push"), ("store", "write"), ("store", "event"), ("store", "save")) for when in ("before", "after")]

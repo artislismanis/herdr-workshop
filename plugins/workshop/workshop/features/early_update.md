@@ -10,7 +10,7 @@ This is for a run that builds a work item. GitHub must ask for an up-to-date bra
 - The push at `ci`, where the run has something to push.
 - On a PR out of draft, the base comes in before your go. Workshop adds nothing after your go.
 
-The rule comes from a ruleset or classic protection. Before the PR opens, workshop can read rulesets alone. Under classic protection, the first push leaves the base out.
+GitHub asks with a rule in a ruleset, or by calling the open PR `BEHIND`. Classic protection hides its rule, so there `BEHIND` alone counts. The first push under classic protection has no PR yet, so it leaves the base out.
 
 A [wait for a red base](red_base.md) is apart from this. Its green base comes in with or without the rule, whatever the list below says.
 

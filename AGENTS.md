@@ -63,7 +63,7 @@ gh workflow run prompt-evals-tasks.yml -f runs=3 -f fresh=true
 ## Conventions
 
 - A change in behaviour has a test that fails without it. That and the other standards, S1 to S4, are in `.workshop/standards.md`.
-- Each Python test file in `plugins/workshop/tests/` imports `isolation` first, as `import isolation  # noqa: F401`. That import puts a stand-in `gh` first on `PATH`, which refuses all calls but one. To the read of the rulesets before a PR opens, it answers with none. A test that needs another answer puts its own fake `gh` ahead of the stand-in.
+- Each Python test file in `plugins/workshop/tests/` imports `isolation` first, as `import isolation  # noqa: F401`. That import puts a stand-in `gh` first on `PATH`, which refuses all calls but two. Workshop makes both before a push. For the rulesets, the stand-in answers with no rules. For the merge state of a PR, it answers `CLEAN`. A test that needs another answer puts its own fake `gh` ahead of the stand-in.
 - `docs/reference/workflow.md` is updated when what a work item goes through changes (S4). `workshop help` prints command usage and `docs/reference/commands.md` holds notes. A new feature is one file in `plugins/workshop/workshop/features/`, with its page beside it. `docs/reference/commands.md` lists what the file can hold. `plugins/workshop/README.md` links the pages for settings.
 - Write Markdown with no em-dashes, and each paragraph or bullet on one line, not hard-wrapped.
 

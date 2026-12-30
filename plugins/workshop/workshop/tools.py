@@ -348,8 +348,12 @@ def _strict(rules: list[dict[str, Any]]) -> bool:
 
 
 def strict_rules(work: Path, branch: str) -> bool:
-    """Tools.strict() by the rulesets alone, for a branch with no PR yet, where classic protection can't be told."""
+    """Tools.strict() by the rulesets alone, where a guess on classic protection won't do."""
     return _strict(run_json("gh", "api", f"repos/{{owner}}/{{repo}}/rules/branches/{quote(branch, safe='')}?per_page=100", cwd=work))
+
+
+def merge_state(url: str) -> str:
+    return run_json("gh", "pr", "view", url, "--json", "mergeStateStatus")["mergeStateStatus"]
 
 
 def commit_parents(work: Path, commit: str) -> list[str]:
@@ -2103,7 +2107,7 @@ class Tools:
         path, name = f"repos/{owner}/{repo}", quote(branch, safe="")
         if _strict(run_json("gh", "api", f"{path}/rules/branches/{name}?per_page=100")):
             return True
-        state = run_json("gh", "pr", "view", url, "--json", "mergeStateStatus")["mergeStateStatus"]
+        state = merge_state(url)
         if state == "BEHIND":
             return True
         found = run_json("gh", "api", f"{path}/branches/{name}")

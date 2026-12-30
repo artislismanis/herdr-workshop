@@ -1154,6 +1154,9 @@ class Case(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
+        own = mock.patch.dict(os.environ, {"WORKSHOP_REPOS": str(self.root / "own-repos")})  # so choices one test saves never reach the next
+        own.start()
+        self.addCleanup(own.stop)
         self.tools = FakeTools(self.root)
         self.tools.writes_notes = self.writes_notes
         self.source = FakeSource()

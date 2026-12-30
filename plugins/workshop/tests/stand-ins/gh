@@ -1,4 +1,5 @@
 #!/bin/sh
-case "$*" in "api repos/{owner}/{repo}/rules/branches/"*) echo "[]" && exit ;; esac  # a repo with no rules, as FakeTools.strict() says: features/early_update.md
+case "$*" in "api repos/{owner}/{repo}/rules/branches/"*) echo "[]" && exit ;; esac  # a repo with no rules, and a PR that isn't behind: features/early_update.md
+case "$*" in "pr view "*" --json mergeStateStatus") echo '{"mergeStateStatus": "CLEAN"}' && exit ;; esac
 echo "gh $*: refused, as workshop's tests never call the real gh. Put a fake gh first on PATH in this test." >&2
 exit 1

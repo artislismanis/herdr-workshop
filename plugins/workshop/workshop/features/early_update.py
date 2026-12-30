@@ -9,7 +9,7 @@ from ..engine_base import UPDATES
 from ..events import ID, NAME, Event, Field
 from ..shell import Limited, ToolError
 from ..store import Run
-from ..tools import NO_RULES, Conflict, carried, clean_merge, commit_parents, strict_rules
+from ..tools import NO_RULES, Conflict, carried, clean_merge, commit_parents, merge_state, strict_rules
 
 EVENTS = {
     "updated_early": Event("2026-12-30", "Workshop merged the base into a run's branch before a push that CI tests, so the merge of its PR needs no update for it.", {"step": Field("`open-pr` or `ci`", mark=NAME), "base": Field("the base's commit merged in", mark=ID), "head": Field("the merge commit", mark=ID)}),
@@ -24,7 +24,7 @@ def before_push(engine: Engine, run: Run, work: Path, at: str) -> None:
     if run.pr and (theirs(engine, run, run.pr) or not engine.tools.unpushed(work, run.branch)):
         return
     try:
-        if not _asked(engine, run, work) or engine._stacked(run) or not run.pr and theirs(engine, run, engine.tools.find_pr(work, run.branch)):
+        if not _asked(run, work) or engine._stacked(run) or not run.pr and theirs(engine, run, engine.tools.find_pr(work, run.branch)):
             return
         tip = engine.tools.tip(work, run.base)
     except Limited:
@@ -47,9 +47,10 @@ def theirs(engine: Engine, run: Run, pr: str) -> bool:
     return bool(pr) and (pr == run.their_pr or pr != run.pr and not any(e["type"] == "step" and e.get("pr") == pr for e in engine.store.events(run)))
 
 
-def _asked(engine: Engine, run: Run, work: Path) -> bool:
+def _asked(run: Run, work: Path) -> bool:
+    """Whether GitHub says outright that the base asks for an up-to-date branch. `Tools.strict()` also guesses, which here would merge a base nobody asked for."""
     try:
-        return engine.tools.strict(run.pr, run.base) if run.pr else strict_rules(work, run.base)
+        return strict_rules(work, run.base) or bool(run.pr) and merge_state(run.pr) == "BEHIND"
     except ToolError as failed:
         if NO_RULES not in str(failed):
             raise
