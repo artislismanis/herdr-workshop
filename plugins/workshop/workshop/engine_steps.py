@@ -446,7 +446,7 @@ class Steps:
             return
         if run.prompt_owed[:1] == [step["id"]]:  # herdr gave no answer at its second try, or that tick died
             if run.prompt_owed[3] != "prompted" and not run.independent and (self._reported(run, step) or self._asks(run)):
-                run.prompt_owed = []  # the first try landed late, and its turn has ended
+                run.prompt_owed = []  # the first try arrived late, and its turn has ended
             elif self.tools.agent_status(run.prompt_owed[1]) != "unknown":  # one still unknown meets the deadline below
                 if self._send_again(run):
                     run.started_at = self.clock()
