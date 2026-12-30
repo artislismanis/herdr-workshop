@@ -78,6 +78,8 @@ One word of refusal or delay takes back unused goes, a click too. The words are 
 
 The reply lists each go that ended. A go taken back by mistake costs you one more message.
 
+Workshop ends those goes before it looks for used ones. Where that look fails, the goes in the table have ended all the same, and the reply gives the error. Where workshop can't delete one go, it still ends the others. The reply says which go can still count.
+
 With no unused go, `wait 5 minutes` often gets no reply. It gets one where decision 5 waits at a gate. It gets one too where a go on its run, work item or PR was used.
 
 - `no 42` ends a go given as `approve #12` too, where both are the same gate. It works after the decision got a new number.

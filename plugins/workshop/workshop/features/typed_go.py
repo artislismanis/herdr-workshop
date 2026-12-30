@@ -6,6 +6,7 @@ import re
 import sys
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import suppress
 from dataclasses import replace
 from functools import cache, cached_property, partial
 from pathlib import Path
@@ -212,7 +213,7 @@ def to_queue(engine: Engine, cfg: dict[str, Any], one: Go) -> dict[str, Any]:
 
 
 class Now:
-    """What a message is held against, each part read once and only where asked for. A hook that runs out of time takes no go back: typed_go.md."""
+    """What a message is held against, each part read once and only where asked for."""
 
     def __init__(self, engine: Engine, cfg: dict[str, Any]) -> None:
         self.engine, self.cfg = engine, cfg
@@ -439,46 +440,79 @@ def in_use(what: str) -> str:
     return f"The go for {what} is in use, or its command was killed. It doesn't count again. Tell the person."
 
 
+class Ended(NamedTuple):
+    click: dict[str, Any]
+    back: bool  # whether it still counted, and no longer does
+    fault: str = ""  # what to say where an error came of it
+
+
+def end(engine: Engine, click: dict[str, Any]) -> Ended:
+    """Takes one go back. An error is kept for the reply, so the next go still ends."""
+    try:
+        return Ended(click, question_guard.take_back(engine, click["kind"], click["ref"]))
+    except asks.UNREADABLE as failed:
+        file = Path(engine.store.root) / question_guard.file_of(click["kind"], click["ref"])
+        if file.exists() or file.with_name(f"used-{file.name}").exists():
+            return Ended(click, False, f"The go for {commands_of([click])} can still count, as it can't be taken back: {failed!r}. Don't run its command, and tell the person.")
+        return Ended(click, True, f"The log can't say that the go for {commands_of([click])} was taken back: {failed!r}. Tell the person.")
+
+
 def taken_back(now: Now, backs: list[Go], every: bool) -> list[str]:
-    """What a no did to each item it names, then to every other go where it is no clear one. A range is asked of the numbers that the list and the goes hold, and never written out. A go taken back leaves `clicks`, so each file is read once."""
+    """Ends each go that a no reaches, and only then reads anything for the reply, as an error there must leave no go in place: typed_go.md."""
     if not (backs or every):
         return []
-    files = [path for path in question_guard.goes_folder(now.engine).glob("*.json") if not path.name.startswith("asked-")]
+    with suppress(OSError):  # it also clears out old goes, and each one below says for itself where it can't go
+        question_guard.goes_folder(now.engine)
+    files = [path for path in (Path(now.engine.store.root) / question_guard.GOES).glob("*.json") if not path.name.startswith("asked-")]
     clicks = [click for path in files if asks.sound(click := read_state(now.engine.store, f"{question_guard.GOES}/{path.name}"), question_guard.CLICK)]
+    each = [] if every else named_by(now, clicks, backs)
+    ends = [end(now.engine, click) for click in clicks if every or any(its_go(now, one, click) for one in each)]
+    said = [one.fault for one in ends if one.fault]
+    try:
+        for one in each or named_by(now, clicks, backs):
+            ours = [other for other in ends if its_go(now, one, other.click)]
+            ends = [other for other in ends if other not in ours]
+            said.append(said_no(now, ours, one))
+    except asks.UNREADABLE as failed:
+        said.append(f"Workshop can't tell whether a go for what the message names was used before: {failed!r}. Tell the person.")
+    if back := [one.click for one in ends if one.back]:
+        said.append(f"Taken back: the go for {commands_of(back)}.")
+    if left := [one.click for one in ends if not (one.back or one.fault) and question_guard.in_time(now.engine, one.click)]:
+        said.append(in_use(commands_of(left)))
+    return [*filter(None, said)]
+
+
+def named_by(now: Now, clicks: list[dict[str, Any]], backs: list[Go]) -> list[Go]:
+    """Each item that a no names. A range is asked of the numbers that the list and the goes hold, and never written out."""
     numbers = sorted({*now.idents, *(str(click["decision"]) for click in clicks if "decision" in click)}, key=size) if any(one.decision for one in backs) else []
-    each = dict.fromkeys(item for one in backs for item in ([one._replace(key=number) for number in numbers if one.spans(number)] if one.decision else [one]))
-    said = [*filter(None, (said_no(now, clicks, one) for one in each))]
-    if every:
-        if back := [click for click in clicks if question_guard.take_back(now.engine, click["kind"], click["ref"])]:
-            said.append(f"Taken back: the go for {commands_of(back)}.")
-        if left := [click for click in clicks if click not in back and question_guard.in_time(now.engine, click)]:
-            said.append(in_use(commands_of(left)))
-    return said
+    return [*dict.fromkeys(item for one in backs for item in ([one._replace(key=number) for number in numbers if one.spans(number)] if one.decision else [one]))]
 
 
-def said_no(now: Now, clicks: list[dict[str, Any]], one: Go) -> str:
-    """No call to GitHub, so `#12` takes back the go in every repo it fits. The number of a decision takes back the go given by it and each for its item. It can be a count in plain talk, so it says nothing where it waits at no gate and its run or PR had no go."""
-    ident = now.idents.get(one.key, "") if one.decision else ""
+def fits_one(one: Go, names: object) -> bool:
+    return isinstance(names, list) and any(one.fits(*str(name).split("/", 1)) for name in names if "/" in str(name))
+
+
+def its_go(now: Now, one: Go, click: dict[str, Any]) -> bool:
+    """No call to GitHub, so `#12` has the go in every repo it fits. The number of a decision has the go given by it and each for its item."""
+    names = question_guard.names_of(click)
+    if not one.decision:
+        return fits_one(one, names)
+    ident = now.idents.get(one.key, "")
     about = ident.split("|")[1:2]
+    return click.get("decision") == one.key or bool(ident) and (click["ref"] == ident or any(name in about for name in (click.get("url"), *(names if isinstance(names, list) else []))))
 
-    def fits(names: object) -> bool:
-        return isinstance(names, list) and any(one.fits(*str(name).split("/", 1)) for name in names if "/" in str(name))
 
-    def its_go(click: dict[str, Any]) -> bool:
-        if not one.decision:
-            return fits(question_guard.names_of(click))
-        return click.get("decision") == one.key or bool(ident) and (click["ref"] == ident or any(name in about for name in (click.get("url"), *question_guard.names_of(click))))
-
-    ours = [click for click in clicks if its_go(click)]
-    clicks[:] = [click for click in clicks if click not in ours]
-    if back := [click for click in ours if question_guard.take_back(now.engine, click["kind"], click["ref"])]:
+def said_no(now: Now, ours: list[Ended], one: Go) -> str:
+    """What a no did to an item it names. The number of a decision can be a count in plain talk, so it says nothing where it waits at no gate and its run or PR had no go."""
+    if back := [other.click for other in ours if other.back]:
         return f"Taken back: the go for {commands_of(back)}."
     if ours:  # a command has it now, or died with it
-        return in_use(one.item)
+        return "" if any(other.fault for other in ours) else in_use(one.item)
     if one.decision:
+        about = now.idents.get(one.key, "").split("|")[1:2]
         used, last = now.used_on(about[0]) if about else None, f"The last go on {''.join(about)}"  # its run or PR can have had a go by an earlier number
     else:
-        used, last = next((e for e in reversed(now.used) if fits(e.get("items"))), None), "The last one"
+        used, last = next((e for e in reversed(now.used) if fits_one(one, e.get("items"))), None), "The last one"
     if used:
         return f"There is no unused go for {one.item}. {last}, `{used['act']}`, was used at {used['at']}. If they meant to take it back, tell them so. `workshop merge-cancel <url>` ends a merge that waits for its checks."
     return "" if one.decision and not now.at_gate(one) else f"There is no unused go for {one.item}."

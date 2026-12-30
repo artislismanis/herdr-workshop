@@ -376,6 +376,56 @@ class TakenBack(Decisions):
         self.now += 24 * HOUR
         self.assertEqual(self.type("stop"), "")  # a go that lapsed is no news
 
+    def test_a_go_that_cannot_be_taken_back_leaves_no_other_in_place(self):
+        """`stop`, a clear no and a no on named items, where the file of one go can't be deleted."""
+        real = question_guard.take_back
+
+        def stuck(engine, kind, ref):
+            if ref == "r/1":
+                raise PermissionError(13, "Permission denied")
+            return real(engine, kind, ref)
+
+        for no in ("stop", "no {0}-{2}", "wait with #1, #2 and #3"):
+            with self.subTest(no):
+                numbers = self.three()
+                with mock.patch.object(question_guard, "take_back", side_effect=stuck):
+                    said = self.type(no.format(*numbers))
+                self.assertEqual([json.loads(path.read_text())["ref"] for path in self.files()], ["r/1"])
+                self.assertIn("The go for `workshop approve r/1` can still count, as it can't be taken back: PermissionError", said)
+                self.assertNotIn("in use", said)
+                for key in "23":
+                    self.assertEqual(said.count(f"`workshop approve r/{key}`"), 1, said)
+                self.type("stop")
+
+    def test_a_no_ends_each_go_where_the_log_cannot_be_written_or_read(self):
+        for broken, why in (("note", "The log can't say that the go for `workshop approve r/1` was taken back"), ("history", "Workshop can't tell whether a go for what the message names was used before")):
+            for no in ("wait 1 minutes, {0}, #8", "no {0}-{2}\nno #8"):
+                with self.subTest(broken=broken, no=no):
+                    numbers = self.three()
+                    with mock.patch.object(Store, broken, side_effect=OSError("disk full")):
+                        said = self.type(no.format(*numbers))
+                    self.assertEqual(self.files(), [])
+                    self.assertIn(why, said)
+                    self.assertRegex(said, "Taken back: the go for .*`workshop approve r/1`")
+
+    def test_any_other_no_ends_each_go_before_anything_else_is_read(self):
+        """A hook that runs out of time on a slow read has ended them by then."""
+        left = []
+
+        def reads(*_):
+            left.append(len(self.files()))
+            raise OSError("too slow")
+
+        for no in ("stop", "wait 1 minutes", "don't approve {0}", "no r/1- wait"):
+            with self.subTest(no):
+                numbers = self.three()
+                with mock.patch.object(asks, "idents", side_effect=reads), mock.patch.object(Store, "all", side_effect=reads), mock.patch.object(Store, "history", side_effect=reads):
+                    said = self.type(no.format(*numbers))
+                self.assertEqual(self.files(), [])
+                for key in "123":
+                    self.assertIn(f"`workshop approve r/{key}`", said)
+        self.assertEqual({*left}, {0})
+
     def test_a_later_line_is_an_order_only_where_it_is_a_go_or_a_no_alone(self):
         self.gate()
         for line in ("2026-12-29, not 5", "not 5 - 2026-12-29", "x.py:80 not 5", ":80 not 443", "wait 5 minutes", "not ready, see 15/2026", "and never do it twice"):
