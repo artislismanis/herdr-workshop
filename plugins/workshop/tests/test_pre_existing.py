@@ -156,7 +156,7 @@ class Runs(Case):
     def test_a_fix_on_an_open_pr_is_judged_from_the_branch_on_origin(self):
         run = Run(repo="repo", key="pr-1", repo_path=str(self.root), base="main", branch="mine", worktree=str(self.root), pipeline={"steps": []})
         with mock.patch.object(Run, "on_a_pr", True):
-            self.assertEqual(self.engine._judged_from(run), "origin/mine")
+            self.assertEqual(self.engine._judged_from(run), "refs/remotes/origin/mine")
 
 
 class Places(unittest.TestCase):

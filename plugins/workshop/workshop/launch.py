@@ -272,7 +272,7 @@ def bad_roles(cfg: dict[str, Any]) -> str:
     name = principal.get("name", "Principal")
     if not (isinstance(name, str) and name.strip()):
         return "principal.name must be text, and not blank"
-    for key in ("block_questions", "remote_control"):
+    for key in ("block_questions", "remote_control", "first_use_trial", "short_start_trial"):
         if not isinstance(principal.get(key, False), bool):
             return f"principal.{key} must be true or false"
     return ""

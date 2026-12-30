@@ -1000,9 +1000,11 @@ class FakeTools:
         return self.files_on_disk.get(path)
 
     def file_at(self, work, ref, path):
+        ref = ref.removeprefix("refs/remotes/")
         return self.files_at.get((ref, path), self.files_at.get(ref))
 
     def listed_at(self, work, ref, folder):
+        ref = ref.removeprefix("refs/remotes/")
         return sorted(path for at, path in (key for key in self.files_at if isinstance(key, tuple)) if at == ref and path.startswith(f"{folder}/"))
 
     diff: list = []

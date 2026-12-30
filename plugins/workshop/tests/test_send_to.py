@@ -87,7 +87,7 @@ class Sends(Case):
         self.tools.secrets = [".env"]
         self.run_main("send-to", "repo/DE-1", "ai-review", **TERMINAL)
         self.assertEqual((self.now_at(), self.sent()), (("stop", "build"), []))
-        self.assertEqual(self.decided(), ["build"])
+        self.assertEqual(self.decided(), [])
         before = self.all_of_it()
         for step in ("qa", "ai-review"):
             code, _, err = self.run_main("send-to", "repo/DE-1", step, **TERMINAL)

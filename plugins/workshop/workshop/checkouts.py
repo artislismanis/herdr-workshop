@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 from .engine_base import STOPS
 from .shell import ToolError, run
 from .store import Store
+from .tools import tracking_ref
 
 if TYPE_CHECKING:
     from .engine import Engine
@@ -39,7 +40,7 @@ def git(path: Path, *argv: str) -> str:
 
 def default_branch(path: Path, base: str) -> str:
     try:
-        return git(path, "symbolic-ref", "--short", "refs/remotes/origin/HEAD").removeprefix("origin/")
+        return git(path, "symbolic-ref", "refs/remotes/origin/HEAD").removeprefix(tracking_ref(""))
     except ToolError:
         return base
 
@@ -78,7 +79,7 @@ def clobbered(path: Path, remote: str) -> list[str]:
 
 def settle(engine: "Engine", name: str, path: Path, branch: str, said: str) -> str:
     """Moves the checkout where nothing stops it, and returns the reason it was left alone, if any."""
-    remote = f"origin/{branch}"
+    remote = tracking_ref(branch)
     if git(path, "rev-list", "--count", f"{branch}..{remote}") == "0":
         return ""
     reason = left_alone(engine, path, branch, remote)

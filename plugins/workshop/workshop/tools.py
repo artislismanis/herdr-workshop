@@ -34,7 +34,7 @@ from .commit_check import added_lines, leaked_lines, lines_at, unquoted
 from .gh_login import TOKEN_KEYS, token_env
 from .pipeline import ACTING, PRINCIPAL_TAB, SUBAGENT_MODEL, config, config_folders, config_path, state_root
 from .reason_codes import SHADOWS
-from .shell import AUTO_MODE, AUTO_MODE_OFFER, COMMAND, LONG_LIMIT, Limited, ToolError, Unanswered, Unread, bounded, herdr_run, herdr_socket, on_screen, run, run_json, unresolved, write_private
+from .shell import AUTO_MODE, AUTO_MODE_OFFER, COMMAND, LONG_LIMIT, PASSING, Limited, Offline, ToolError, Unanswered, Unread, bounded, herdr_run, herdr_socket, on_screen, run, run_json, unresolved, write_private
 from .spacing import glob as _glob
 from .throttle import HIT, LENGTHS, LIMIT_HIT, reset_time, within
 from .store import UnknownFormat, run_from, stamp
@@ -62,6 +62,7 @@ NO_LOGIN = {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never", "GIT_ASKPASS
 WRITTEN = re.compile(r"(?:commit|revert|am)\b|cherry-pick: (?!fast-forward$)|(?:merge|pull)\b.*: Merge made by|(?:rebase|pull)[^(]*\((?:pick|continue|reword|edit|squash|fixup|skip)\)")
 AUTHORED = re.compile(r"commit(?: \((?:initial|merge)\))?:|revert:|(?:merge|pull)\b.*: Merge made by")  # and with an author of its own, as a replay or an amend keeps the old one
 REBASE_TURN = re.compile(r"(?:rebase|pull)\b[^(:]*\((start|finish|abort)\):")
+PUSH_REFUSED = re.compile(r"failed to push some refs|error: 4\d\d|denied|not found", re.IGNORECASE)  # else git never got an answer
 COPIED_FROM = re.compile(r"\(cherry picked from commit ([0-9a-f]{40,64})\)")
 # 100 reviews, as each reply you make to a thread is a review too.
 WRITERS = ("OWNER", "MEMBER", "COLLABORATOR")  # the author_association of someone with a part in the repo
@@ -668,7 +669,7 @@ def _from_merge(work: Path, path: str) -> bool:
 
 def _branch_log(since: str, base: str) -> list[str]:
     """What `git log` takes for the files that commits after since add or change, without the base's own commits."""
-    return ["--format=", "--diff-merges=combined", "--diff-filter=AMT", f"{since}..HEAD", f"^origin/{base}", "--"]
+    return ["--format=", "--diff-merges=combined", "--diff-filter=AMT", f"{since}..HEAD", f"^{tracking_ref(base)}", "--"]
 
 
 def claude_settings() -> dict[str, Any]:
@@ -1659,6 +1660,8 @@ class Tools:
         return self._lead_tab(space, home, brief, servers, None, label, label, resume=False, changes_nothing=True)
 
     def _lead_tab(self, space: str, home: Path, brief: str, servers: list[str] | None, allow: list[str] | None, label: str, name: str, resume: bool, issues: bool = True, prepare: bool = True, changes_nothing: bool = False, keep: tuple[str, ...] = (), remote_control: bool = False) -> str:
+        from .features import first_use_trial, short_start  # here, as tools.py imports no feature file at load
+
         home.mkdir(parents=True, exist_ok=True)
         # Files, not flags, as herdr brings an agent back with a bare claude --resume.
         (home / "CLAUDE.md").write_text(brief, encoding="utf-8")
@@ -1675,12 +1678,15 @@ class Tools:
         local = settings | {"model": "opus", "permissions": settings["permissions"] | {"defaultMode": permission_mode(), "additionalDirectories": folders}}
         if not resume:  # keeps out the brief of the Principal in the folder above, which says to act without asking
             local["claudeMdExcludes"] = [str(home.parent / name) for name in ("CLAUDE.md", ".claude/CLAUDE.md", "CLAUDE.local.md")]
+            local["skillOverrides"] = dict.fromkeys(short_start.JOBS, "off")  # and the skills of that folder, which point to parts of its brief
         text = json.dumps(local, indent=2) + "\n"
         write_private(home / LOCAL_SETTINGS, text)
         flag = settings_file(home / LEAD_FLAG, settings)
         made = run_json("herdr", "tab", "create", "--workspace", space, "--cwd", str(home), "--label", label, "--focus")
         talked = resume and any((Path.home() / ".claude" / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(home))).glob("*.jsonl"))
         handed = handed_over(home) if resume else ""
+        if resume:
+            first_use_trial.opened(brief, talked and not handed)
         # Typed, not herdr agent start, which fails while the first open waits for you to trust the folder.
         pane = made["result"]["root_pane"]["pane_id"]
         run("herdr", "pane", "run", pane, f"claude --settings {flag} --name {shlex.quote(name)}" + (f" --remote-control {shlex.quote(label)}" if remote_control else "") + (f" {shlex.quote(HANDED_ON.format(handover()))}" if handed else " --continue" if talked else ""))
@@ -1844,7 +1850,7 @@ class Tools:
         """The commits on origin's base made since then: each one's hash, commit time and message."""
         run("git", "fetch", "-q", "origin", base, cwd=repo)
         after = datetime.fromtimestamp(since, UTC).isoformat()
-        found = run("git", "log", "-z", "--format=%H%x1f%ct%x1f%B", f"--since={after}", f"origin/{base}", "--", cwd=repo)
+        found = run("git", "log", "-z", "--format=%H%x1f%ct%x1f%B", f"--since={after}", tracking_ref(base), "--", cwd=repo)
         return [(commit, float(at), message) for commit, at, message in (record.split("\x1f", 2) for record in found.split("\0") if record)]
 
     def escape(self, repo: Path, kind: str, by: str) -> tuple[str, list[str], str]:
@@ -2295,7 +2301,7 @@ class Tools:
         except (FileNotFoundError, ProcessLookupError):  # it ended while we looked
             return False
         against = args[1] if len(args) == 2 and args[0] == "diff" else ""
-        return bool(against == f"origin/{branch}" or re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", against)) and folder.is_relative_to(work.resolve())
+        return bool(against in (tracking_ref(branch), f"origin/{branch}") or re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", against)) and folder.is_relative_to(work.resolve())
 
     def _process_info(self, pane: str) -> dict[str, Any]:
         return run_json("herdr", "pane", "process-info", "--pane", pane)["result"]["process_info"]
@@ -2931,7 +2937,7 @@ class Tools:
     def claude_usage(self) -> str:
         """Live limits, for every machine on the account. It costs no tokens, and reads stdin unless told not to."""
         try:
-            return subprocess.run(["claude", "-p", "/usage", "--no-session-persistence"], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=USAGE_TIMEOUT).stdout
+            return subprocess.run(["claude", "-p", "/usage", "--no-session-persistence"], cwd=Path.home(), stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=USAGE_TIMEOUT).stdout
         except (OSError, subprocess.TimeoutExpired):
             return ""
 
@@ -3066,6 +3072,10 @@ class Tools:
 
     def clashing_pair(self, repo: Path, ours: str, theirs: str) -> list[str]:
         """The files a merge of two commits would leave in conflict. Raises where git can't tell, and moves no ref, index or checkout."""
+        return self._merge_tree(repo, ours, theirs)[1]
+
+    def _merge_tree(self, repo: Path, ours: str, theirs: str) -> tuple[str, list[str]]:
+        """The tree of that merge, and the files in conflict."""
         lacks = {}
         for commit in (ours, theirs):  # merge-tree exits 1 for a missing commit, as for a conflict
             try:
@@ -3080,12 +3090,49 @@ class Tools:
             raise ToolError(f"git merge-tree ran past {pack.SECONDS} seconds") from None
         if done.returncode not in (0, 1) or not done.stdout:
             raise ToolError(f"git merge-tree failed: {done.stderr.decode(errors='replace').strip()}")
-        return [name for name in done.stdout.decode(errors="replace").split("\0")[1:] if name]
+        tree, *files = done.stdout.decode(errors="replace").split("\0")
+        return tree, [name for name in files if name]
+
+    def join_heads(self, repo: Path, ours: str, theirs: str, message: str) -> str:
+        """A merge commit of two fetched commits that no branch holds, or nothing where they conflict. It moves no ref, index or checkout."""
+        tree, files = self._merge_tree(repo, ours, theirs)
+        return "" if files else run("git", "commit-tree", tree, "-p", ours, "-p", theirs, "-m", message, cwd=repo, timeout=pack.SECONDS).strip()
+
+    def branches_like(self, repo: Path, pattern: str) -> dict[str, str]:
+        """The commit of each branch on origin that git matches to the pattern."""
+        found = run("git", "ls-remote", "origin", f"refs/heads/{pattern}", cwd=repo, env=os.environ | NO_LOGIN, timeout=COMPARE_TIMEOUT)
+        return {ref.removeprefix("refs/heads/"): sha for sha, ref in (line.split("\t") for line in found.splitlines())}
+
+    def push_commit(self, repo: Path, commit: str, branch: str) -> None:
+        """Makes the branch on origin at this commit. One already there passes, and one at another commit is refused. Offline where origin gave no answer."""
+        self._push_from(repo, commit, branch, "")
+
+    def drop_branch(self, repo: Path, branch: str, at: str) -> str:
+        """Deletes the branch on origin only while it is at this commit. Why it stays, or nothing once it is gone. Offline where origin gave no answer."""
+        try:
+            self._push_from(repo, "", branch, at)
+        except ToolError as failed:
+            now = self.branches_like(repo, branch).get(branch, "")
+            if now == at and isinstance(failed, Offline):
+                raise
+            return "" if not now else str(failed) if now == at else "it has a commit workshop didn't make"
+        return ""
+
+    def _push_from(self, repo: Path, commit: str, branch: str, at: str) -> None:
+        """Moves the branch on origin from the commit `at` to `commit`. A blank is no branch."""
+        try:
+            run("git", "push", "-q", f"--force-with-lease=refs/heads/{branch}:{at}", "origin", f"{commit}:refs/heads/{branch}", cwd=repo, env=os.environ | NO_LOGIN, timeout=LONG_LIMIT)
+        except ToolError as failed:
+            if PASSING.search(str(failed)) or not PUSH_REFUSED.search(str(failed)):
+                raise Offline(str(failed)) from failed
+            raise
 
     def fetch_pr_head(self, repo: Path, url: str) -> None:
-        """Fetches the commits of a PR and writes no ref, not even FETCH_HEAD. It asks for no login."""
-        number = url.rstrip("/").rsplit("/", 1)[-1]
-        run("git", "fetch", "-q", "--no-tags", "--no-prune", "--no-write-fetch-head", "--no-recurse-submodules", "--no-auto-maintenance", "--refmap=", "origin", f"refs/pull/{number}/head", cwd=repo, env=os.environ | NO_LOGIN, timeout=COMPARE_TIMEOUT)
+        self.fetch_refs(repo, f"refs/pull/{url.rstrip('/').rsplit('/', 1)[-1]}/head")
+
+    def fetch_refs(self, repo: Path, *refs: str) -> None:
+        """Fetches the commits of these refs on origin and writes no ref, not even FETCH_HEAD. It asks for no login."""
+        run("git", "fetch", "-q", "--no-tags", "--no-prune", "--no-write-fetch-head", "--no-recurse-submodules", "--no-auto-maintenance", "--refmap=", "origin", *refs, cwd=repo, env=os.environ | NO_LOGIN, timeout=COMPARE_TIMEOUT)
 
     def merge_in(self, work: Path, commit: str) -> None:
         """Merges a commit that's been fetched into HEAD. One that fails leaves the checkout as it was."""
@@ -3117,18 +3164,18 @@ class Tools:
 
     def branch_secrets(self, work: Path, base: str) -> list[str]:
         """Files that look like secrets in any of the branch's own commits, as one removed later still ships in the history."""
-        return self.secrets_committed(work, f"origin/{base}", base)
+        return self.secrets_committed(work, tracking_ref(base), base)
 
     def scan_commits(self, work: Path, base: str) -> tuple[list[str], str]:
         """What `gitleaks` finds in the lines the branch's own commits add, removed ones too, and why nothing is known where it couldn't look. `--text` reads a file git calls binary. In a merge it doesn't, so that file is told as a find."""
-        rows = added_lines(work, "log", "--text", f"-U{WHOLE_FILE}", *_branch_log(f"origin/{base}", base))
+        rows = added_lines(work, "log", "--text", f"-U{WHOLE_FILE}", *_branch_log(tracking_ref(base), base))
         found, unknown = scanners.leaks([(path, lines) for path, lines, _ in rows], [whole or {} for *_, whole in rows])
         unread = [] if unknown else [f"`{scanners.safe_name(path)}` can hold one, as git gives no lines for a binary file changed in a merge" for path, _, whole in rows if whole is None]
         return [*found, *dict.fromkeys(unread)], unknown
 
     def rule_changes(self, work: Path, base: str) -> list[str]:
         """The files that set rules which the branch changes, deletions included."""
-        return [path for path in _names(work, "diff", "--name-only", "--no-renames", f"origin/{base}...HEAD", "--") if sets_rules(path)]
+        return [path for path in _names(work, "diff", "--name-only", "--no-renames", f"{tracking_ref(base)}...HEAD", "--") if sets_rules(path)]
 
     def check_changes(self, work: Path, base: str) -> list[str]:
         """The files that set tests, linting, type checks, coverage or CI which the branch changes, deletions included."""
@@ -3156,7 +3203,7 @@ class Tools:
 
     def changed_lines(self, work: Path, base: str) -> list[tuple[str, int | None, int | None]]:
         """Each file the branch changes, with its lines added and deleted, None for a binary one. A rename counts as both its paths."""
-        return _numstat(work, f"origin/{base}...HEAD")
+        return _numstat(work, f"{tracking_ref(base)}...HEAD")
 
     def sized_lines(self, work: Path, base: str) -> int:
         """Lines the branch adds and deletes, committed or not, with lockfiles and generated files left out: features/big_diff.md."""
@@ -3218,13 +3265,13 @@ class Tools:
         return path.read_text(encoding="utf-8", errors="replace") if path.is_file() else None
 
     def ahead(self, work: Path, base: str) -> int:
-        return int(run("git", "rev-list", "--count", f"origin/{base}..HEAD", cwd=work, timeout=pack.SECONDS).strip())
+        return int(run("git", "rev-list", "--count", f"{tracking_ref(base)}..HEAD", cwd=work, timeout=pack.SECONDS).strip())
 
     def unpushed(self, work: Path, branch: str, tip: str = "HEAD") -> int:
-        return int(run("git", "rev-list", "--count", f"origin/{branch}..{tip}", cwd=work).strip())
+        return int(run("git", "rev-list", "--count", f"{tracking_ref(branch)}..{tip}", cwd=work).strip())
 
     def unpushed_commits(self, work: Path, branch: str) -> list[str]:
-        return run("git", "rev-list", f"origin/{branch}..HEAD", cwd=work).split()
+        return run("git", "rev-list", f"{tracking_ref(branch)}..HEAD", cwd=work).split()
 
     def delete_branch(self, repo: Path, branch: str, at: str) -> None:
         """Deletes the branch only while it's still at `at` and checked out nowhere."""
@@ -3326,7 +3373,7 @@ class Tools:
         run("git", "fetch", "origin", base, cwd=work)
 
         def under(commit: str) -> str:
-            found = [run("git", "merge-base", f"origin/{base}", commit, cwd=work).strip()]
+            found = [run("git", "merge-base", tracking_ref(base), commit, cwd=work).strip()]
             found += [c for c in sat if c and c != commit and subprocess.run(["git", "merge-base", "--is-ancestor", c, commit], cwd=work, capture_output=True).returncode == 0]
             return min(found, key=lambda c: int(run("git", "rev-list", "--count", f"{c}..{commit}", cwd=work)))
 
@@ -3423,6 +3470,9 @@ class Tools:
 
     def edit_pr_body(self, work: Path, pr: str, body: str) -> None:
         run("gh", "pr", "edit", pr, "--body", self._clean(work, body), cwd=work)
+
+    def close_pr(self, url: str) -> None:
+        run("gh", "pr", "close", url)
 
     def create_pr(self, work: Path, branch: str, base: str, title: str, body: str) -> str:
         made = run("gh", "pr", "create", "--draft", "--base", base, "--head", branch, "--title", self._clean(work, title), "--body", self._clean(work, body), cwd=work)

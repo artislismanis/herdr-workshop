@@ -57,7 +57,7 @@ The run file has `saves_panes` as `true` where the run saves each id. Workshop t
 With `saves_panes` missing or `false`, a review pane can have no saved id. Workshop looks for one where neither the run nor another on its pull request saved an id. It reads each pane in the workspace of the run. It takes one for a review pane where both of these hold:
 
 - The folder of its shell is in the worktree.
-- It runs `hunk diff` with a full commit id or `origin/<branch of the run>`.
+- It runs `hunk diff` with a full commit id or the branch of the run on origin. Both `refs/remotes/origin/<branch>` and `origin/<branch>` count.
 
 That takes in a pane where you typed such a command yourself.
 

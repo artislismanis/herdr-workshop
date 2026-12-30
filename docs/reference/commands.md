@@ -229,7 +229,7 @@ An agent can be at a prompt in its pane, such as one for a permission. herdr the
 
 `workshop merge-cancel`: It exits 1 where no merge of the PR waits. `needs-you` holds no notice of a merge you ended.
 
-`workshop merge-after`: An order can be a build a design waits for. The detail on the board shows it, and `M` refuses the merge too.
+`workshop merge-after`: An order can be a build a design waits for. The detail on the board shows it. While an order stands, `workshop merge` and `M` refuse the PR of its run. They refuse any PR above that one in its stack too. GitHub itself never checks the order.
 
 ### The Operator
 

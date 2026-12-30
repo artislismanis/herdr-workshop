@@ -30,7 +30,7 @@ Some stops need no judgement, so a rule takes them before the run stops. Nothing
 | pane busy | herdr refuses to start an agent, as its pane isn't a free shell yet | It's tried twice more, after 5 and then 10 seconds, before the run stops with herdr's words |
 | agent gone | herdr says it knows no such agent, mid-step, or you closed its pane. A lookup that fails some other way (a timeout, no server, an answer that can't be read) is asked again a few times, then left for the next tick with an `unanswered` event, and never counts as gone. Once herdr gives no answer at all in a tick, the tick's other lookups aren't tried, so it waits no longer than one lookup does (about 33 s if herdr hangs, 3 s if it isn't running), and the next tick asks again in full. The board's status line says herdr isn't answering until a tick where it isn't missed. One answer that can't be read doesn't stop the others being asked | The step starts again, at once. One that was waiting on a usage limit starts after the reset, [early or planned](safety.md#limits) |
 | time limit | A `qa` that changed no files, or a `fresh` step's agent with no report yet. A fresh `build` counts even with its report begun. No agent counts after a denied call in that round. Other commands aren't taken, as one stopped partway may have left work half done | The step runs again, `qa` after a minute, so the stopped one's cleanup is over. The commits and edits of `build` stay in the worktree. Its new agent is told to keep them and start from any report begun |
-| process died | A `qa` that ended with no exit code and changed no files | It runs again after 10 minutes, once whatever killed it is likely over |
+| process died | The `qa` command, its preflight, the base or head run of the proof, or a hidden test run. Each ended with no exit code. None changed files or lost an edit | The step starts again after 10 minutes, once whatever killed it is likely over. The preflight runs ahead of `qa` |
 | no report | An agent ended its turn with no report. Not taken after an API error that won't pass. Nor after a denied call in that round. Nor where the usage limit cut the step off a second time, or gave no reset time | The old agent is closed. A new one starts at once and is told which file is missing |
 | Copilot | No review in time | It's asked again after 10 minutes |
 | CI pending | CI hasn't finished in time | The checks are watched for 30 more minutes. Nothing is pushed or started again |
@@ -42,8 +42,11 @@ The quiet rule catches a turn that froze, as after a dropped connection. herdr r
 
 Some stops get no rule, as a second try is unsafe or would fail:
 
-- A `qa` that changed files, or whose files can't be checked. The next `qa` would let those files into the PR.
-- A preflight that died. It checks your login, which only you can renew.
+- A `qa` or preflight that changed files, or whose files can't be checked. The next `qa` would let those files into the PR.
+- A run of the proof or a hidden test that changed files, or whose files can't be checked. A new proof would start from those files.
+- A base run that lost an edit. Someone has to get the edit back first.
+- A preflight that failed or ran out of time. It checks your login, which only you can renew.
+- A test run for a review finding that ended with no exit code. Only the proof and `qa` commands are taken, so it would need a rule of its own.
 - A report with no valid verdict. Its agent was already asked once for a verdict line.
 - The run's own agent out of time, as in `tasks`. It may still be working, so a new prompt would queue behind that.
 
@@ -162,6 +165,8 @@ When a run merges, the next `tick` makes one model call about its findings, and 
 
 - A follow-up work item that repeats an open work item is left out. A key that names no open work item changes nothing, so the follow-up work item stays.
 - Nothing is drafted for a repo while any of its work item sources can't be read. A finding gets one follow-up work item.
+- A run that answers comments on a PR can find an old fault. It files no work item for it where workshop filed [the work item of the PR](../../plugins/workshop/workshop/features/pre_existing.md#a-run-on-an-old-fault-files-no-new-work-item) for one too. When the run that opened the PR merges, workshop writes a follow-up for that fault. It does so even if you stopped or dropped the run that found it. `workshop follow-ups` lists it under the work item of the PR. The other findings of a run on a PR get no follow-up.
+- For each fault held back, the call also reads [the text workshop saved](../../plugins/workshop/workshop/features/pre_existing.md#old-faults-that-wait-for-a-follow-up). If workshop can't read `waiting-faults.json`, the next `tick` tries again.
 - Only a merge after the feature first ran counts. The first `tick` marks the start.
 - `workshop follow-ups` lists the follow-up work items that wait, and `--json` lists every one with its `state`: `waiting`, `filed`, `skipped` or `refused`, with `work_item` or `why`. They are under the key `drafts` there. `workshop status` counts the waiting ones.
 - You get a notice when workshop drafts them.
@@ -223,7 +228,7 @@ The first use of each command that acts is stopped once too. The Principal then 
 
 The Principal never builds from its chat. A code or doc change in a repo goes to a work item and a workshop run. Where no work item fits, it opens a worktree with `wt-open` and starts an agent there. It watches and unblocks that agent. Reading, checks and surveys stay with it, and it proposes a work item for what slows delivery.
 
-Its rules are in `principal-chat.md` in the plugin. Workshop writes them to `~/.local/state/workshop/principal/CLAUDE.md` each time the tab opens. It runs on Opus, in your own permission mode, with the same deny list, but for `gh issue create`, `new` and `edit`, which it may use. It has no connectors unless `[principal] mcp` names them, by URL or by name as a step's `mcp` does. `[principal] allow` lifts deny rules for it: each phrase, such as `gh pr merge` or `git restore`, lifts every rule that holds it. Reopen the tab after a change. It gets all of their tools, writes included, and they stay after a resume. It reads workshop's state and config folders, `~/.herdr/worktrees` and `~/.local/state/lead-handover`.
+Its rules are in `principal-chat.md` in the plugin. Workshop writes them to `~/.local/state/workshop/principal/CLAUDE.md` each time the tab opens. [A trial of a shorter start](../../plugins/workshop/workshop/features/short_start.md) can move some of them to files under `.claude/skills` in that folder. The Principal runs on Opus, in your own permission mode, with the same deny list, but for `gh issue create`, `new` and `edit`, which it may use. It has no connectors unless `[principal] mcp` names them, by URL or by name as a step's `mcp` does. `[principal] allow` lifts deny rules for it: each phrase, such as `gh pr merge` or `git restore`, lifts every rule that holds it. Reopen the tab after a change. It gets all of their tools, writes included, and they stay after a resume. It reads workshop's state and config folders, `~/.herdr/worktrees` and `~/.local/state/lead-handover`.
 
 The rules of the Principal say to start each helper where it works. The helper then reads each short path from that folder. Where the Principal can't do that, it gives full paths. A task with full paths can look like this:
 

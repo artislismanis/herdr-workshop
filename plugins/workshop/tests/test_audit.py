@@ -14,7 +14,9 @@ from types import SimpleNamespace
 from unittest import mock
 
 from fakes import Case
+from test_engine_safety import Priced
 from workshop import merging
+from workshop.engine import Stop
 from workshop.features import audit
 from workshop.shell import ToolError
 from workshop.store import Store
@@ -273,3 +275,119 @@ class Decisions(Case):
         with mock.patch.object(self.engine.store, "decided", side_effect=ToolError("full")), mock.patch.object(self.engine, "_push_ci") as push, self.assertRaises(ToolError):
             self.engine.approve(run)
         push.assert_not_called()
+
+
+class Goes(Priced):
+    """What `workshop override` writes, by whether it passes a step."""
+
+    entries, said = Decisions.entries, Decisions.said
+
+    def passed(self):
+        """The steps that the engine passed, as events.jsonl has them."""
+        return [e["step"] for e in self.engine.store.history() if e["type"] == "overridden"]
+
+    def logged(self, kind):
+        return [e["step"] for e in self.entries() if e["type"] == kind]
+
+    def budget_after(self):
+        return self.stopped()
+
+    def budget_before(self):
+        self.stops = False
+        run = self.stop_gone(self.stopped())
+        self.stops = True
+        return self.engine.rethink(run, "Another way")
+
+    def files_wait(self):
+        self.limit = 0
+        run = self.start()
+        run.stands, run.phase, run.waits_on, run.wake_at = "working", "", "DE-0", self.now + 60
+        run.hold_back("Waits for DE-0.", "files")
+        self.engine.save(run)
+        return run
+
+    def gone(self):
+        self.limit = 0
+        return self.stop_gone(self.start())
+
+    def failed_past_budget(self):
+        return self.stop_gone(self.start())
+
+    def check_go_that_passes_none(self, stop, word, step):
+        run = stop()
+        self.engine.person = False
+        self.engine.accept(run)
+        self.assertEqual(self.said(), [(word, step, "session")])
+        self.assertEqual(self.passed(), [])
+
+    def test_a_go_at_a_budget_stop_after_its_step_allows_spend(self):
+        self.check_go_that_passes_none(self.budget_after, "spend_allowed", "tasks")
+
+    def test_a_go_at_a_budget_stop_before_its_step_allows_spend(self):
+        run = self.budget_before()
+        self.assertEqual((run.stands, run.over_budget, run.phase), ("wait", True, ""))
+        self.engine.person = False
+        self.engine.accept(run)
+        self.assertEqual(self.said(), [("spend_allowed", "tasks", "session")])
+
+    def test_a_go_on_shared_files_ends_the_wait(self):
+        self.check_go_that_passes_none(self.files_wait, "files_wait_ended", "tasks")
+
+    def test_where_the_log_cannot_be_written_a_go_leaves_the_run_at_its_stop(self):
+        for stop in (self.budget_after, self.files_wait):
+            with self.subTest(stop.__name__):
+                self.setUp()
+                run = getattr(self, stop.__name__)()
+                log = self.engine.store.root / audit.LOG
+                log.unlink(missing_ok=True)
+                log.mkdir()
+                before = (self.engine.store.path("repo", "DE-1").read_bytes(), self.engine.store.history())
+                with self.assertRaisesRegex(ToolError, "audit.jsonl can't be written"):
+                    self.engine.accept(run)
+                self.assertEqual((self.engine.store.path("repo", "DE-1").read_bytes(), self.engine.store.history()), before)
+
+    def test_a_step_that_failed_past_its_budget_is_passed_by_hand(self):
+        run = self.failed_past_budget()
+        self.assertEqual((run.stands, run.over_budget), ("stop", True))
+        self.engine.accept(run)
+        self.assertEqual((self.logged("overridden"), self.logged("spend_allowed")), (["tasks"], []))
+
+    def test_a_send_forward_from_a_budget_stop_passes_each_step(self):
+        self.engine.send_to(self.budget_after(), "qa")
+        self.assertEqual(self.logged("overridden"), self.passed())
+        self.assertGreater(len(self.passed()), 1)
+        self.assertEqual(self.logged("spend_allowed"), [])
+
+    def test_a_pass_that_a_check_refuses_is_not_overridden(self):
+        run = self.gone()
+        with mock.patch.object(self.engine, "_check_rules", side_effect=Stop("A diff rule stops this.")):
+            self.engine.accept(run)
+        self.assertEqual([e["type"] for e in self.entries() if "by" in e], ["override_refused"])
+        self.assertEqual(self.passed(), [])
+
+    def test_old_and_new_words_make_one_whole_log(self):
+        audit.append(self.engine.store.root, {"type": "overridden", "step": "tasks", "by": "session"})
+        self.engine.accept(self.budget_after())
+        self.assertEqual(audit.check(self.engine.store.root)[1], [])
+        self.assertEqual([e["type"] for e in self.entries() if "by" in e], ["overridden", "spend_allowed"])
+
+    def test_overridden_is_logged_for_the_steps_passed_by_hand_and_no_others(self):
+        rng = random.Random(1647)
+        words = set()
+        for number in range(60):
+            stop = rng.choice(["budget_after", "budget_before", "files_wait", "gone", "failed_past_budget"])
+            route, refused = rng.choice(["accept", "comment", "send-to"]), rng.random() < 0.3
+            with self.subTest(number=number, stop=stop, route=route, refused=refused):
+                self.setUp()
+                run = getattr(self, stop)()
+                ahead = self.engine.ahead(run) if route == "send-to" else []
+                with mock.patch.object(self.engine, "_check_rules", side_effect=Stop("No.") if refused else None, return_value=False):
+                    if ahead and stop != "files_wait":
+                        self.engine.send_to(run, rng.choice(ahead))
+                    elif route == "comment":
+                        self.engine._act(run, "override", "")
+                    else:
+                        self.engine.accept(run)
+                self.assertEqual(self.logged("overridden"), self.passed())
+                words |= {e["type"] for e in self.entries() if "by" in e}
+        self.assertEqual(words, {"overridden", "spend_allowed", "files_wait_ended", "override_refused"})

@@ -127,7 +127,7 @@ class FixingCi(OnAPr):
         self.tools.pr = {"isDraft": False}
         run = self.agent_says(self.start(), "FIXED")
         self.assertEqual((run.stands, run.label, self.tools.pushes), ("wait", "held", 0))
-        self.assertEqual(self.tools.reviews, [("p1", "origin/their-branch")])
+        self.assertEqual(self.tools.reviews, [("p1", "refs/remotes/origin/their-branch")])
         self.assertEqual(self.engine.choices(run)[0], [("Push it", "approve", "")])
         run = self.engine.approve(run)
         self.assertEqual(acted(self.engine), [("approve", "ci")])
@@ -1642,6 +1642,7 @@ class RulePatterns(unittest.TestCase):
             "tasks finished without writing tasks.md, as its last turn ended on a passing API error: Request timed out.": rules.API,
             "build was cut off by a passing API error with its report begun, so build.md can be half done: Request timed out.": rules.API,
             "qa process died without an exit code. See /runs/qa.md.": rules.DIED,
+            "preflight process died without an exit code, so qa never ran. See qa.md.": rules.DIED,
             "tasks finished without writing tasks.md.": rules.MISSING,
         }
         for reason, rule in taken.items():
@@ -1666,7 +1667,6 @@ class RulePatterns(unittest.TestCase):
             "qa process died without an exit code and changed files, which would land in the PR. See qa.md.",
             "qa process died without an exit code, and workshop couldn't check whether it changed files, which would land in the PR. See qa.md.",
             "build process died without an exit code. See build.md.",
-            "preflight process died without an exit code, so qa never ran. See qa.md.",
             "tasks gave no valid verdict.",
             "tasks finished without writing tasks.md, as its last turn ended on an API error: Failed to authenticate. API Error: 401",
             "build was cut off by an API error with its report begun, so build.md can be half done: Failed to authenticate. API Error: 401",

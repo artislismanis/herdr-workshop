@@ -320,7 +320,7 @@ def stopped_at(events: list[dict[str, Any]]) -> dict[tuple[str, str], float]:
 
 def recent(events: list[dict[str, Any]], count: int) -> list[Line]:
     lines = []
-    for e in reversed([e for e in events if e["type"] not in ("spent", "intervened", "shadow", "watch_read", "finding", "scored", "board_ask", "board_session", "board_timing", "decided")][-count:]):
+    for e in reversed([e for e in events if e["type"] not in ("spent", "intervened", "shadow", "watch_read", "finding", "scored", "board_ask", "board_session", "board_timing", "decided", "machine")][-count:]):
         style = "red" if e.get("held_as", e["type"]) in BAD_EVENTS else "green" if e["type"] in GOOD_EVENTS or e.get("state") == "done" else "dim"
         what = " ".join(part for part in (e["type"] if e["type"] != "step" else "", e.get("step", ""), e.get("state", "")) if part)
         what += f" by {e['by']}, not approved" if e["type"] == "merged" and not e.get("approved") else ""
@@ -1559,7 +1559,7 @@ def branch(staged: bool, in_stage: bool, last: bool) -> str:
 STEP_FILES = {"pr.md": "pr-text", "ci-live.json": "ci", "copilot-replies-posted.json": "copilot", "onto.md": "restack", "security-notes.json": "security", "security-checked.json": "security", "evidence.md": "proof"}  # written by or for that step, beside its report
 WORK_ITEM_FILES = ("work-item.md", "answers.md", "context.md")  # all that sits with the work item: the start and what people added
 RUN_FILES = (  # written mid-run: they sit with the step running at their last write
-    "feedback.md", "ask.md", EDIT_FILE, REFUSED_EDIT, LOOKED, MERGES, MERGE_HEADS, "findings.json", "finding-tests.md", "finding-tests.json", "old-faults.json", "release.md", "sweep.md",
+    "feedback.md", "ask.md", EDIT_FILE, REFUSED_EDIT, LOOKED, MERGES, MERGE_HEADS, "findings.json", "finding-tests.md", "finding-tests.json", "old-faults.json", "waiting-faults.json", "release.md", "sweep.md",
     "acceptance-tests.md", "fix-conflict.md", "proposals-answered.json", CHECKED, "published.md", PLACES, "links.json", "parts.json", "handoffs.json", "settings.local.changed.json",
     "copilot-replies.json", PR_BODY, "fix-pr.json", "follow-up.md",
     "draft.md", "annotations.md", "talk-settings.json", "design-note.md",

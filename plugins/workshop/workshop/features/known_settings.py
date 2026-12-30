@@ -14,7 +14,7 @@ KNOWN = {
     },
     ("repos", "*"): {
         "analysis_deny", "analysis_deny_commands", "analysis_mcp", "auto_approve", "base", "bots", "budget_stop", "ci_pipeline", "commands", "conflict_pipeline", "decisions", "environments", "flaky_checks", "intents",
-        "key_files", "label", "max_open_prs", "max_usd", "medium_pipeline", "merge", "needs_labels", "never_holds", "other_comments", "overlap_waits_for", "path", "pipeline", "prepare_pipeline", "profiles", "prose_skill",
+        "key_files", "label", "max_open_prs", "max_usd", "medium_pipeline", "merge", "merge_together", "needs_labels", "never_holds", "other_comments", "overlap_waits_for", "path", "pipeline", "prepare_pipeline", "profiles", "prose_skill",
         "qa_minutes", "quarantine_after", "reply_pipeline", "review", "review_pipeline", "scratch", "second_check", "skip_statuses", "source", "sources", "stack", "steers", "sweep_into", "sweeps", "test_runners", "watch",
         "watch_days", "without_me",
     },

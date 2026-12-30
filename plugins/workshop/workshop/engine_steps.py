@@ -24,7 +24,7 @@ from .review import addressed, as_notes, drop_findings, finding_blocks, findings
 from .said import FROM_PRINCIPAL
 from .shell import AUTO_MODE, AUTO_MODE_OFFER, TRUST, Limited, ToolError, Unanswered, on_screen
 from .store import Run, report_name
-from .tools import HUNG, PREFLIGHT_SECONDS, RunFolder, denied_label, launch_profile
+from .tools import HUNG, PREFLIGHT_SECONDS, RunFolder, denied_label, launch_profile, tracking_ref
 
 
 
@@ -953,7 +953,9 @@ class Steps:
             return
         # The report is named, never quoted: the reason goes on the work item, and a login's output can hold a code or an account.
         if not done and gone:
-            raise Stop(f"preflight process died without an exit code, so {step['id']} never ran. See {report}.", "broken", word="preflight-died")
+            if also := self._also_changed(run, step, report):
+                raise Stop(f"preflight process died without an exit code{also}, so qa never ran. See {report}.", "broken", word="command-died-changed")
+            raise Stop(f"preflight process died without an exit code, so qa never ran. See {report}.", "broken", word="preflight-died")
         what = "failed" if done else f"didn't finish in {PREFLIGHT_SECONDS // 60} minutes"
         raise Stop(f"login: preflight {what}, so {step['id']} didn't run. See {report}.", "failed", word="preflight")
 
@@ -965,13 +967,13 @@ class Steps:
     def _standards(self, run: Run) -> Path:
         """Writes the standards this run is judged by into its folder, afresh each time, so an agent's edit to the copy doesn't last."""
         target = self.store.files(run) / "standards.md"
-        write_standards(target, *standards(run.repo, Path(run.repo_path) if run.repo_path else None, f"origin/{self._root_base(run)}", self.tools.file_at))
+        write_standards(target, *standards(run.repo, Path(run.repo_path) if run.repo_path else None, tracking_ref(self._root_base(run)), self.tools.file_at))
         return target
 
     def _rubric(self, run: Run) -> Path:
         """Writes the high-risk rubric into the run's folder, afresh and from the base branch, as the standards are."""
         target = self.store.files(run) / "rubric.md"
-        write_standards(target, *high_risk(Path(run.repo_path) if run.repo_path else None, f"origin/{self._root_base(run)}", self.tools.file_at), what="High-risk rubric")
+        write_standards(target, *high_risk(Path(run.repo_path) if run.repo_path else None, tracking_ref(self._root_base(run)), self.tools.file_at), what="High-risk rubric")
         return target
 
     def _pack(self, run: Run, step: dict[str, Any], prompt: str, start: Callable[[], str]) -> str:
@@ -1779,7 +1781,7 @@ class Steps:
 
     def _judged_from(self, run: Run) -> str:
         """The commit a review reads the change from. A fix on an open PR is reviewed on its own."""
-        return f"origin/{run.branch}" if run.on_a_pr and not run.reviewing else self.tools.fork_point(Path(run.worktree), run.base)
+        return tracking_ref(run.branch) if run.on_a_pr and not run.reviewing else self.tools.fork_point(Path(run.worktree), run.base)
 
     def _verdict_disagrees(self, run: Run, step: dict[str, Any]) -> str:
         """The verdict a review's findings call for, where it gave another. The agent is told once a round, and after that its verdict stands."""

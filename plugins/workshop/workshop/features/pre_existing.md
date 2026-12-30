@@ -6,16 +6,13 @@
 
 | Rule | What happens |
 |---|---|
-| It is a security fault and the repo is public | It becomes `blocking`. No test runs and no work item is filed |
 | Its `Breaks:` line names something, or is missing | It becomes `blocking`. No test runs |
 | It has a work item from an earlier check | It keeps its label and that work item |
 | Its test passes where the branch began and fails on the branch | It becomes `blocking` |
-| Its test fails on both sides for the reason in the finding | It gets [a work item](#the-work-item-for-an-old-fault) and keeps its label |
+| Its test fails on both sides for the reason in the finding | It keeps its label and gets [a work item](#the-work-item-for-an-old-fault). A [security fault in a public repo](#an-old-security-fault-in-a-public-repo-gets-a-draft) gets a draft instead. So does any fault in [a run on an old fault](#a-run-on-an-old-fault-files-no-new-work-item) |
 | None of these | [`git blame`](#three-answers-old-touched-or-unchecked) decides |
 
-Each finding of `security` is a security fault. A finding of `ai-review` is one if its summary starts with `Security:`. A repo that won't say if it is public counts as public.
-
-A prompt of your own may not ask for the `Breaks:` line. Its findings then get the first rule and `git blame` alone.
+A prompt of your own may not ask for the `Breaks:` line. Its findings then get `git blame` alone.
 
 ## The Breaks line of a finding
 
@@ -72,6 +69,7 @@ These make the finding `blocking`, and `check_failed` says why:
 - Workshop can't file with the tracker or read its open work items
 - The text the model wrote for the work item can't be used
 - The run is on a PR, and workshop can't trace it to a single delivery run
+- Workshop can't read the work item of the run
 
 Workshop tries once a round. The PR text lists each work item under `## Old faults`, in a fold. The title says how many there are. The handover gives it beside the finding. After the merge, that finding gets no follow-up work item.
 
@@ -79,13 +77,55 @@ In a public repo, the PR text leaves out the title of a linked work item. The tr
 
 Workshop looks for the fault in all open work items, claimed ones too. A `command` source stops listing a work item once a run claims it. Workshop keeps its own copy, and finds the work item there until it closes it.
 
+## A run on an old fault files no new work item
+
+A run can work on a work item that workshop filed for an old fault. If its reviews find another one, workshop files and links no work item for that. Each fix would otherwise file more work items without end.
+
+The finding keeps its label, and a line under it says so. After the merge, workshop drafts [a follow-up](../../../../docs/reference/operator.md#follow-up-work-items). You choose whether to file it.
+
+Workshop knows such a work item by the mark in its description. The mark is a line of its own: `Workshop's mark for this fault:` and a code of 12 characters. Never change those words, as open work items already hold them. A mark in a comment or within a sentence doesn't count.
+
+A run on a PR goes by the work item of that PR. The follow-up for a fault it finds is listed under that work item.
+
+## Old faults that wait for a follow-up
+
+A [run on an old fault](#a-run-on-an-old-fault-files-no-new-work-item) saves each whole fault it holds back in `waiting-faults.json`. The file is with [the records](../../../../docs/reference/run-files.md#records) of the run that opened the PR. A run on that PR adds to the same file.
+
+Once the PR merges, the follow-up for each fault comes from that file alone. If you drop the run that opened the PR before then, no follow-up comes.
+
+A restart, a send-back or a later round takes no fault out of it. Nor does stopping or dropping a run on the PR.
+
+You can get a follow-up you don't need, and you can skip it. That happens in three cases:
+
+- A later round fixed the fault
+- A reviewer words the same fault another way or gives it a new place
+- `ai-review` and `security` both find it
+
+If workshop can't save the fault or read that file, the finding becomes `blocking`. After the merge, workshop drafts nothing for that run until it can read the file. `check_failed` says why.
+
+## An old security fault in a public repo gets a draft
+
+The rules above decide if such a fault blocks. Workshop files no work item for it. A fault that keeps its label gets a line under its heading. The line says that workshop drafts [a follow-up](../../../../docs/reference/operator.md#follow-up-work-items) after the merge. You choose whether to file it. The PR text and the reports can describe the fault.
+
+Each finding of `security` is a security fault. A finding of `ai-review` is one if its summary starts with `Security:`. A repo that won't say if it is public counts as public. A finding can have a work item from when the repo was private. It keeps that one and gets no draft.
+
+A run on an open PR gets no draft for such a fault, and the line says that.
+
+## What the Draft PR ready comment leaves out
+
+Anyone can read this comment in a public repo. A review can leave an old security fault open there. The comment then has no `## Handover` of `ai-review`, and no line on a `security` or `pre-existing` finding. You can read them on the board.
+
+A fault counts as open until `findings.json` says `fixed`, `disputed` or `dropped`. A fault you accept is still in the code, so it counts too.
+
+Workshop can fail to read `findings.json`, or the findings in a report of `ai-review` or `security`. The comment then leaves out the same words, as a fault can be open there. A slip in the layout is enough, but a report that isn't there changes nothing.
+
 ## Which lines git blame checks
 
 Workshop reads the lines from the heading of the finding, as in `### F1 (a.py:3-9) pre-existing: one line`. Where the heading gives none, it takes them from the text of the finding. A path with a space needs backticks there.
 
 A finding can give the end of a path, such as `a.py` for `pkg/a.py`. Workshop takes it where one file in the worktree matches.
 
-It compares those lines with the commit where the branch left its base. A fix on an open PR uses the PR branch on `origin`. There, a fault the PR added reads as `old`. Edits with no commit count too.
+It compares those lines with the commit where the branch left its base. A fix on an open PR uses the PR branch on `origin`. There, a fault the PR added reads as `old`. A security fault in a public repo is different. Workshop compares it with the commit where the branch left its base. One the PR added then blocks. Edits with no commit count too.
 
 ## A number workshop did not read makes the finding unchecked
 
@@ -136,7 +176,7 @@ At `ai-review` it writes `NEEDS_YOU` instead where another finding is `needs you
 
 The test of the finding goes to the builder. `qa` then holds the rework to it, for `security` as for `ai-review`.
 
-Each round checks again. The `blamed` event has each finding id in one list. `old`, `touched` and `unchecked` are the answers of `git blame`. `by_test`, `by_line` and `by_public` name the rule that decided first.
+Each round checks again. The `blamed` event has each finding id in one list. `old`, `touched` and `unchecked` are the answers of `git blame`. `by_test` and `by_line` name the rule that decided first.
 
 ## Why it reads git blame as bytes
 

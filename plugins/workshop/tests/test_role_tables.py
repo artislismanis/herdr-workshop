@@ -14,14 +14,14 @@ from workshop.features import plan_clash, question_guard
 
 SET = {
     "operator": {"enabled": True, "model": "m", "daily_usd": 1.5, "stops_usd": 2.5, "act": ["work_items", "merge"]},
-    "principal": {"name": "Boss", "mcp": ["slack"], "allow": ["gh pr merge"], "block_questions": False, "remote_control": True},
+    "principal": {"name": "Boss", "mcp": ["slack"], "allow": ["gh pr merge"], "block_questions": False, "remote_control": True, "first_use_trial": True, "short_start_trial": True},
 }
 REPO = Path(__file__).parents[3]
 
 
 class Settings(unittest.TestCase):
     def test_a_fault_names_the_table_that_holds_it(self):
-        faults = {"operator": ({"act": ["nope"]},), "principal": ({"name": ""}, {"block_questions": 1}, {"remote_control": "on"})}
+        faults = {"operator": ({"act": ["nope"]},), "principal": ({"name": ""}, {"block_questions": 1}, {"remote_control": "on"}, {"first_use_trial": "yes"}, {"short_start_trial": "on"})}
         for table, found in faults.items():
             self.assertEqual(launch.bad_roles({table: "x"}), f"{table} must be a table")
             for one in found:
@@ -111,7 +111,7 @@ class Pages(unittest.TestCase):
 
     def test_the_example_has_each_key_under_its_new_table(self):
         text = (REPO / "plugins/workshop/config.example.toml").read_text(encoding="utf-8")
-        for table, keys in {"operator": ("enabled", "model", "daily_usd", "stops_usd", "follow_ups_usd", "act"), "principal": ("name", "mcp", "allow", "block_questions", "remote_control")}.items():
+        for table, keys in {"operator": ("enabled", "model", "daily_usd", "stops_usd", "follow_ups_usd", "act"), "principal": ("name", "mcp", "allow", "block_questions", "remote_control", "first_use_trial", "short_start_trial")}.items():
             part = text.partition(f"\n# [{table}]\n")[2].partition("\n\n")[0]
             self.assertEqual(re.findall(r"^# (\w+) = ", part, re.MULTILINE), list(keys))
 

@@ -257,15 +257,16 @@ class Commands(unittest.TestCase):
         self.tools.dead = {0}
         self.assertEqual(self.engine.advance(run).stands, "working")
 
-    def test_a_preflight_whose_process_died_stops_with_the_person(self):
+    def test_a_preflight_whose_process_died_twice_stops_and_says_so(self):
         run = self.at_qa({"qa": "make test", "preflight": "login"})
+        run.ruled["qa:process died"] = 1  # the rule has had its go
         self.tools.dead = {4242}
         run = self.engine.advance(run)
         self.assertEqual((run.stands, run.phase, run.command_pid, run.preflighting, self.tools.stopped, self.tools.commands), ("stop", "", 0, False, [4242], ["login"]))
         self.assertIn("preflight process died", run.reason)
         self.assertIn("qa never ran", run.reason)
         self.assertFalse(run.reason.startswith("login:"))
-        self.assertEqual((rules.match(run.reason, run.reason_code), operator.stopped(run)), (None, ""))
+        self.assertEqual(operator.stopped(run), run.reason)
 
     def test_a_preflight_that_ends_with_its_file_between_the_checks_still_finished(self):
         run = self.at_qa({"qa": "make test", "preflight": "login"})
@@ -562,7 +563,7 @@ class Standards(Case):
         run = self.start()
         run = self.finish_agent(run, "ws-fd420d-de-1", "tasks", "VERDICT: READY\n")
         self.assertIn(str(self.kept() / "standards.md"), self.tools.prompts[-1][1])
-        self.assertEqual(self.snapshot(), "Standards from `.workshop/standards.md` at `origin/main`.\n\n- `T1` Ours.\n")
+        self.assertEqual(self.snapshot(), "Standards from `.workshop/standards.md` at `refs/remotes/origin/main`.\n\n- `T1` Ours.\n")
         (self.kept() / "standards.md").write_text("Anything goes.")  # an agent's edit to the copy doesn't last
         run = self.finish_agent(run, run.step_agent, "build")
         self.assertIn(str(self.kept() / "standards.md"), self.tools.prompts[-1][1])
@@ -593,7 +594,7 @@ class Standards(Case):
         (Path(run.worktree) / "REVIEW.md").write_text("## High risk\n\n- Anything goes.\n")  # the run's branch
         run = self.finish_agent(run, "ws-fd420d-de-1", "tasks", "VERDICT: READY\n")
         self.assertIn(str(self.kept() / "rubric.md"), self.tools.prompts[-1][1])
-        self.assertEqual((self.kept() / "rubric.md").read_text(encoding="utf-8"), "High-risk rubric from `REVIEW.md` at `origin/main`.\n\n- Theirs.\n")
+        self.assertEqual((self.kept() / "rubric.md").read_text(encoding="utf-8"), "High-risk rubric from `REVIEW.md` at `refs/remotes/origin/main`.\n\n- Theirs.\n")
 
     def test_a_repos_own_security_step_gets_its_method_and_the_rules_from_its_settings(self):
         prompts = self.root / "prompts"

@@ -137,6 +137,7 @@ class PassedThenFailed(Reviewed):
         run = self.build(self.red(self.to_proof(), 1, 0))
         before = run.hidden_passed_before, run.hidden_failed_before
         run = self.ran(run, "hidden-0", 0)
+        run.ruled["proof:process died"] = 1  # the rule has had its go
         self.tools.dead.add(run.command_pid)
         run = self.ran(run, "hidden-1", "lost")  # no readable exit code
         self.assertEqual((run.stands, run.current["id"]), ("stop", "proof"))
