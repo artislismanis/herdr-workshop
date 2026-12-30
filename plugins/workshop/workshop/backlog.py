@@ -9,7 +9,7 @@ from typing import Any
 
 from .chat import CHAT
 from .engine_base import PRIORITY, STOPS
-from .prs import fetch, review_base, review_needed
+from .prs import fetch, full, review_base, review_needed
 from .shell import ToolError, run
 from .sources import EditableSource, GitHubSource, Item, MultiSource, PrepareSource, failures, make_source, needs_labels, takes_labels, together
 from .store import SNAPSHOT, Store
@@ -118,7 +118,9 @@ def poll(cfg: dict[str, Any], store: Store, clock: Callable[[], float] = time.ti
         except STOPS as failed:
             repos[name] = {"polled_at": 0.0, "items": [], **before.get(name, {}), "error": str(failed)}
     try:
-        prs = {"polled_at": clock(), "error": "", "items": waiting_since(ready_to_merge(without_trials(fetch(pr_scope(cfg), clock(), asked_in_chat(store), cfg.get("prs", {}).get("intake") == "chat"), store), Tools()), previous.get("prs", {}).get("items", []), clock())}
+        polled = clock()
+        found = fetch(pr_scope(cfg), clock(), asked_in_chat(store), cfg.get("prs", {}).get("intake") == "chat")
+        prs = {"polled_at": polled, "error": "", "full": full(found), "items": waiting_since(ready_to_merge(without_trials(found, store), Tools()), previous.get("prs", {}).get("items", []), clock())}
     except STOPS as failed:
         prs = {"polled_at": 0.0, "items": [], **previous.get("prs", {}), "error": str(failed)}
     snapshot = {"repos": repos, "prs": prs}
