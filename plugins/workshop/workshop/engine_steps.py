@@ -31,6 +31,7 @@ from .tools import HUNG, PREFLIGHT_SECONDS, RunFolder, denied_label, launch_prof
 SECURITY_NOTE = re.compile(r"[\W_]*(unconfirmed[\W_]+)?security(?![^\W_])", re.IGNORECASE)
 LEFT_OUT = "left out here. The report of the"
 BLOCKED_AT_TRUST = "is blocked at Claude Code's trust prompt, so it can't start."
+AT_WORK = ("working", "blocked", "unknown")  # none of these proves a turn has ended
 
 
 
@@ -443,6 +444,10 @@ class Steps:
             if not self._held(run):
                 self._prompt_agent(run, step)
             return
+        if run.prompt_owed[:1] == [step["id"]]:  # herdr gave no answer at its second try, or that tick died
+            if self._send_owed(run):
+                run.started_at = self.clock()
+            return
         if plan_clash.holds(self, run, step):
             return
         agent = run.step_agent or run.agent
@@ -757,7 +762,43 @@ class Steps:
                 run.cut_report = ""
             if kept := self._set_unfinished_aside(run, step, cut) or self._keep_earlier(report):
                 text = f"{text}\n\nWorkshop set your report aside as `{kept}`. Write `{report}` again in full, whatever is asked above."
-        (send or self.tools.prompt)(agent, text)
+        self._send_prompt(run, agent, text, send or self.tools.prompt)
+
+    def _send_prompt(self, run: Run, agent: str, text: str, send: Callable[[str, str], None], if_it_fails: str = "prompted") -> None:
+        """A message herdr says stalled gets one more try, once in each step of a run. `if_it_fails` is the phase a second stall leaves: docs/reference/operator.md, "What it keeps, and what it proposes"."""
+        run.prompt_owed = []  # this message takes the place of one still owed
+        try:
+            send(agent, text)
+            return
+        except ToolError as failed:
+            step = run.current
+            if run.check_of or run.ruled.get(f"{step['id']}:{rules.STALLED}") or not re.search(r"\bagent_prompt_stalled\b", str(failed)):
+                raise
+            self._count_rule(run, step, rules.STALLED)
+            self.store.event(run, "rule_retried", step=step["id"], rule=rules.STALLED, reason=f"{step['id']} failed: {failed}", until=0.0)
+        if run.phase != "prompted":
+            run.phase, run.started_at = "prompted", self.clock()
+        run.prompt_owed = [step["id"], agent, text, if_it_fails]
+        self.save(run)  # so a tick that dies here leaves one try, at this agent
+        try:
+            self._send_owed(run)
+        except Unanswered as silent:
+            self.store.event(run, "unanswered", step=step["id"], reason=str(silent))
+
+    def _send_owed(self, run: Run) -> bool:
+        """The second try at a stalled prompt, and whether it went. None goes to an agent at work, as the first can land late. No answer from herdr leaves it owed."""
+        _, agent, text, phase = run.prompt_owed
+        send = self.tools.agent_status(agent) not in AT_WORK
+        if send:
+            try:
+                self.tools.prompt(agent, text)
+            except Unanswered:
+                raise
+            except ToolError:
+                run.prompt_owed, run.phase = [], phase
+                raise
+        run.prompt_owed = []
+        return send
 
     def _fail_step(self, run: Run, step: dict[str, Any], text: str) -> Path:
         """Ends the step FAILED with this as its report, for the caller to route."""
@@ -1209,8 +1250,9 @@ class Steps:
         if looked_at:  # saved as sent, since it can arrive though this tick dies or herdr gives no answer: docs/reference/operator.md, "Changes left by a read-only step"
             run.phase, run.started_at = "prompted", self.clock()
             self.save(run)
+        run.prompt_owed = []  # this message takes the place of one still owed
         try:
-            self.tools.prompt(agent, f"{skill} Then read `{sent}` and follow it." if skill else f"Read `{sent}` and follow it.")
+            self._send_prompt(run, agent, f"{skill} Then read `{sent}` and follow it." if skill else f"Read `{sent}` and follow it.", self.tools.prompt, "unsent" if looked_at else "")
         except STOPS as failed:
             if looked_at and not isinstance(failed, Unanswered):
                 run.phase = "unsent"
