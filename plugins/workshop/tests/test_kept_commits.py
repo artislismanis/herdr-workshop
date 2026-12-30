@@ -133,6 +133,57 @@ class KeptCommits(base.World):
                     self.assertEqual(git(self.repo, "rev-list", *been, "--not", "--all", "--reflog"), "")
                     self.assertEqual(len(self.saves()), len(self.logged()))
 
+    def logs(self):
+        """The files of both logs of the checkout, that of `HEAD` first."""
+        own, shared = (Path(git(self.work, "rev-parse", "--path-format=absolute", which)) for which in ("--git-dir", "--git-common-dir"))
+        return own / "logs" / "HEAD", shared / "logs" / "refs" / "heads" / git(self.work, "branch", "--show-current")
+
+    def held(self):
+        return set(git(self.repo, "rev-list", "--all", "--reflog").split())
+
+    def test_no_end_of_a_run_loses_a_commit_once_old_lines_of_its_logs_have_gone(self):
+        for how in ENDS:
+            for seed in range(6):
+                with self.subTest(how=how, seed=seed):
+                    self.setUp()
+
+                    def arrange(dice=random.Random(f"gone {how}{seed}")):
+                        self.at_random(dice)
+                        for log in self.logs():
+                            *old, last = log.read_text().splitlines(keepends=True)
+                            log.write_text("".join(line for line in old if dice.random() < 0.5) + last)
+                        return self.held()
+                    self.assertLessEqual(self.end(how, arrange), self.held())
+
+    def lose_the_line_of(self, commit):
+        for log in self.logs():
+            log.write_text("".join(line for line in log.read_text().splitlines(keepends=True) if line.split()[1] != commit))
+
+    def test_the_hourly_look_keeps_the_branch_for_a_commit_a_line_moved_from(self):
+        lone = self.reset_away()
+        self.lose_the_line_of(lone)
+        self.finished(unremoved=True, stands="wait")
+        self.look()
+        self.assertEqual((self.work.exists(), bool(git(self.repo, "branch", "--list", "workshop/7"))), (False, True))
+        self.assertIn(lone, self.held())
+
+    def test_a_commit_that_git_has_cleared_out_keeps_nothing(self):
+        lone = self.reset_away()
+        self.lose_the_line_of(lone)
+        for log in self.logs():
+            log.write_text(log.read_text().replace(lone, "12" * 20))
+        self.end("merge", lambda: None)
+        self.assertEqual((self.work.exists(), git(self.repo, "branch", "--list", "workshop/7"), self.refs(), self.saves()), (False, "", {}, []))
+
+    def test_a_log_with_odd_text_is_read_by_its_lines(self):
+        """Python ends a line at each of these, and git doesn't."""
+        with mock.patch.dict("os.environ", {"GIT_COMMITTER_NAME": "A\x0b\x0c\x85\u2028feed B"}):
+            lone = self.reset_away()
+        for log in self.logs():
+            log.write_bytes(log.read_bytes().replace(b"feed", b"\xff\xfe"))
+        self.end("merge", lambda: None)
+        self.assertEqual((self.work.exists(), list(self.refs().values())), (False, [lone]))
+
     def test_a_second_tidy_adds_no_ref_and_no_event(self):
         for seed in range(6):
             with self.subTest(seed=seed):
@@ -195,6 +246,24 @@ class KeptCommits(base.World):
         lone = self.reset_away()
         with mock.patch.object(self.tools, "remove_worktree", side_effect=ToolError("wt says no")), self.assertRaisesRegex(ToolError, f"^Saved commit {lone[:12]} as .*\nKept .*: wt says no$"):
             self.engine.tidy(self.finished())
+
+    def set_aside(self):
+        """A finished run with a second checkout, and the commit left behind in each, the first one first."""
+        first, work = self.reset_away(), self.work
+        self.work = work.with_name("old")
+        git(self.repo, "worktree", "add", "-q", "-b", "workshop/7-old", str(self.work))
+        second = self.reset_away("lone too")
+        self.work = work
+        return self.finished(set_aside=[{"worktree": str(work.with_name("old")), "branch": "workshop/7-old", "pane": "", "step_pane": ""}]), first, second
+
+    def test_tidy_prints_the_refs_of_both_checkouts_once_each(self):
+        run, first, second = self.set_aside()
+        self.assertEqual(self.engine.tidy(run), f"Saved commit {first[:12]} as {KEPT}/workshop/7/{first[:12]}\nSaved commit {second[:12]} as {KEPT}/workshop/7-old/{second[:12]}\nTidied 7: worktree removed and workspace closed.")
+
+    def test_tidy_prints_the_ref_where_github_then_gives_no_answer(self):
+        run, first, _ = self.set_aside()
+        with mock.patch.object(self.tools, "pr_state", side_effect=[self.tools.pr, ToolError("no answer")]), self.assertRaisesRegex(ToolError, f"^Saved commit {first[:12]} as .*\nno answer$"):
+            self.engine.tidy(run)
 
     def test_workshop_killed_before_the_removal_leaves_the_ref_and_the_worktree(self):
         lone = self.reset_away()

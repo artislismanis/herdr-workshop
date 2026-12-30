@@ -1573,7 +1573,7 @@ class Tools:
             been, safe, but = [*been, *safe], [], [f"--exclude={branch}"]
 
         def lone() -> str:
-            return run("git", "rev-list", "--max-count=1", *been, "--not", *but, "--branches", "--remotes=origin", "--tags", f"--glob={KEPT}", *safe, cwd=work).strip()
+            return run("git", "rev-list", "--max-count=1", "--ignore-missing", *been, "--not", *but, "--branches", "--remotes=origin", "--tags", f"--glob={KEPT}", *safe, cwd=work).strip()
 
         if (found := lone()) and pr_head:
             self.on_pr(work, url, pr_head)  # fetches the head where it isn't here
@@ -1588,7 +1588,11 @@ class Tools:
         return ref
 
     def _been_on(self, work: Path, ref: str) -> list[str]:
-        return list(dict.fromkeys(run("git", "log", "--walk-reflogs", "--format=%H", ref, "--", cwd=work).split()))
+        """Each commit in the log of a ref, from both sides of each line: features/leftovers.md, "Which commits are safe". One that a line moved from can be all zeros, or gone from git."""
+        moved_to = run("git", "log", "--walk-reflogs", "--format=%H", ref, "--", cwd=work).split()
+        log = work / run("git", "rev-parse", "--git-path", f"logs/{ref}", cwd=work).strip()
+        moved_from = re.findall(rb"^[0-9a-f]+", log.read_bytes(), re.MULTILINE) if log.is_file() else []
+        return list(dict.fromkeys([*moved_to, *(commit.decode() for commit in moved_from)]))
 
     def fork_point(self, work: Path, base: str, ref: str = "HEAD") -> str:
         return run("git", "merge-base", tracking_ref(base), ref, cwd=work).strip()

@@ -467,8 +467,8 @@ class AfterMerge:
         self._move(run, "merged")
         self.save(run)
 
-    def tidy(self, run: Run, saved: str = "") -> str:
-        """Tries again to take away the checkout and workspace of a run that's over, and says why if they stay. `saved` has a line for each commit saved so far."""
+    def tidy(self, run: Run) -> str:
+        """Tries again to take away the checkout and workspace of a run that's over, and says why if they stay."""
         over = run.over or run.merged_by
         dropped = self._dropped(run)
         refused = (
@@ -489,11 +489,14 @@ class AfterMerge:
             head = self.tools.pr_state(run.pr)["headRefOid"]
         before = len(self.store.events(run))
         kept = self._tidy(run, head, dropped)
-        saved += "".join(f"Saved commit {e['commit'][:12]} as {e['ref']}\n" for e in self.store.events(run)[before:] if e["type"] == "kept_commit")
+        saved = "".join(f"Saved commit {e['commit'][:12]} as {e['ref']}\n" for e in self.store.events(run)[before:] if e["type"] == "kept_commit")
         if kept:
             raise ToolError(f"{saved}Kept {path}: {kept}")
         if run.worktree:  # one set aside at the merge is back
-            return self.tidy(run, saved)
+            try:
+                return saved + self.tidy(run)
+            except STOPS as failed:
+                raise ToolError(f"{saved}{failed}") from failed
         return f"{saved}Tidied {run.key}: worktree removed and workspace closed."
 
     def _sweep_scratchpads(self, run: Run) -> None:
