@@ -68,6 +68,12 @@ class RedThreeTimes(OnAPr):
         self.assertTrue(all(e["check"] for e in self.events(run, "spent") if "check" in e))
         self.assertEqual(sorted(p.name for p in self.files(run).glob("premise-*.md")), ["premise-fix-ci-1.md", "premise-fix-ci-2.md"])
 
+    def test_a_gap_in_the_numbers_loses_no_copy_of_a_premise(self):
+        run = self.start()
+        (self.files(run) / "premise-fix-ci-2.md").write_text("older")
+        self.fix(run, "a stale cache")
+        self.assertEqual({p.name: p.read_text() for p in self.files(run).glob("premise-*.md")}, {"premise-fix-ci-2.md": "older", "premise-fix-ci-3.md": "PREMISE: a stale cache\n"})
+
     def test_every_fix_is_told_to_state_its_premise(self):
         run = self.start()
         self.assertIn(f"write `{self.files(run)}/premise.md` with one line, `PREMISE:", self.sent())
