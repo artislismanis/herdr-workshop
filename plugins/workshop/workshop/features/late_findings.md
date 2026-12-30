@@ -40,7 +40,9 @@ The reply run holds the merge until all of these are true:
 
 Otherwise the run waits for you. The tick still needs [a review of the new head](merge_by_tick.md#merges-by-the-tick) to merge it, at any risk.
 
-A declined note is one where the comment gives the whole reason. The agent must also name no commit. A reason that is blank, only full stops or not text doesn't count. Nor does one with a denied command cut from it.
+A declined note is one where the comment gives the whole reason. The agent must also name no commit. A reason that is blank, only full stops or not text doesn't count.
+
+Nor does a reason with text missing on the PR. Workshop sends the first 300 characters, less any denied command or token. It then checks that against the reason the agent wrote.
 
 Findings that workshop can't read hold the merge for your go, fixed or not.
 

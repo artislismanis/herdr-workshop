@@ -50,8 +50,9 @@ def line_of(finding: dict[str, str], answer: dict[str, Any], commit: str, clean:
         return f"{name}: left out, as its text looks to hold {private}. {end}", not commit
     if not commit:
         end = f"No fix: {why[:MOST]}." if why else "No fix: the commit given isn't one this run pushed." if answer.get("commit") else "No answer was recorded for it."
-    declined = finding["kind"] == "note" and answer.get("commit") in (None, "") and why and DENIED_TEXT not in why
-    return f"{name}: {summary[:MOST]}. {end}", not (commit or declined)
+    line, given = f"{name}: {summary[:MOST]}. {end}", " ".join(reason.split()).rstrip(".")
+    declined = finding["kind"] == "note" and answer.get("commit") in (None, "") and given and DENIED_TEXT not in given and clean(line).endswith(f" No fix: {given}.")  # cleaned again, as the send does: late_findings.md
+    return line, not (commit or declined)
 
 
 def by_hand_and_tests(events: list[dict[str, Any]]) -> list[str]:

@@ -47,7 +47,7 @@ def generated(rand):
         summary = rand.choice(["the total is wrong"] * 6 + ["Security: anyone can log in", f"it reads {HOME}"])
         answer = {"id": ident}
         if rand.random() < 0.7:
-            answer["reason"] = rand.choice([f"{SOUND}."] * 8 + ["", "  ", ".", None, 7, [SOUND], HOME, SECRET, DENIED])
+            answer["reason"] = rand.choice([f"{SOUND}."] * 8 + ["", "  ", ".", None, 7, [SOUND], HOME, SECRET, DENIED, DENIED.replace(" ", "\n"), f"x{SECRET}", f"{SOUND}. " * 12])
         if rand.random() < 0.4:
             answer["commit"] = rand.choice([FIX, FIX[:8]] * 3 + [OLD, "", None, "deadbeef", "the fix", 7, 0])
         said = rand.random() < 0.9
@@ -331,9 +331,19 @@ class Hold(Late):
             ("a secret in the summary", f"it logs {SECRET}", "Fine."),
             ("a home path in the reason", "a name could be clearer", f"It is in {HOME}"),
             ("a denied command in the reason", "a name could be clearer", f"I ran {DENIED} and it passed."),
+            ("a denied command over two lines", "a name could be clearer", f"I ran {DENIED} here.".replace("curl ", "curl\n")),
+            ("a token inside a word", "a name could be clearer", f"It is x{SECRET} there."),
+            ("one character too many", "a name could be clearer", "a" * (late_findings.MOST + 1)),
         ):
             with self.subTest(why):
                 self.holds("F2", (FIXED, {"id": "F2", "reason": reason}), f"{ONE}\n\n### F2 note: {summary}")
+
+    def test_a_note_lets_go_where_the_comment_gives_all_of_a_reason_as_written_but_for_its_spaces(self):
+        for reason in ("a" * late_findings.MOST, "a" * late_findings.MOST + ".", " The name\n matches  the page. "):
+            with self.subTest(reason=reason):
+                text = self.said((FIXED, {"id": "F2", "reason": reason}), FOUND)
+                self.assertIn(f"No fix: {' '.join(reason.split()).rstrip('.')}.\n", text)
+                self.assertEqual(self.now_().findings_told, "settled")
 
     def test_findings_that_workshop_cannot_read_hold(self):
         for found in ("### The total is wrong", "F1 note - the total is wrong"):
