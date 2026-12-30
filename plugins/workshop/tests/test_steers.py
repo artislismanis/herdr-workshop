@@ -1,7 +1,9 @@
 """A repo's `steers` names whose comments steer a build: docs/reference/safety.md."""
 
 import isolation  # noqa: F401
+import itertools
 import random
+import re
 import tempfile
 import time
 import unittest
@@ -13,6 +15,7 @@ from fakes import Case, to_draft
 from workshop import doctor, launch, merging, reconcile, work_item_copy
 from workshop.engine import Stop
 from workshop.pipeline import config_path
+from workshop.review import section, sections
 from workshop.sources import CommandSource, GitHubSource, JiraSource, PrepareSource, ReplySource, WorkItem, make_source
 from workshop.store import Run, stamp
 
@@ -84,9 +87,9 @@ def attached(name, author, text, at=T2):
 class Jira:
     """One Jira work item. A file's text is the end of its address."""
 
-    def __init__(self, *comments, files=(), creator="me", history=(), links=()):
+    def __init__(self, *comments, files=(), creator="me", history=(), links=(), body="Why."):
         self.comments, self.files, self.creator, self.history, self.links = list(comments), list(files), creator, list(history), list(links)
-        self.sent = []
+        self.body, self.sent = body, []
 
     def call(self, method, path, body=None):
         if path == "myself":
@@ -96,7 +99,7 @@ class Jira:
         if method != "GET":
             self.sent.append((method, path, body))
             return {"key": "DE-9"}
-        return {"fields": {"summary": "Sum it", "description": "Why.", "created": T1, "creator": account(self.creator) if self.creator else None, "comment": {"comments": self.comments},
+        return {"fields": {"summary": "Sum it", "description": self.body, "created": T1, "creator": account(self.creator) if self.creator else None, "comment": {"comments": self.comments},
                            "attachment": self.files, "issuelinks": self.links, "labels": [], "issuetype": {"id": "1", "name": "Task"}}}
 
     def source(self, case, *steers):
@@ -225,7 +228,42 @@ class Brief(unittest.TestCase):
             self.assertIn(text, background)
 
 
+    def test_a_steering_comment_straight_after_the_release_steps_is_no_step(self):
+        hub = GitHub(said("also this"), body=STEPS).patched(self)
+        jira = Jira(remark("also this"), body=STEPS, files=[attached("design.md", "me", "ours")])
+        for body in (github_source().get("7").body, github_source().get("7", writers_only=True).body, jira.source(self).get("DE-1").body):
+            self.assertEqual(section(body, "release steps"), ["- Do x"])
+        hub.comments = [said("also this", "eve", association="OWNER")]  # `writers_only` goes by the role, not the list
+        self.assertEqual(section(github_source().get("7", writers_only=True).body, "release steps"), ["- Do x"])
+
+    def test_a_comment_after_release_steps_one_level_up_is_no_step(self):
+        body = self.body(GitHub(said("mine"), said("[ai] ours"), body="Why.\n\n# Release steps\n\n- Do x"))
+        self.assertEqual(section(body, "release steps"), ["- Do x"])
+
+    def test_a_code_block_left_open_under_the_release_steps_ends_with_the_description(self):
+        for fence in ("```", "~~~~"):
+            body = self.body(GitHub(said("[ai] ours"), body=f"{STEPS}\n{fence}sh\nmake it"))
+            self.assertEqual(section(body, "release steps"), ["- Do x", f"{fence}sh", "make it", fence])
+
+    def test_a_comment_with_its_own_release_steps_adds_them_and_the_next_comment_adds_none(self):
+        body = self.body(GitHub(said("First.\n\n## Release steps\n\n- Do y"), said("Second."), body=STEPS))
+        self.assertEqual(section(body, "release steps"), ["- Do x", "- Do y"])
+
+    def test_an_empty_description_with_comments_reads_as_before(self):
+        self.assertEqual(self.body(GitHub(said("mine"), body="")), f"\n\nme ({T2}): mine")
+
+
 class Files(unittest.TestCase):
+    def test_the_release_steps_of_an_attached_file_end_with_the_file(self):
+        for design in ("# Release steps\n\n- Do y", "## Release steps\n\n- Do y\n```"):
+            files = [attached("design.md", "me", "design"), attached("requirements.md", "me", "needs")]
+            jira = Jira(remark("mine"), files=files)
+            source = jira.source(self)
+            texts = {"design": design, "needs": "All of it."}
+            with mock.patch("workshop.sources.jira_open", lambda req, timeout: texts[req.full_url.rsplit("/", 1)[-1]].encode()):
+                body = source.get("DE-1").body
+            self.assertEqual([line for line in section(body, "release steps") if line != "```"], ["- Do y"])
+
     def test_a_strangers_file_is_left_out_and_counted_and_never_hides_an_older_one(self):
         hub = Jira(files=[attached("design.md", "ann", "good", T1), attached("design.md", "eve", "bad", T3), attached("requirements.md", None, "orphan"), attached("x.png", "eve", "png")])
         item = hub.source(self, "ann").get("DE-1")
@@ -615,6 +653,32 @@ def words(rng, token):
     return "\n".join([*rng.sample(PIECES, rng.randrange(4)), token])
 
 
+STEPS = "Why.\n\n## Release steps\n\n- Do x"
+LINES = ("- step <p{}>", "text <p{}>", "# Release steps", "## Release steps", "### Release steps", "# Notes <p{}>", "## Notes <p{}>", "```", "```sh", "~~~~", "````", "")
+OWNER = re.compile(r"<p(\d+)(?:pre)?>")
+FENCE = re.compile(r"^(```|~~~)")
+RELEASE = re.compile(r"^#+ Release steps$")
+
+
+def made_up(case, rng):
+    """The joined text of one made-up work item, as each source gives it. Each part opens with a line `<pNpre>`, and its other words hold `<pN>`."""
+    count = itertools.count()
+
+    def part(head=""):
+        number = next(count)
+        return "\n".join([f"{head}<p{number}pre>", *(rng.choice(LINES).format(number) for _ in range(rng.randrange(6)))])
+
+    description = part()
+    comments = [(rng.choice(("me", "me", "eve")), part(rng.choice(("", "[ai] ")))) for _ in range(rng.randrange(4))]
+    files = [name for name in ("design.md", "requirements.md") if rng.random() < 0.5]
+    texts = {name: part() for name in files}
+    writers_only = rng.random() < 0.3
+    GitHub(*[said(text, who, association="OWNER") for who, text in comments], body=description).patched(case)
+    jira = Jira(*[remark(text, who) for who, text in comments], body=description, files=[attached(name, "me", name) for name in files]).source(case)
+    with mock.patch("workshop.sources.jira_open", lambda req, timeout: texts[req.full_url.rsplit("/", 1)[-1]].encode()):
+        return [github_source().get("7", writers_only=writers_only).body, jira.get("DE-1", writers_only=writers_only).body]
+
+
 class Rules(unittest.TestCase):
     """Each rule of the plan, on many made-up work items."""
 
@@ -639,6 +703,27 @@ class Rules(unittest.TestCase):
                 for filename, _, token, _ in files:
                     if filename == name:
                         self.assertEqual(token in bodies[1], bool(ours) and token == ours[-1][1], (case, steers, files))
+
+
+    def test_no_line_of_a_part_is_listed_under_the_release_steps_of_another(self):
+        rng = random.Random(1509)
+        for case in range(600):
+            for body in made_up(self, rng):
+                for group in sections(body, "release steps"):
+                    listed = [line for line in group if not FENCE.match(line) and not RELEASE.match(line)]
+                    owners = {OWNER.findall(line)[0] if OWNER.search(line) else line for line in listed}
+                    self.assertLessEqual(len(owners), 1, (case, body))
+                    for line in listed:
+                        self.assertRegex(line, OWNER, (case, body))  # a line workshop added itself is no step
+                        self.assertNotIn("pre>", line, (case, body))  # above each heading of its own part
+
+    def test_an_unchanged_work_item_reads_the_same_twice(self):
+        rng = random.Random(1509)
+        for case in range(300):
+            state = rng.getstate()
+            first = made_up(self, rng)
+            rng.setstate(state)
+            self.assertEqual(made_up(self, rng), first, case)
 
 
 class Again(Case):

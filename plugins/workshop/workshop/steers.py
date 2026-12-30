@@ -6,6 +6,7 @@ from typing import NamedTuple
 
 from .engine_base import PREFIX
 from .pipeline import config, config_path
+from .review import FENCE, fenced, sections
 from .store import stamp, utc
 
 GONE = "a deleted account"
@@ -43,6 +44,22 @@ def gh_name(user: dict[str, str] | None) -> str:
     if not user or user["login"] == "ghost":
         return ""
     return f"{user['login']}[bot]" if user.get("__typename") == "Bot" else user["login"]
+
+
+def joined(parts: list[str]) -> str:
+    """The parts of a work item as one text. No `Release steps` section runs on into the next part: docs/how-to/deploy.md"""
+    return "\n\n".join([*map(_closed, parts[:-1]), *parts[-1:]])
+
+
+def _closed(part: str) -> str:
+    """The part, ending what it left open: a code block, then a release steps section."""
+    lines = part.splitlines()
+    code = fenced(lines)
+    if code and code[max(code)]:
+        opening = max(number for number in code if not code.get(number - 1))
+        part = f"{part}\n{FENCE.match(lines[opening])[1]}"  # type: ignore[index]  # it opened the block
+    found = sections(f"{part}\n\0", "release steps")
+    return f"{part}\n\n#" if found and found[-1][-1:] == ["\0"] else part  # a bare `#` ends a section of any level: docs/how-to/deploy.md
 
 
 def comment_parts(said: Iterable[Said], steering: set[str], me: str, marks: tuple[str, ...], files: int = 0) -> list[str]:
