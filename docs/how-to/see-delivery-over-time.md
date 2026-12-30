@@ -9,7 +9,7 @@ Each part of the **Delivery over time** dashboard asks one question. All its fig
 
 ![The page, with a week of real figures](see-delivery-over-time.png)
 
-This picture has the marks for merges on. The page opens with them off. The picture leaves out [How much can a machine take?](#how-much-can-a-machine-take).
+This picture has the marks for merges on. The page opens with them off. The picture leaves out **Late faults per merged item**. It also leaves out [How much can a machine take?](#how-much-can-a-machine-take).
 
 ## Import it
 
@@ -21,12 +21,27 @@ Pick machines with `host`, as on the **Claude Code usage** dashboard. Days are i
 
 ## Are we faster this week?
 
-Each figure is for the last 7 whole days. Beside it is the change from the 7 days before. Green is better and orange is worse. The figures match the [Six questions dashboard](see-what-to-fix-next.md). [Week figures](../../plugins/workshop/workshop/features/week_figures.md) has the rules.
+Each figure is for the last 7 whole days. Beside it is the change from the 7 days before. Green is better and orange is worse. All but the late faults are on the [Six questions dashboard](see-what-to-fix-next.md) too. [Week figures](../../plugins/workshop/workshop/features/week_figures.md) has the rules.
 
 - **Work items merged** counts each work item once.
 - **Median hours from start to merge** counts from the first time a run took the work item.
 - **Times sent back per merged item** takes every time a step sent work back in the week. It divides that by the work items merged. It leaves out your own rejections.
+- **Late faults per merged item** takes faults found after the AI review passed. [What counts as a late fault](#what-counts-as-a-late-fault) lists them.
 - **Spend per merged item** leaves out runs that you dropped or that are still going.
+
+### What counts as a late fault
+
+It adds up these, logged in the week, and divides by the work items merged:
+
+- A send-back by [the second check](../../plugins/workshop/workshop/features/second_check.md).
+- A revert of a merged PR.
+- A follow-up fix of a merged PR.
+
+The log traces a bug by a revert or a follow-up fix alone. Either one must come within 14 days of the merge. Other bugs are not counted. A reopened work item is left out too. The merge can be older than the week.
+
+A second check can say not safe and send nothing back. That happens on a PR out of draft, or past the round limit. The figure misses that fault.
+
+**Times sent back per merged item** counts the second check send-backs too. Read the two together. Both down means better code. Send-backs down with late faults up means the review got softer.
 
 ### When it says No figure
 
@@ -37,7 +52,7 @@ You see `No figure` in these cases:
 - No figures came in the last 2 days.
 - You picked fixed dates that end before the oldest figures of the last 2 days.
 - More than one machine sent figures. Medians don't add up, so pick one `host`.
-- Nothing merged in the week. **Work items merged** is 0 then, and the other three have `No figure`.
+- Nothing merged in the week. **Work items merged** is 0 then, and the other four have `No figure`.
 
 ## Where do the hours go?
 
@@ -71,7 +86,7 @@ A wait or a round that runs over midnight counts on the day it began. A wait wit
 
 **Share of reviews that sent work back** has one line, for all review steps together. Each round counts on the day it began. **Reviews by step and model** splits the same rounds. The review steps are `ai-review`, `security`, `second-check` and `second-ai-review`.
 
-A review sent work back where it ended in `CHANGES_NEEDED`, `NOT_SAFE` or `NOT_SHOWN`. That is a sign of a fault and no proof of one. Your own rejections don't count.
+A review sent work back where it ended in `CHANGES_NEEDED`, `NOT_SAFE` or `NOT_SHOWN`. That is a sign of a fault and no proof of one. Your own rejections don't count. Read it with [the late faults](#what-counts-as-a-late-fault). Both down means better code. Send-backs down with late faults up means the review got softer.
 
 ## How much can a machine take?
 

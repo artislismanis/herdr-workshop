@@ -111,6 +111,23 @@ class Figures(unittest.TestCase):
                 self.assertEqual({place: found[place][side] for place in wanted}, wanted)
         self.assertGreater(compared, 200)
 
+    def test_one_revert_or_follow_up_of_a_pr_counts_once_in_the_week_first_logged(self):
+        dice, counted = random.Random(1748), 0
+        for _ in range(80):
+            log, first = weeks(5, 5), {}
+            for _ in range(dice.randint(0, 30)):
+                repo, kind, pr, by = dice.choice("ab"), dice.choice(("reverted", "followed_up")), f"p/{dice.randint(1, 3)}", f"{dice.randint(1, 3)}"
+                by = by if kind == "followed_up" else pr  # a PR is noted as reverted by one commit
+                at = MONDAY - dice.randint(-1, 20) * DAY + dice.choice((0, dice.randrange(DAY)))
+                log.append(ev(at, kind, "50", pr=pr, **{"fix" if kind == "followed_up" else "commit": by}) | {"repo": repo})
+                first[repo, kind, pr, by] = min(at, first.get((repo, kind, pr, by), at))
+            found = rows(log)["late", 1]
+            for side, end in (("now", MONDAY), ("before", MONDAY - 7 * DAY)):
+                wanted = sum(end - 7 * DAY <= at < end for at in first.values())
+                counted += wanted
+                self.assertEqual(found[side], wanted / 5)
+        self.assertGreater(counted, 200)
+
     def test_your_review_is_in_no_time_row_and_stays_in_the_cost_rows(self):
         at = MONDAY - 3 * DAY + 12 * 3600  # a Friday, in working hours
         steps =(("your-review", 500, 9.0), ("build", 30, 2.0), ("qa-fix", 20, 1.0), ("ai-review", 10, 1.0))
