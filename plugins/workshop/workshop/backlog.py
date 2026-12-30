@@ -9,7 +9,7 @@ from typing import Any
 
 from .chat import CHAT
 from .engine_base import PRIORITY, STOPS
-from .prs import fetch, review_base
+from .prs import fetch, review_base, review_needed
 from .shell import ToolError, run
 from .sources import EditableSource, GitHubSource, Item, MultiSource, PrepareSource, failures, make_source, needs_labels, takes_labels, together
 from .store import SNAPSHOT, Store
@@ -84,8 +84,9 @@ def ready_to_merge(prs: list[dict[str, Any]], tools: Tools) -> list[dict[str, An
         if not (pr.get("mine") and pr["state"] == "awaiting review" and pr["checks"] == "SUCCESS" and not pr["waiting_on"] and not pr["decision"]):
             continue
         try:
-            base = review_base(tools, pr["url"], pr["base"], bool(tools.open_below(pr["url"])))
-            if not tools.review_asked(pr["url"], base):
+            stacked = bool(tools.open_below(pr["url"]))
+            base = review_base(tools, pr["url"], pr["base"], stacked)
+            if not review_needed(tools, pr["url"], base, stacked):
                 pr["move"], pr["state"] = "you", "ready to merge"
         except STOPS as failed:
             print(f"reading whether {pr['url']} needs an approval: {failed}")

@@ -103,6 +103,11 @@ def review_base(tools: Any, url: str, base: str, stacked: bool) -> str:
     return tools.stack_base(url) if stacked else base
 
 
+def review_needed(tools: Any, url: str, base: str, stacked: bool) -> bool:
+    """Whether the base asks for a review, for a PR whose `reviewDecision` is blank. On a single PR that blank already speaks for classic protection, which only an admin can read."""
+    return tools.review_asked(url, base) if stacked else tools.rulesets_ask_review(url, base)
+
+
 def their_move(pr: dict[str, Any], reviews: dict[str, dict[str, Any]], head: str, me: str, requested: bool) -> tuple[str, str]:
     mine = reviews.get(me)
     if pr["isDraft"]:

@@ -268,7 +268,7 @@ class Ready(Wait):
         self.engine.person = False
         tools = self.engine.tools
         tools.open_stack = lambda url: []
-        tools.open_below, tools.blockers, tools.review_asked = lambda url: [], lambda url: [], lambda url, base: True
+        tools.open_below, tools.blockers, tools.rulesets_ask_review = lambda url: [], lambda url: [], lambda url, base: True
         tools.pr_state = lambda url, fresh=False: {"reviewDecision": self.review, "isDraft": False, "baseRefName": "main"}
         tools.required_checks = lambda url, branch: ["test"]
         tools.against_base = lambda url, head: {"behind": 0, "base": "base1", "branch": "main", "mergeable": "MERGEABLE"}
@@ -472,7 +472,7 @@ class Ready(Wait):
     def test_branch_rules_on_a_review_that_cannot_be_read_leave_an_admin_merge_to_the_person(self):
         self.allow("S-low", merge="admin")
         self.review = ""
-        self.engine.tools.review_asked = self.fails("gh: Not Found (HTTP 404)")
+        self.engine.tools.rulesets_ask_review = self.fails("gh: Not Found (HTTP 404)")
         self.assertEqual(self.hear(65), [0])
 
     def test_required_checks_that_stop_the_person_too_or_fail_for_now_come_back(self):

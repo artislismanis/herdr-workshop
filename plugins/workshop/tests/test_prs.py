@@ -158,7 +158,7 @@ def github(asks=(), below=(), trunk="main"):
             raise asks
         return branch in asks
 
-    return mock.Mock(**{"review_asked.side_effect": review_asked, "open_below.side_effect": lambda url: [{}] if url in below else [], "stack_base.return_value": trunk})
+    return mock.Mock(**{"review_asked.side_effect": review_asked, "rulesets_ask_review.side_effect": review_asked, "open_below.side_effect": lambda url: [{}] if url in below else [], "stack_base.return_value": trunk})
 
 
 class ReadyToMerge(unittest.TestCase):
@@ -174,6 +174,7 @@ class ReadyToMerge(unittest.TestCase):
         tools = github()
         self.assertEqual(self.listed(tools, decision="REVIEW_REQUIRED"), ("others", "awaiting review"))
         tools.review_asked.assert_not_called()
+        tools.rulesets_ask_review.assert_not_called()
 
     def test_github_is_asked_only_about_a_pr_that_passes_every_other_test(self):
         for fields in ({"waiting": ["them"]}, {"waiting": ["a team"]}, {"checks": "PENDING"}, {"checks": ""}, {"checks": "FAILURE"}, {"draft": True}, {"author": "them"}, {"threads": [False]}):
@@ -184,7 +185,7 @@ class ReadyToMerge(unittest.TestCase):
 
     def test_a_failed_read_leaves_it_with_people_and_the_rest_of_the_list_loads(self):
         tools = github()
-        tools.review_asked.side_effect = [ToolError("HTTP 403"), False]
+        tools.rulesets_ask_review.side_effect = [ToolError("HTTP 403"), False]
         found = ready_to_merge([classify(pr(url="a"), ME), classify(pr(url="b"), ME)], tools)
         self.assertEqual([p["state"] for p in found], ["awaiting review", "ready to merge"])
 
