@@ -129,6 +129,19 @@ class AMerge(typed.Merged):
         self.assertEqual(self.ended(), ["taken back"])
 
 
+    def test_a_cancel_says_that_a_go_it_cannot_delete_can_still_count(self):
+        def stuck(path, missing_ok=False):
+            if path.parent.name == Path(question_guard.GOES).name:
+                raise PermissionError(13, "Permission denied")
+            return unlink(path, missing_ok=missing_ok)
+
+        unlink = Path.unlink
+        self.engine.store.write(MERGING, {typed.URL: {"approved": "a1", "from": "a1", "since": 0.0, "run": ""}})
+        self.type()
+        with mock.patch.object(Path, "unlink", stuck):
+            self.assertIn("can still count", cancel(self.engine, self.cfg(None), typed.URL))
+
+
 for name in dir(typed.Merged):  # its own tests run in test_typed_go.py
     if name.startswith("test_"):
         setattr(AMerge, name, None)

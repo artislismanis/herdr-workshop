@@ -33,6 +33,18 @@ def full_disk():
     return mock.patch.object(Store, "write", full)
 
 
+def list_full(store, name, data):
+    if name == question_guard.ASIDE:
+        raise OSError(28, "No space left on device")
+    return WRITE(store, name, data)
+
+
+def stuck_go(path, missing_ok=False):
+    if path.parent.name == Path(question_guard.GOES).name and not path.name.startswith("asked-"):
+        raise PermissionError(13, "Permission denied")
+    return UNLINK(path, missing_ok=missing_ok)
+
+
 def no_lock():
     return mock.patch.object(question_guard.fcntl, "flock", side_effect=OSError(37, "No locks available"))
 
@@ -164,6 +176,69 @@ class Fails(Prompts):
         self.source.held = ["size-l", "risk-high"]
         self.assertNotEqual(self.queue(), QUEUED)
         self.assertEqual(len(self.ended()), 1)
+
+
+    def test_not_now_says_which_go_can_still_count_and_ends_the_one_set_aside(self):
+        self.gate()
+        self.type("approve #1")
+        self.assertEqual(self.ask(box := self.box()), "")
+        self.hears("wait with #1")
+        with mock.patch.object(Path, "unlink", stuck_go):
+            self.assertIn("The go on r/1 can still count", self.answer({box[0]: "Not now"}))
+        self.write(scheduled("wait with #1"))
+        self.assertNotEqual(self.run_main("approve", "1")[0], 0)
+
+    def test_a_no_ends_its_go_where_the_transcript_cannot_be_looked_at(self):
+        look = Path.is_file
+
+        def refused(path, **how):
+            if path == self.chat:
+                raise PermissionError(13, "Permission denied")
+            return look(path, **how)
+
+        self.type("queue #7")
+        with mock.patch.object(Path, "is_file", refused):
+            self.assertIn("Taken back: the go for `workshop queue r/7`", self.type("stop"))
+        self.assertNotEqual(self.queue(), QUEUED)
+
+    def test_a_go_in_use_does_not_come_back_after_a_no_on_a_full_disk(self):
+        def moves(*_):
+            with full_disk():
+                self.heard("stop")
+            raise typed.ToolError("no such move")
+
+        self.type("queue #7")
+        self.turn += 1
+        with mock.patch.object(self.source, "move", side_effect=moves) as moved:
+            self.queue()
+        self.assertEqual(moved.call_count, 1)
+        self.source.held = ["size-l", "risk-high"]
+        self.assertNotEqual(self.queue(), QUEUED)
+
+    def test_a_go_whose_command_failed_ends_where_the_lock_fails_too(self):
+        lock = no_lock()
+
+        def moves(*_):
+            lock.start()
+            raise typed.ToolError("no such move")
+
+        self.type("queue #7")
+        with mock.patch.object(self.source, "move", side_effect=moves) as moved:
+            try:
+                self.queue()
+            finally:
+                lock.stop()
+        self.assertEqual(moved.call_count, 1)
+        self.source.held = ["size-l", "risk-high"]
+        self.assertNotEqual(self.queue(), QUEUED)
+
+    def test_a_go_is_not_saved_where_its_message_cannot_be_and_the_older_one_ends(self):
+        self.gate()
+        self.type("approve #1")
+        with mock.patch.object(Store, "write", list_full):
+            self.assertIn("Nothing was saved for r/1", self.type("send back #1: split it"))
+        self.assertNotEqual(self.run_main("send-to", "1", "split it")[0], 0)
+        self.assertNotEqual(self.run_main("approve", "1")[0], 0)
 
 
 class AtOnce(Prompts):
