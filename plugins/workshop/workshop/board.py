@@ -1359,8 +1359,7 @@ class Board:
         """Whether the PR has merged or closed, as far as the files say. A closed PR drops out of the list of PRs."""
         from .features import asks  # here, as `workshop update` loads no feature file
 
-        gone = bool(self.snapshot.get("prs", {}).get("polled_at")) and not self.saved_pr(url)
-        return gone or url in asks.ended_prs(self.store) or any(run.pr == url and not run.on_a_pr and (run.how in ("merged", "closed") or run.merged_by) for run in self.runs)
+        return url in asks.gone_prs(self.store, {url}) or any(run.pr == url and not run.on_a_pr and (run.how in ("merged", "closed") or run.merged_by) for run in self.runs)
 
     def follow_up(self) -> None:
         """Carries on with the runs whose answers were sent, one at a time and never over an open card."""

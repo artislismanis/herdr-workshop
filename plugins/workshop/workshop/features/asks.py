@@ -509,7 +509,7 @@ def ended_prs(store: Store) -> dict[str, str]:
 
 
 def gone_prs(store: Store, urls: set[str]) -> set[str]:
-    """Each of `urls` that no clash may name: features/merge_clash.md, "What you see"."""
+    """Each of `urls` that is over, for clashes and the board: features/merge_clash.md, "What you see"."""
     prs = read_state(store, SNAPSHOT).get("prs", {})
     items = prs.get("items", [])
     whole = prs.get("polled_at") and not prs.get("error") and sum(p.get("mine", False) and p.get("state") != "merged" for p in items) < MINE
