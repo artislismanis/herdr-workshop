@@ -1,6 +1,7 @@
 import isolation  # noqa: F401
 import io
 import json
+import shutil
 import sys
 import unittest
 from contextlib import redirect_stdout
@@ -19,11 +20,12 @@ from workshop.boardview import operator_view  # noqa: E402
 from workshop.cost import by_step  # noqa: E402
 from workshop.features.status import show_status  # noqa: E402
 from workshop.shell import ToolError  # noqa: E402
-from workshop.sources import Item  # noqa: E402
+from workshop.sources import Item, WorkItem  # noqa: E402
 from workshop.store import Run, now, stamp  # noqa: E402
 from workshop.tick import ask_operator, consult_operator  # noqa: E402
 
 CFG = {"repos": {"repo": {"source": "github", "path": "."}}}
+PR = "https://github.com/acme/repo/pull/1"
 
 
 def draft(finding, **more):
@@ -31,6 +33,11 @@ def draft(finding, **more):
 
 
 TWO = {"drafts": [draft("1"), draft("2")]}
+
+
+def fault(k, **more):
+    """One that a run held back, as its record has it."""
+    return {"step": "ai-review", "id": k, "summary": f"Finding {k}", "place": f"a.py:{k}", "said": f"It drops row {k}.", "test": "test_it", "files": {"test_a.py": "x"}, "origin": "DE-1"} | more
 
 
 class Tracker:
@@ -56,12 +63,27 @@ class Followups(Case):
         self.store.write(followups.STATE, {"since": "2000-01-01T00:00:00Z"})
 
     def merged(self, key="DE-1", ledger=None, step="security"):
-        run = Run(repo="repo", key=key, repo_path=str(self.root), base="main", pipeline=to_draft(), merged_by="someone")
+        run = Run(repo="repo", key=key, repo_path=str(self.root), base="main", pipeline=to_draft(), merged_by="someone", pr=PR)
         self.store.save(run)
         found = ledger or {"1": ("note", "accepted"), "2": ("pre-existing", "open")}
         findings.save(self.store.record(run, findings.FILE), {k: {"id": k, "kind": kind, "summary": f"Finding {k}", "files": [], "step": step, "round": 1, "model": "", "outcome": out, "reason": "", "settled": 1, "tree": "", "logged": True} for k, (kind, out) in found.items()})
         self.store.event(run, "merged", by="someone", approved=True)
         return run
+
+    def on_a_pr(self, ledger=None):
+        """A reply run on the PR of `DE-1`. The PR has merged."""
+        run = Run(repo="repo", key="pr-1", repo_path=str(self.root), base="main", pipeline=to_draft(), replying=True, stands="finished", left_as="merged", pr=PR)
+        self.store.save(run)
+        found = ledger or {"1": ("pre-existing", "open"), "2": ("pre-existing", "open")}
+        findings.save(self.store.record(run, findings.FILE), {k: {"id": k, "kind": kind, "summary": f"Finding {k}", "files": [], "step": "ai-review", "outcome": out} for k, (kind, out) in found.items()})
+        self.store.event(run, "ended", state="merged")
+        return run
+
+    def hold(self, run, *faults):
+        findings.save(self.store.record(run, findings.WAITING_FAULTS), list(faults))
+
+    def drafted(self):
+        return [(g["key"], d["finding"]) for g in self.listing() for d in g["drafts"] if d["state"] == "waiting"]
 
     def tick(self, *replies, cfg=CFG):
         self.tools.replies.extend(json.dumps(r) for r in replies)
@@ -91,6 +113,124 @@ class Followups(Case):
         self.tick(TWO)
         self.assertEqual(len(self.tools.asked), 1)
         self.assertEqual(len(self.listing()[0]["drafts"]), 2)
+
+    def test_the_end_of_a_run_on_a_pr_drafts_nothing_beside_the_merge_of_the_first_run(self):
+        self.hold(self.merged(), fault("2"))
+        self.on_a_pr()
+        self.tick({"drafts": [draft(k) for k in ("1", "2", "held:1", "pr-1:1")]})
+        self.assertEqual(self.drafted(), [("DE-1", "1"), ("DE-1", "2"), ("DE-1", "held:1")])
+        self.assertEqual((len(self.tools.asked), followups.read_state(self.engine)["looked"]), (1, ["repo/DE-1"]))
+
+    def test_a_damaged_record_keeps_all_the_drafts_of_its_run_for_a_later_tick(self):
+        for damage in ("", '[{"step"', "{}", "null"):
+            with self.subTest(damage):
+                self.setUp()
+                run = self.merged()
+                self.store.record(run, findings.WAITING_FAULTS).write_text(damage, encoding="utf-8")
+                self.merged("DE-2")
+                self.tick(TWO)
+                self.assertEqual((self.drafted(), followups.read_state(self.engine)["looked"]), ([("DE-2", "1"), ("DE-2", "2")], ["repo/DE-2"]))
+                self.assertTrue(any(findings.WAITING_FAULTS in e["reason"] for e in self.store.history() if e["type"] == "check_failed"))
+                self.hold(run, fault("9"))
+                self.tick({"drafts": [draft("1"), draft("2"), draft("held:1")]})
+                self.assertCountEqual(self.drafted()[2:], [("DE-1", "1"), ("DE-1", "2"), ("DE-1", "held:1")])
+
+    def test_files_an_agent_plants_in_the_run_folder_draft_nothing(self):
+        for old in (False, True):  # a run from before the records folder gets its records copied from there
+            with self.subTest(old=old):
+                self.setUp()
+                runs = [self.merged(ledger={"1": ("note", "fixed")}), self.on_a_pr()]
+                for run in runs:
+                    if old:
+                        shutil.rmtree(self.store.records(run))
+                        self.store.records(run).with_name(f"{self.store.records(run).name}.copied").unlink()
+                    else:
+                        self.store.record(run, findings.WAITING_FAULTS).unlink(missing_ok=True)
+                    for name in (findings.WAITING_FAULTS, "waiting-faults-1.json", "stale-1.waiting-faults.json", findings.OLD_FAULTS):
+                        findings.save(self.store.files(run) / name, [fault("2", finding="2", origin="DE-2")])
+                self.engine = self.fresh_engine()
+                self.store = self.engine.store
+                self.tick()
+                self.assertEqual((self.drafted(), self.tools.asked, [e for e in self.store.history() if e["type"] == "check_failed"]), ([], [], []))
+                self.assertEqual(followups.read_state(self.engine)["looked"], ["repo/DE-1"])
+                self.assertFalse([path for run in runs for path in self.store.records(run).glob("*faults*")])
+
+    def test_a_held_fault_is_drafted_once_whatever_the_last_round_says_of_it(self):
+        entry = {"kind": "pre-existing", "files": [], "step": "ai-review", "outcome": "open"}
+        now = {"1": entry | {"id": "1", "summary": "Another"}, "2": entry | {"id": "2", "summary": "Finding 2", "outcome": "fixed"}, "7": entry | {"id": "7", "summary": "Finding 3"}, "security:1": entry | {"id": "1", "summary": "Finding 1", "step": "security"}}
+        run = self.merged()
+        findings.save(self.store.record(run, findings.FILE), now)
+        self.hold(run, fault("1"), fault("2"), fault("3"))
+        want = {"1": "Another", "security:1": "Finding 1"} | {f"held:{k}": f"Finding {k}" for k in "123"}
+        self.assertEqual({k: e["summary"] for k, e in followups.due(self.engine, run, {}).items()}, want)
+        self.assertEqual(followups.due(self.engine, run, {"drafts": [{"repo": "repo", "key": "DE-1", "finding": k} for k in want]}), {})
+
+    def test_the_drafting_call_gets_the_text_of_a_held_fault_cut_as_a_report_is(self):
+        self.hold(self.merged(), fault("9", said="It drops {row} 9. " + "x" * followups.REPORT + "END"))
+        self.tick(TWO)
+        (call,) = self.tools.asked
+        self.assertIn("## held:1\n\nWhere: a.py:9\n\nTest: test_it\n\nIt drops {row} 9. x", call["prompt"])
+        self.assertNotIn("END", call["prompt"])
+
+    def test_two_faults_under_one_heading_are_both_held(self):
+        run = self.merged()
+        for other in ({"place": "b.py:9"}, {"id": "5", "said": "It drops the header."}):
+            with self.subTest(other):
+                self.hold(run, fault("1"))
+                followups._hold(self.engine, run, fault("1") | other)
+                self.assertEqual(followups._waiting_faults(self.engine, run), [fault("1"), fault("1") | other])
+
+    def test_a_fault_held_back_stays_as_it_was_through_rounds_restarts_and_send_backs(self):
+        random, marked = Random(1623), WorkItem("DE-1", "x", "", description=f"{followups.MARK}0123456789ab")
+        for case in range(30):
+            with self.subTest(case=case):
+                self.setUp()
+                run, want = self.start(), []
+                reply = Run(repo="repo", key="pr-1", repo_path=str(self.root), base="main", pipeline=to_draft(), replying=True, pr=PR)
+                self.store.save(reply)
+                path = self.store.record(run, findings.WAITING_FAULTS)
+                for _ in range(8):
+                    run.pr = PR  # a restart clears it
+                    self.store.save(run)
+                    act = random.choice(("hold", "again", "round", "restart", "send-back"))
+                    if act in ("hold", "again"):
+                        k = random.randrange(5)
+                        one = fault(str(k), summary=f"Finding {k % 2}", step=random.choice(followups.SOURCES))  # two faults can share a heading
+                        if act == "again" and want:
+                            one = random.choice(want) | random.choice(({}, {"id": "8"}, {"said": "In other words."}))
+                        with mock.patch.object(self.engine, "_work_item", return_value=(marked, [])):
+                            for finder in random.choices((run, reply), k=2):
+                                self.assertIsNone(followups.file_old(self.engine, finder, {"id": one["step"]}, {"id": one["id"], "summary": one["summary"]}, one["place"], one["said"], one["test"], one["files"]))
+                        want += [one] * (not any((d["step"], d["place"]) == (one["step"], one["place"]) for d in want))
+                    elif act == "round":
+                        findings.save(self.store.record(run, findings.FILE), {str(k): fault(str(k)) | {"kind": "pre-existing", "outcome": random.choice(("open", "fixed")), "logged": True} for k in range(random.randrange(4))})
+                    elif act == "restart":
+                        run = self.engine.start("repo", "DE-1", self.root, "main", to_draft(), self.source, restart=True)
+                    else:
+                        run.step, run.stands, run.reason, run.phase = run.index_of("ai-review"), "stop", "x", ""
+                        self.store.save(run)
+                        run = self.engine.send_to(run, "tasks", "Plan again")
+                    self.assertEqual(json.loads(path.read_text(encoding="utf-8")) if path.exists() else [], want)
+                    self.assertEqual([*path.parent.parent.glob("*/*waiting*")], [path] * bool(want))
+                    self.assertLessEqual({f"held:{at}" for at in range(1, len(want) + 1)}, set(followups.due(self.engine, run, {})))
+
+    def test_a_second_look_at_any_merge_changes_nothing(self):
+        random = Random(1623)
+        for case in range(60):
+            with self.subTest(case=case):
+                self.setUp()
+                ids = ("1", "2", "3")
+                found = lambda: {k: (random.choice(("pre-existing", "note", "blocking")), random.choice(("open", "accepted", "fixed"))) for k in ids}  # noqa: E731
+                first, second, held = found(), found(), [k for k in ids if random.random() < 0.6]
+                for make in random.sample([lambda: self.hold(self.merged(ledger=first), *(fault(k) for k in held)), lambda: self.on_a_pr(ledger=second)], 2):
+                    make()
+                want = [("DE-1", k) for k in ids if first[k] in (("pre-existing", "open"), ("note", "accepted"))] + [("DE-1", f"held:{at}") for at in range(1, len(held) + 1)]
+                every = {"drafts": [draft(f"{at}{k}") for at in ("", "held:", "pr-1:") for k in ids]}
+                self.tick(every, every)
+                self.assertCountEqual(self.drafted(), want)
+                asked, state = len(self.tools.asked), followups.read_state(self.engine)
+                self.assertEqual(self.tick(every, every), [])
+                self.assertEqual((len(self.tools.asked), followups.read_state(self.engine)), (asked, state))
 
     def test_a_draft_that_repeats_an_open_work_item_is_left_out_but_an_unknown_key_is_offered(self):
         self.tracker.open = ["DE-9"]

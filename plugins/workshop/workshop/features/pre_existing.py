@@ -30,6 +30,8 @@ PLACE = re.compile(r"(.+?):(\d+)(?:[-–](\d+))?")
 OLD, TOUCHED, UNCHECKED = "old", "touched", "unchecked"
 BY = BY_TEST, BY_LINE = "by_test", "by_line"
 CLOSED = ("fixed", "dropped", "disputed")  # `accepted` is left out, as the fault is still in the code
+DRAFTS = "It drafts a follow-up after the merge."
+HELD = f"Workshop files no work item for this, as it filed the work item of this run for an old fault. {DRAFTS}"
 UNFILED = "Workshop files no work item for this security fault, as the repo is public or workshop can't tell."
 # The words of a prompt that say it asks for the line. A prompt sent before it did must turn nothing on a missing one.
 ASKED = "Workshop reads the `Breaks:` line, and turns a `pre-existing` finding that lacks it into `blocking`."
@@ -150,7 +152,7 @@ def _decided(engine: Engine, run: Run, step: dict[str, Any], finding: dict[str, 
 
     note = draft = ""
     if public and _is_fault(step, finding):
-        draft = f"{UNFILED} {'It drafts a follow-up after the merge.' if delivers(run) else 'This gets no draft, as only a delivery run gets drafts.'}"
+        draft = f"{UNFILED} {DRAFTS if delivers(run) else 'This gets no draft, as only a delivery run gets drafts.'}"
     if asks:
         if why := _breaks(block):
             return answer(BY_LINE, why)
@@ -169,6 +171,8 @@ def _decided(engine: Engine, run: Run, step: dict[str, Any], finding: dict[str, 
                 work_item = followups.file_old(engine, run, step, finding, place, "\n".join(block.splitlines()[1:]).strip(), test["test"], test["files"])
             except (*STOPS, TypeError, AttributeError) as failed:
                 return answer(BY_TEST, f"its test fails where the branch began too, and workshop has no work item for it: {failed}", failed=f"no work item: {failed}")
+            if not work_item:
+                return answer(BY_TEST, note=HELD)
             return answer(BY_TEST, note=f"Workshop has {work_item['link']} for this, as its test fails where the branch began too.")
     lines, touched, failed = _look(engine, run, places(finding, block), whole=bool(draft))
     note = f"{note} {draft}".strip()

@@ -97,7 +97,7 @@ Workshop waits for your sign-off on a design and your yes to a sweep proposal. A
 
 With no go from you, an agent edits and commits in its worktree. It can push its own branch on a delivery. Workshop opens the PR. On a draft, it also pushes fixes for CI, conflicts and review comments. Some fixes [still wait for you](../how-to/review-a-pr.md#answering-comments-on-your-pr), such as one that changes check config.
 
-Workshop files a work item for an old fault that a test proves. A builder can file one for work left out, with [`workshop follow-up`](../reference/commands.md#starting-work). It is told to do that only when you ask, but nothing checks. Neither goes in the queue.
+Workshop files a work item for an old fault that a test proves. A builder can file one for work left out, with [`workshop follow-up`](../reference/commands.md#starting-work). It is told to do that only when you ask, but nothing checks. Neither goes in the queue. A [run on an old fault](../../plugins/workshop/workshop/features/pre_existing.md#a-run-on-an-old-fault-files-no-new-work-item) files no work item for another one. Workshop drafts that one after the merge, and you choose whether to file it.
 
 ## Merging
 
