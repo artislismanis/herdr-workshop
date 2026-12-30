@@ -1,6 +1,7 @@
 """Where `keep` puts the words, and that it says so only once a file holds them."""
 
 import isolation  # noqa: F401
+import itertools
 import os
 import random
 import shutil
@@ -16,6 +17,10 @@ from workshop.shell import ToolError  # noqa: E402
 
 # Pieces that could upset the file: headings, bullets, line breaks and the section's own name.
 PIECES = ("go", "left", " ", "\n", "\n\n", "\t", "## ", "# ", "- ", "* ", "  ", learn.DECISIONS, "`x`", "é", "Ask:")
+
+
+def any_words(chance):
+    return "w" + "".join(chance.choice(PIECES) for _ in range(chance.randrange(12)))
 
 
 class Places(Case):
@@ -50,6 +55,9 @@ class Places(Case):
     def files(self):
         return {file for file in (self.own, self.in_repo, self.shared) if file.is_file()}
 
+    def changed(self, present):
+        return [file for file in present if file.read_text(encoding="utf-8") != "# Mine\n"]
+
     def test_with_no_file_it_makes_the_repos_own(self):
         self.reset()
         self.assertEqual(self.keep("go left"), "Kept as a standing decision for repo.")
@@ -57,17 +65,21 @@ class Places(Case):
         self.assertIn("- Which way? go left", self.read_back())
 
     def test_an_existing_file_gets_the_words_and_no_other_is_made(self):
-        for present, target in (((self.shared,), self.shared), ((self.own,), self.own), ((self.in_repo,), self.in_repo), ((self.shared, self.own), self.own), ((self.shared, self.in_repo), self.in_repo)):
-            with self.subTest(present=present):
+        chance = random.Random(1483)
+        order = (self.own, self.in_repo, self.shared)  # the first that exists gets the words
+        sets = [present for size in (1, 2, 3) for present in itertools.combinations(order, size)]
+        for present in sets * 20:
+            words = any_words(chance)
+            with self.subTest(present=present, words=words):
                 self.reset(*present)
-                self.keep("go left")
+                self.keep(words)
                 self.assertEqual(self.files(), set(present))
-                self.assertEqual([file for file in present if "go left" in file.read_text(encoding="utf-8")], [target])
+                self.assertEqual(self.changed(present), [present[0]])
 
     def test_round_trip_of_the_words(self):
         chance = random.Random(1480)
         for trial in range(200):
-            words = "w" + "".join(chance.choice(PIECES) for _ in range(chance.randrange(12)))
+            words = any_words(chance)
             with self.subTest(words=words):
                 self.reset(*chance.sample((self.own, self.in_repo, self.shared), chance.randrange(3)))
                 self.keep(words)
@@ -100,11 +112,13 @@ class Places(Case):
         bad = ("ghp_" + "a1B2c3D4e5F6" * 3, "\U000e004d", "\u200b", "\x1b", "\r")
         for trial in range(50):
             words = f"go {chance.choice(bad)} on {trial}"
-            with self.subTest(words=words):
-                self.reset()
+            present = chance.sample((self.own, self.in_repo, self.shared), chance.randrange(4))
+            with self.subTest(words=words, present=present):
+                self.reset(*present)
                 with self.assertRaises(ToolError):
                     self.keep(words)
-                self.assertFalse(self.repos.exists())
+                self.assertEqual((self.files(), self.changed(present)), (set(present), []))
+                self.assertEqual(self.repos.exists(), self.own in present)
                 self.assertEqual(self.kept_events(), 0)
 
     def test_a_failed_write_names_the_path_and_logs_nothing(self):
