@@ -373,7 +373,7 @@ class FakeTools:
         self.running_started.append((pid, started))
         return pid not in self.dead
 
-    def stop_command(self, pid, grace=0, started=""):
+    def stop_command(self, pid, grace=0, *, started=""):
         self.stopped.append(pid)
         self.stopped_started.append(started)
 
@@ -442,7 +442,7 @@ class FakeTools:
     def merged_reads(self, cwd, wanted, found):
         merged_reads(self, cwd, wanted, found)
 
-    def lone_commit(self, work, url="", pr_head=""):
+    def lone_commit(self, work, url="", pr_head="", branch_goes=False):
         return ""
 
     def submodule_repo(self, work):
