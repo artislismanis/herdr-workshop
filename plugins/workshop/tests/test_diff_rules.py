@@ -349,7 +349,7 @@ class Rules(Case):
             self.tools.files_at[BASE] = text
             run = self.finish(run)
             self.assertEqual(run.stands, "stop", text)
-            self.assertIn(".workshop/diff-rules.toml on origin/main didn't load", run.reason)
+            self.assertIn(".workshop/diff-rules.toml on refs/remotes/origin/main didn't load", run.reason)
             self.assert_goes_on(self.engine.accept(run))
         for broken in ({"fork_point": mock.Mock(side_effect=ToolError("no ref"))}, {"listed_at": mock.Mock(side_effect=ToolError("no ref"))}, {"file_at": lambda *_: None}):
             self.setUp()

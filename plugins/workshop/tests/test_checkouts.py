@@ -57,6 +57,13 @@ class Checkouts(unittest.TestCase):
     def logged(self, kind):
         return [e for e in self.engine.store.history() if e.get("held_as", e["type"]) == kind]
 
+    def test_a_tag_named_as_the_default_branch_on_origin_stops_neither_its_name_nor_the_move(self):
+        git(self.repos["r"], "tag", "origin/main")
+        self.assertEqual(checkouts.default_branch(self.repos["r"], "other"), "main")
+        self.push("Second")
+        self.sync()
+        self.assertTrue((self.repos["r"] / "Second").exists())
+
     def test_a_clean_checkout_behind_github_ends_at_its_commit_with_its_files(self):
         self.push("Second")
         self.sync()

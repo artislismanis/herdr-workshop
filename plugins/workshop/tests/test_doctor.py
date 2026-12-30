@@ -661,7 +661,7 @@ class Prompts(unittest.TestCase):
             git("add", "-A")
             git("commit", "-qm", "base")
             git("update-ref", "refs/remotes/origin/main", "HEAD")
-            self.assertEqual(standards_in_use("r", tmp / "r", "main").note, ".workshop/standards.md at origin/main")
+            self.assertEqual(standards_in_use("r", tmp / "r", "main").note, ".workshop/standards.md at refs/remotes/origin/main")
             (tmp / "repos" / "r").mkdir(parents=True)
             (tmp / "repos" / "r" / "standards.md").write_text("- mine\n")
             self.assertEqual(standards_in_use("r", tmp / "r", "main").note, str(tmp / "repos" / "r" / "standards.md"))

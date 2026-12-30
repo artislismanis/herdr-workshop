@@ -31,6 +31,7 @@ plugins/workshop/tests/test_reason_code.py
 plugins/workshop/tests/test_reason_word.py
 plugins/workshop/tests/test_release_words.py
 plugins/workshop/tests/test_reload.py
+plugins/workshop/tests/test_remote_branch_full_ref.py
 plugins/workshop/tests/test_role_names.py
 plugins/workshop/tests/test_role_tables.py
 plugins/workshop/tests/test_run_outcome.py

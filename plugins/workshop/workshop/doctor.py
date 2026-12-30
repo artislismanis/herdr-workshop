@@ -36,7 +36,7 @@ from .scoring import scorers
 from .shell import GITHUB_HOST, HALT, ToolError, dns_failure, halt, herdr_run, herdr_socket, hosts, jira_host, on_screen, own_group, run, run_json, unresolved
 from .sources import JiraSource, MultiSource, PrepareSource, bad_sources, folder_gone, make_source, owner
 from .store import FORMAT, Store, UnknownFormat, Unreadable, read_jsonl, read_run
-from .tools import LOCAL_SETTINGS, PREFLIGHT_SECONDS, RECORDED, SESSION_HOOK, Launch, Tools, agent_settings, claude_settings, launch_profile, clean_env, script, slug, temp_folder, token_env
+from .tools import LOCAL_SETTINGS, PREFLIGHT_SECONDS, RECORDED, SESSION_HOOK, Launch, Tools, agent_settings, claude_settings, launch_profile, clean_env, script, slug, temp_folder, token_env, tracking_ref
 
 REQUIRED, OPTIONAL = "required", "optional"
 PLUGIN_INSTALL = "herdr plugin install artislismanis/herdr-workshop/plugins/workshop"
@@ -404,7 +404,7 @@ def workflow(name: str, path: Path) -> Result:
 
 def standards_in_use(name: str, path: Path, base: str) -> Result:
     """Which standards the repo's changes are judged by, as workflow() does for workflow.md."""
-    source, _ = standards(name, path, f"origin/{base}", Tools().file_at)
+    source, _ = standards(name, path, tracking_ref(base), Tools().file_at)
     return Result(f"{name} standards", True, note=source.replace("`", ""))
 
 
@@ -949,7 +949,7 @@ def _repo(name: str, repo: dict[str, Any], jira: dict[str, str], used: list[dict
         return results
     results.append(Result(f"{name} git identity", Tools().identity_ok(path), "set user.name and user.email"))
     base = repo.get("base", "main")
-    found = subprocess.run(["git", "rev-parse", "--verify", "--quiet", f"origin/{base}"], cwd=path, capture_output=True)
+    found = subprocess.run(["git", "rev-parse", "--verify", "--quiet", tracking_ref(base)], cwd=path, capture_output=True)
     results.append(Result(f"{name} base branch", found.returncode == 0, f"no origin/{base}"))
     named = [repo.get("pipeline", "delivery"), repo.get("review_pipeline", "review"), repo.get("reply_pipeline", "reply"), stand_in(repo, "medium", path, name), repo.get("ci_pipeline", "fix-ci"), repo.get("conflict_pipeline", "fix-conflict"), *(f"sweep-{sweep}" for sweep in repo.get("sweeps", {}))]
     named += [entry["pipeline"] for entry in repo.get("sources", []) if not bad_sources(name, repo) and "pipeline" in entry]
