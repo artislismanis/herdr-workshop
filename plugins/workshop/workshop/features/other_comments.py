@@ -210,7 +210,7 @@ def _move(engine: Engine, ident: str, number: int, to: str) -> dict[str, Any]:
         return dict(entry)
 
 
-def decide(engine: Engine, one: asks.Found, choice: str) -> int:
+def decide(engine: Engine, cfg: dict[str, Any], one: asks.Found, choice: str) -> int:
     from . import question_guard  # here, as that file loads this one
 
     choice = {"yes": "1", "no": "2"}.get(choice.lower(), choice)
@@ -225,9 +225,9 @@ def decide(engine: Engine, one: asks.Found, choice: str) -> int:
         asks.record(engine, one, "Leave it", engine.via)
         print(f"{one.ask}\nLeft out. Nothing is added.")
         return 0
-    click = {} if engine.person else question_guard.saved(engine, "suggestion", one.ident)
+    click = {} if engine.person else question_guard.saved(engine, cfg, "suggestion", one.ident)
     if not engine.person and click.get("words") != "1":
-        raise ToolError(f"Only a click of the person adds decision {one.number}, so nothing was added. Open a question box with the options `Add suggestion {one.number}`, `Leave suggestion {one.number}` and `Not now`. Workshop then gives the lines it needs.")
+        raise ToolError(f"{question_guard.doubt(engine, cfg, 'suggestion', one.ident)}Only a click of the person adds decision {one.number}, so nothing was added. Open a question box with the options `Add suggestion {one.number}`, `Leave suggestion {one.number}` and `Not now`. Workshop then gives the lines it needs.")
     with question_guard.using(engine, [click] if click else []):
         _take(engine, ident, one.number)
     asks.record(engine, one, "Add it", engine.via)

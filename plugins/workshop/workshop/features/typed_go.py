@@ -7,7 +7,6 @@ import re
 import sys
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import suppress
 from dataclasses import replace
 from functools import cache, cached_property, partial
 from pathlib import Path
@@ -220,31 +219,16 @@ class Now:
         self.engine, self.cfg = engine, cfg
 
     @cached_property
+    def repos(self) -> set[str]:
+        return {name.casefold() for name in self.cfg["repos"]}
+
+    @cached_property
     def idents(self) -> dict[str, str]:
         return asks.idents(self.engine.store)
 
     @cached_property
     def gates(self) -> list[Run]:
         return [run for run in self.engine.store.all() if at_gate(run)]
-
-    @cached_property
-    def used(self) -> list[dict[str, Any]]:
-        return used_goes(self.engine)
-
-    @cached_property
-    def last_used(self) -> dict[str, dict[str, Any]]:
-        """The last used go for each `<repo>/<key>`."""
-        return {str(name): e for e in self.used if isinstance(e.get("items"), list) for name in e["items"]}
-
-    @cached_property
-    def slugs(self) -> dict[str, str]:
-        return {name: github_repo(Path(repo["path"]).expanduser()).lower() for name, repo in self.cfg["repos"].items()}
-
-    def used_on(self, about: str) -> dict[str, Any] | None:
-        """The last used go on a run, a work item or the link of a PR. The log has a PR as `<repo>/<number>`."""
-        slug, _, number = pr_key(about).partition("#")
-        names = [f"{name}/{number}" for name, found in self.slugs.items() if found == slug] if slug else [about]
-        return max((self.last_used[name] for name in names if name in self.last_used), key=lambda e: e["at"], default=None)
 
     def at_gate(self, one: Go) -> bool:
         """Whether the item, or the decision with this number, waits at a gate. A number changes nothing here, so talk of `3 runs` reads one file."""
@@ -375,17 +359,14 @@ def to_save(engine: Engine, cfg: dict[str, Any], one: Go, listed: Callable[[], C
 
 
 def heard(engine: Engine, cfg: dict[str, Any], event: dict[str, Any]) -> list[str]:
-    """Saves the goes of a message, takes back what it says no to, and says what it did. It saves none before each line has turned out to be a go that counts."""
+    """Saves the goes of a message and says what it did. It saves none before each line has turned out to be a go that counts. It ends none, as it can't tell who sent the message: typed_go.md."""
     text = str(event.get("prompt") or "").strip()
     message = read(text)
-    repos = {name.casefold() for name in cfg["repos"]}
     now = Now(engine, cfg)
-    backs = [one for one in message.backs if one.decision or one.said or one.repo.casefold() in repos]  # else words such as `and/or`
-    said = taken_back(now, backs, every=bool(message.loose) and not names_all(message.loose, repos))
     if not any(one.act != "option" or now.at_gate(one) for one in message.goes):  # talk of an item, or no item at all
-        return said
+        return []
     if message.lost:
-        return [*said, message.lost]
+        return [message.lost]
     found: dict[str, dict[str, Any]] = {}
     wrong = []
     listed = cache(partial(asks.by_number, engine, cfg))  # one read for all the numbers of a message
@@ -393,6 +374,8 @@ def heard(engine: Engine, cfg: dict[str, Any], event: dict[str, Any]) -> list[st
         try:
             click = to_save(engine, cfg, one, listed) | {"said": hide(one.said)}
         except STOPS as why:
+            if message.loose and isinstance(why, question_guard.NoOption):  # such as `#12 is not ready`, which is a no and no go
+                return []
             wrong.append(f"Nothing was saved for `{hide(one.said)}`: {str(why.args[0] if isinstance(why, KeyError) and why.args else why).removesuffix('.')}.")
             continue
         file = question_guard.file_of(click["kind"], click["ref"])
@@ -402,26 +385,28 @@ def heard(engine: Engine, cfg: dict[str, Any], event: dict[str, Any]) -> list[st
     if wrong:
         if len(message.goes) > 1:
             wrong.append("No go of the message was saved, as each line has to be a go that counts. Ask the person to type the goes in a message of their own.")
-        return [*said, *wrong]
+        return wrong
+    said = []
     for file, click in found.items():
         try:
-            said.append(keep(engine, event, text, file, click))
+            said.append(keep(engine, cfg, event, text, file, click))
         except OSError as failed:
             said.append(f"Nothing was saved for {click['ref']}, as the go can't be written: {failed}. Open the question box instead.")
     return said
 
 
-def keep(engine: Engine, event: dict[str, Any], text: str, file: str, click: dict[str, Any]) -> str:
-    """Saves one go with the place in the transcript where its proof must follow. A hook that runs twice on a message saves one, and none once that one is used. Where the facts changed or the go lapsed, it saves a new one, whose proof must come after this."""
-    path = Path(str(event.get("transcript_path") or ""))
-    start = path.stat().st_size if path.is_file() else 0
-    go = hashlib.sha256("\n".join([str(event.get("session_id")), str(event.get("prompt_id") or start), text, file]).encode()).hexdigest()[:24]
+def keep(engine: Engine, cfg: dict[str, Any], event: dict[str, Any], text: str, file: str, click: dict[str, Any]) -> str:
+    """Saves one go with the place in the transcript where its proof must follow. A hook that runs twice on a message saves one, and none once that one is used. The same go given before stays where it still counts, as a machine can have sent this one."""
+    spot = question_guard.place_in(event)
+    go = hashlib.sha256("\n".join([str(event.get("session_id")), str(event.get("prompt_id") or spot["start"]), text, file]).encode()).hexdigest()[:24]
     question_guard.goes_folder(engine)
     if read_state(engine.store, f"{question_guard.GOES}/used-{Path(file).name}").get("go") == go or any(e.get("go") == go for e in used_goes(engine)):
         return f"Nothing was saved, as that go for {click['ref']} was used already. To give it again, the person types it in their next turn."
     was = question_guard.kept(engine, click["kind"], click["ref"])
-    if was.get("go") != go or not click.items() <= was.items():
-        engine.store.write(file, click | {"at": engine.clock(), "question": "", "source": TYPED, "go": go, "text": hide(text), "transcript": str(path), "start": start})
+    if was and same_go(was, click) and not unproven(engine, cfg, was) and not says_no(Now(engine, cfg), text, was):
+        restamp(engine, file, was | {"go": go})
+    elif was.get("go") != go or not click.items() <= was.items():
+        engine.store.write(file, click | {"at": engine.clock(), "question": "", "source": TYPED, "go": go, "text": hide(text)} | spot)
     line = f"Run `{question_guard.line_of(click)}` now."
     if "decision" in click:  # the title goes last, as anyone can write it
         risk = f" Its risk is {hide(question_guard.risk_in(click))}." if click["kind"] == "gate" else ""
@@ -429,95 +414,44 @@ def keep(engine: Engine, event: dict[str, Any], text: str, file: str, click: dic
     return f"The person's typed go on {click['ref']} is saved. {line}"
 
 
+def restamp(engine: Engine, file: str, was: dict[str, Any]) -> None:
+    """Gives a saved go the id of a later message, so a hook that runs again on that one saves none once the go is used. It is moved aside first, so one that a command takes meanwhile never comes back."""
+    path = Path(engine.store.root) / file
+    aside = path.with_name(f"aside-{path.name}")
+    try:
+        os.rename(path, aside)
+    except FileNotFoundError:
+        return
+    try:
+        engine.store.write(f"{question_guard.GOES}/{aside.name}", was)
+    finally:
+        os.rename(aside, path)
+
+
+def same_go(was: dict[str, Any], click: dict[str, Any]) -> bool:
+    """Whether both send one command on the same facts, however each was given."""
+    facts = {key: value for key, value in click.items() if key not in ("said", "decision", "called", "names")}
+    return facts.items() <= was.items() and {*click.get("names", [])} <= {*was.get("names", [])}
+
+
 def used_goes(engine: Engine) -> list[dict[str, Any]]:
     return [e for e in engine.store.history() if e["type"] == "go_ended" and e.get("how") == "used"]
 
 
-def commands_of(clicks: list[dict[str, Any]]) -> str:
-    return " and ".join(f"`{hide(question_guard.line_of(click))}`" for click in clicks)
-
-
-def in_use(what: str) -> str:
-    return f"The go for {what} is in use, or its command was killed. It doesn't count again. Tell the person."
-
-
-class Ended(NamedTuple):
-    click: dict[str, Any]
-    back: bool  # whether it still counted, and no longer does
-    fault: str = ""  # what to say where an error came of it
-
-
-def end(engine: Engine, click: dict[str, Any]) -> Ended:
-    """Takes one go back. An error is kept for the reply, so the next go still ends."""
-    try:
-        return Ended(click, question_guard.take_back(engine, click["kind"], click["ref"]))
-    except asks.UNREADABLE as failed:
-        file = Path(engine.store.root) / question_guard.file_of(click["kind"], click["ref"])
-        if file.exists() or file.with_name(f"used-{file.name}").exists():
-            return Ended(click, False, f"The go for {commands_of([click])} can still count, as it can't be taken back: {failed!r}. Don't run its command, and tell the person.")
-        return Ended(click, True, f"The log can't say that the go for {commands_of([click])} was taken back: {failed!r}. Tell the person.")
-
-
-class Saved(NamedTuple):
-    clicks: list[dict[str, Any]]  # each go that can be read
-    faults: list[str]  # what to say of the others
-    hidden: bool  # whether one of those can still count
-
-
-def saved_goes(engine: Engine) -> Saved:
-    """Every saved go, for a no. One that can't be read can be the one the person named, so it ends here: typed_go.md."""
-    folder = Path(engine.store.root) / question_guard.GOES
-    try:
-        files = [folder / name for name in os.listdir(folder) if name.endswith(".json") and not name.startswith("asked-")]
-    except FileNotFoundError:
-        return Saved([], [], False)
-    except OSError as failed:
-        return Saved([], [f"Each saved go can still count, as workshop can't list them: {failed!r}. Don't run the command of any, and tell the person."], True)
-    clicks, faults, hidden = [], [], False
-    for file in files:
-        if asks.sound(click := read_state(engine.store, f"{question_guard.GOES}/{file.name}"), question_guard.CLICK):
-            clicks.append(click)
-            continue
-        try:
-            file.unlink()
-        except FileNotFoundError:  # used or taken back meanwhile
-            continue
-        except OSError as failed:
-            hidden = True
-            faults.append(f"A go that can't be read can still count, as it can't be taken back: {failed!r}. Don't run the command of any earlier go, and tell the person.")
-        else:
-            faults.append("Taken back: a go that can't be read, so workshop can't say what it was for. Tell the person.")
-    return Saved(clicks, [*dict.fromkeys(faults)], hidden)
-
-
-def taken_back(now: Now, backs: list[Go], every: bool) -> list[str]:
-    """Ends each go that a no reaches, and only then reads anything for the reply, as an error there must leave no go in place: typed_go.md."""
-    if not (backs or every):
-        return []
-    with suppress(OSError):  # it clears out old goes alone, and saved_goes() has each error that hides one
-        question_guard.goes_folder(now.engine)
-    clicks, said, hidden = saved_goes(now.engine)
-    if not every and any(one.decision for one in backs):
+def says_no(now: Now, text: str, click: dict[str, Any]) -> bool:
+    """Whether a message takes this go back: typed_go.md, "Taking a go back". One that picks the same option doesn't, such as `#12 do not split it`."""
+    message = read(text)
+    if not message.lost and any(one.act == "option" and asks.plain(one.words) == asks.plain(click["words"]) and its_go(now, one, click) for one in message.goes):
+        return False
+    if message.loose and not names_all(message.loose, now.repos):
+        return True
+    backs = [one for one in message.backs if one.decision or one.said or one.repo.casefold() in now.repos]  # else words such as `and/or`
+    if any(one.decision for one in backs):
         try:
             asks.check_idents(now.engine.store)
-        except asks.UNREADABLE as failed:
-            every = True
-            said.append(f"Workshop can't tell which goes the message names, as the list of decisions can't be read: {failed!r}. It takes back every unused go.")
-    each = [] if every else named_by(now, clicks, backs)
-    ends = [end(now.engine, click) for click in clicks if every or any(its_go(now, one, click) for one in each)]
-    said += [one.fault for one in ends if one.fault]
-    try:
-        for one in each or named_by(now, clicks, backs):
-            ours = [other for other in ends if its_go(now, one, other.click)]
-            ends = [other for other in ends if other not in ours]
-            said.append(said_no(now, ours, one, hidden))
-    except asks.UNREADABLE as failed:
-        said.append(f"Workshop can't tell whether a go for what the message names was used before: {failed!r}. Tell the person.")
-    if back := [one.click for one in ends if one.back]:
-        said.append(f"Taken back: the go for {commands_of(back)}.")
-    if left := [one.click for one in ends if not (one.back or one.fault) and question_guard.in_time(now.engine, one.click)]:
-        said.append(in_use(commands_of(left)))
-    return [*filter(None, said)]
+        except asks.UNREADABLE:  # it can name this go
+            return True
+    return any(its_go(now, one, click) for one in named_by(now, [click], backs))
 
 
 def named_by(now: Now, clicks: list[dict[str, Any]], backs: list[Go]) -> list[Go]:
@@ -540,23 +474,6 @@ def its_go(now: Now, one: Go, click: dict[str, Any]) -> bool:
     return click.get("decision") == one.key or bool(ident) and (click["ref"] == ident or any(name in about for name in (click.get("url"), *(names if isinstance(names, list) else []))))
 
 
-def said_no(now: Now, ours: list[Ended], one: Go, hidden: bool) -> str:
-    """What a no did to an item it names. The number of a decision can be a count in plain talk, so it says nothing where it waits at no gate and its run or PR had no go."""
-    none = f"Workshop can't tell whether {one.item} has an unused go." if hidden else f"There is no unused go for {one.item}."
-    if back := [other.click for other in ours if other.back]:
-        return f"Taken back: the go for {commands_of(back)}."
-    if ours:  # a command has it now, or died with it
-        return "" if any(other.fault for other in ours) else in_use(one.item)
-    if one.decision:
-        about = now.idents.get(one.key, "").split("|")[1:2]
-        used, last = now.used_on(about[0]) if about else None, f"The last go on {''.join(about)}"  # its run or PR can have had a go by an earlier number
-    else:
-        used, last = next((e for e in reversed(now.used) if fits_one(one, e.get("items"))), None), "The last one"
-    if used:
-        return f"{none} {last}, `{used['act']}`, was used at {used['at']}. If they meant to take it back, tell them so. `workshop merge-cancel <url>` ends a merge that waits for its checks."
-    return "" if one.decision and not now.at_gate(one) else none
-
-
 def command(engine: Engine, cfg: dict[str, Any], argv: list[str], locked: Callable) -> None:
     """The message goes through whatever comes of this."""
     if not acting.in_principal_tab(engine.store.root, acting.sessions()[:1]):
@@ -572,24 +489,39 @@ def command(engine: Engine, cfg: dict[str, Any], argv: list[str], locked: Callab
 # The proof
 
 
-def unproven(engine: Engine, click: dict[str, Any]) -> str:
-    """Why a typed go doesn't count, or nothing. The line of the message must come after the hook ran, so no earlier message proves it."""
-    if click.get("source", "click") == "click":  # an older version saved clicks alone, with no source
-        return ""
-    path, start, text = click.get("transcript"), click.get("start"), click.get("text")
-    if click["source"] != TYPED or not (isinstance(path, str) and type(start) is int and isinstance(text, str) and text):
+def in_its_chat(transcript: str) -> bool:
+    """Whether this command runs in the chat of this transcript, or under a session that chat started."""
+    found = [session for session, _ in acting.sessions() if session]
+    named = os.environ.get("CLAUDE_CODE_SESSION_ID")
+    if named and found[:1] != [named]:  # the record of a process can still have the id from before a `/clear`: typed_go.md
+        found = [named]
+    return Path(transcript).stem in found
+
+
+def unproven(engine: Engine, cfg: dict[str, Any], click: dict[str, Any]) -> str:
+    """Why a click or a typed go doesn't count, or nothing. The line of a typed go must come after the hook ran, so no earlier message proves it. No later message of the person can be a no to it."""
+    path, start, text, source = click.get("transcript"), click.get("start"), click.get("text"), click.get("source", "click")
+    if source not in ("click", TYPED) or source == TYPED and not (isinstance(text, str) and text):
         return "it can't be read"
-    if not acting.in_principal_tab(engine.store.root):
-        return "it counts in that chat alone"
+    if not (isinstance(path, str) and type(start) is int):
+        return "it has no place in a transcript, so a later no can't be looked for" if source == "click" else "it can't be read"
+    if not in_its_chat(path) or source == TYPED and not acting.in_principal_tab(engine.store.root):
+        return "it counts in the chat it was given in alone"
     try:
-        said = [hide(one) for one in typed_after(Path(path), start)]
+        if Path(path).stat().st_size < start:
+            return "its transcript is shorter than it was then"
+        later = typed_after(Path(path), start)
     except OSError as failed:
         return f"its transcript can't be read: {failed}"
-    if text in said:
-        return ""
-    if any(f"\n{text}\n" in f"\n{one}\n" for one in said):  # Claude Code can join messages that waited, and says who sent none of them
-        return "it came with other words, and its transcript doesn't say who sent each part. Ask the person to type it again by itself"
-    return "its transcript doesn't show that a person typed it"
+    if source == TYPED:
+        said = [hide(one) if human else "" for one, human in later]
+        if text not in said:
+            if any(f"\n{text}\n" in f"\n{one}\n" for one in said):  # Claude Code can join messages that waited, and says who sent none of them
+                return "it came with other words, and its transcript doesn't say who sent each part. Ask the person to type it again by itself"
+            return "its transcript doesn't show that a person typed it"
+        later = later[len(said) - said[::-1].index(text) :]  # after the last time, as the same go can be typed again after a no
+    now = Now(engine, cfg)
+    return "the person said no after it" if any(says_no(now, one, click) for one, _ in later) else ""
 
 
 # A merge on typed goes
@@ -602,7 +534,7 @@ def merges(engine: Engine, cfg: dict[str, Any], url: str, act: Callable[..., Non
     name, goes, bad = repo_of(cfg, url)[0], {}, ""
     for layer in rules.merged_together(engine, own_link(engine, cfg, url)):
         if go := question_guard.kept(engine, "merge", pr_key(layer)):
-            if why := question_guard.unproven(engine, go) or changed(engine, cfg, name, layer, go):
+            if why := unproven(engine, cfg, go) or changed(engine, cfg, name, layer, go):
                 bad = f" The typed go on {layer} does not count, as {why}. The person can type it again. No question box merges a PR."
             else:
                 goes[pr_key(layer)] = go
@@ -640,5 +572,5 @@ EVENTS = {"go_ended": Event("2026-12-28", "A go of yours for a queue, a gate or 
     "words": Field("the option you picked in the box, or the words you typed"),
     "source": Field("`click` or `typed`", mark=NAME),
     "items": Field("each `<repo>/<key>` you can call its item"),
-    "go": Field("the id of a typed go, empty for a click", mark=ID),
+    "go": Field("the id of a typed go, empty for a click that no typed go repeated", mark=ID),
 })}

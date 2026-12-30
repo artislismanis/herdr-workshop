@@ -960,7 +960,7 @@ def decide_one(engine: Engine, cfg: dict[str, Any], number: str, one: Found, cho
     if one.kind == "suggestion":
         from . import other_comments  # here, as that file loads this one
 
-        return other_comments.decide(engine, one, choice)
+        return other_comments.decide(engine, cfg, one, choice)
     if one.to_do:
         raise ToolError(f"No answer clears decision {number}, so nothing was sent. {one.to_do}")
     if one.run and (one.kind == "talk" or one.kind == "draft" and choice == "talk"):

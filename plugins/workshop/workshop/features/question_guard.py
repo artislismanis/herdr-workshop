@@ -34,6 +34,10 @@ from ..workstreams import talked
 from . import Command, asks
 from .hide_tokens import MANAGED, hide
 
+class NoOption(ToolError):
+    """The words name no option of the gate."""
+
+
 GOES = "agent-settings/goes"  # under a folder the Principal is already refused writes to
 LASTS = 24 * 3600  # seconds a click counts
 NOT_NOW, LATER = "Not now", "asks again later"
@@ -429,7 +433,7 @@ def picked(card: asks.Found, said: str) -> tuple[str, str, str]:
         if agrees(card.run, rows, note):
             raise ToolError(SAYS_YES)
         return said, change, note
-    raise ToolError("`Send back:` has no change after it" if BACK.match(said) else no_option(said))
+    raise ToolError("`Send back:` has no change after it") if BACK.match(said) else NoOption(no_option(said))
 
 
 def gate_click(engine: Engine, ref: str, boxes: list[dict[str, Any]], given: list[str]) -> dict[str, str]:
@@ -463,6 +467,12 @@ def click_of(engine: Engine, run: Run, cards: list[asks.Found], given: list[str]
 
 def line_of(click: dict[str, Any]) -> str:
     return shlex.join(["workshop", *spell(click["command"], click.get("url", click["ref"]), click["words"])])
+
+
+def place_in(event: dict[str, Any]) -> dict[str, Any]:
+    """The transcript of the chat and its size now. What a person says after a go is looked for from there."""
+    path = Path(str(event.get("transcript_path") or ""))
+    return {"transcript": str(path), "start": path.stat().st_size if path.is_file() else 0}
 
 
 def after(engine: Engine, event: dict[str, Any]) -> list[str]:
@@ -499,7 +509,7 @@ def after(engine: Engine, event: dict[str, Any]) -> list[str]:
             take_back(engine, kind, ref)  # a later no takes back a click not used yet
             said.append(f"Nothing was saved for {name}: {why.args[0] if isinstance(why, KeyError) and why.args else why}.")
             continue
-        entry = {"kind": kind, "ref": ref, "title": ours[0]["title"], "rated": ours[0]["rated"], "stop": ours[0].get("stop", ""), "card": ours[0].get("card", ""), "at": engine.clock(), "question": hide("\n".join(box["question"] for box in ours))} | click
+        entry = {"kind": kind, "ref": ref, "title": ours[0]["title"], "rated": ours[0]["rated"], "stop": ours[0].get("stop", ""), "card": ours[0].get("card", ""), "at": engine.clock(), "question": hide("\n".join(box["question"] for box in ours))} | place_in(event) | click
         engine.store.write(target, entry)
         said.append(f"The person's click on {name} is saved. Run `{line_of(entry | {'ref': number or ref})}` now.")
     return said
@@ -518,22 +528,22 @@ def in_time(engine: Engine, click: dict[str, Any]) -> bool:
     return asks.sound(click, CLICK | {"at": (int, float)}) and 0 <= engine.clock() - click["at"] < LASTS
 
 
-def saved(engine: Engine, kind: str, ref: str) -> dict[str, Any]:
-    """What kept() gives, less a typed go that nothing proves."""
+def saved(engine: Engine, cfg: dict[str, Any], kind: str, ref: str) -> dict[str, Any]:
+    """What kept() gives, less one that doesn't count in this chat or that the person said no to."""
     click = kept(engine, kind, ref)
-    return {} if click and unproven(engine, click) else click
+    return {} if click and unproven(engine, cfg, click) else click
 
 
-def unproven(engine: Engine, click: dict[str, Any]) -> str:
+def unproven(engine: Engine, cfg: dict[str, Any], click: dict[str, Any]) -> str:
     from . import typed_go  # here, as it imports this file
 
-    return typed_go.unproven(engine, click)
+    return typed_go.unproven(engine, cfg, click)
 
 
-def doubt(engine: Engine, kind: str, ref: str) -> str:
-    """What to say of a typed go that nothing proves, or nothing."""
-    why = unproven(engine, go) if (go := kept(engine, kind, ref)) else ""
-    return f"The typed go there does not count, as {why}. " if why else ""
+def doubt(engine: Engine, cfg: dict[str, Any], kind: str, ref: str) -> str:
+    """What to say of a click or a typed go that doesn't count, or nothing."""
+    why = unproven(engine, cfg, go) if (go := kept(engine, kind, ref)) else ""
+    return f"The {'click' if go.get('source', 'click') == 'click' else 'typed go'} there does not count, as {why}. " if why else ""
 
 
 def take_back(engine: Engine, kind: str, ref: str) -> bool:
@@ -562,7 +572,7 @@ def log_go(engine: Engine, how: str, click: dict[str, Any]) -> None:
 def work_item_click(engine: Engine, cfg: dict[str, Any], name: str, key: str) -> dict[str, Any]:
     """The click that queues this work item, where its title and rating are still what the box said."""
     ref = f"{name}/{key}"
-    click = saved(engine, "work_item", ref)
+    click = saved(engine, cfg, "work_item", ref)
     return click if click and work_item_facts(engine, cfg, ref).items() <= click.items() else {}
 
 
@@ -605,8 +615,8 @@ def settle(engine: Engine, cfg: dict[str, Any], run: Run, command: str, words: s
         return act(run)
     ref = asks.name(run)
     box = to_the_box(ref)
-    if not (click := saved(engine, "gate", ref)):
-        raise ToolError(f"{ref} waits at a gate, and only a click of the person settles it, or their typed go in the Principal chat. {doubt(engine, 'gate', ref)}{box}")
+    if not (click := saved(engine, cfg, "gate", ref)):
+        raise ToolError(f"{ref} waits at a gate, and only a click of the person settles it, or their typed go in the Principal chat. {doubt(engine, cfg, 'gate', ref)}{box}")
     if click["command"].partition(" ")[0] not in stops.FITS[stops.GATE]:
         raise ToolError(f"The click on {ref} holds a command that workshop has dropped, so that click doesn't count. {box}")
     if not gate_facts(engine, cfg, run, gate_row(engine, run)).items() <= click.items():
