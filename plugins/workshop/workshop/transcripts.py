@@ -14,6 +14,7 @@ from .shell import COMMAND
 from .throttle import LENGTHS, clock_time, within
 
 INPUT = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
+NO_PERSON = ("task-notification", "peer")  # the `origin.kind` of a prompt that no person typed
 
 
 def transcripts(work: Path) -> Path:
@@ -327,18 +328,51 @@ def entries(path: Path, holding: tuple[str, ...] = (), start: int = 0) -> Iterat
             yield entry
 
 
-def _typed(entry: dict[str, Any]) -> str:
-    """The text of a message a person typed, or nothing. One typed while a turn runs is an attachment."""
+def _message(entry: dict[str, Any]) -> tuple[str, object]:
+    """The text of a message and its `origin`, or two blanks. One that came while a turn runs is an attachment."""
     queued = entry.get("type") == "attachment"
     said = fields(entry.get("attachment") if queued else entry)
-    if not (queued or entry.get("type") == "user") or entry.get("isSidechain") or fields(said.get("origin")).get("kind") != "human":
-        return ""
-    return plain(said.get("prompt") if queued else fields(said.get("message")).get("content")).strip()
+    if not (queued or entry.get("type") == "user") or entry.get("isSidechain"):
+        return "", ""
+    return plain(said.get("prompt") if queued else fields(said.get("message")).get("content")).strip(), said.get("origin")
+
+
+def _typed(entry: dict[str, Any]) -> str:
+    """The text of a message a person typed, or nothing."""
+    text, origin = _message(entry)
+    return text if fields(origin).get("kind") == "human" else ""
 
 
 def typed_after(path: Path, start: int) -> list[str]:
     """Each message a person typed that comes after this many bytes of the transcript."""
     return [said for entry in entries(path, ('"human"',), start) if (said := _typed(entry))]
+
+
+def no_person_sent(path: Path, start: int, text: str, shown: Callable[[str], str]) -> bool | None:
+    """Whether the transcript proves that no person sent the message with this text, after this many bytes. None where its line isn't there yet. Anything it can't tell is False: features/typed_go.md. `shown` is what `text` went through."""
+    try:
+        with path.open("rb") as chat:
+            whole = chat.seek(0, os.SEEK_END) >= start
+            chat.seek(start)
+            left = chat.read()
+    except OSError:
+        return False
+    if not whole or left and not left.endswith(b"\n"):
+        return False
+    found = None
+    for line in filter(None, left.decode("utf-8", errors="replace").split("\n")):
+        try:
+            entry = fields(json.loads(line))
+        except ValueError:
+            return False
+        said, origin = _message(entry)
+        if entry.get("isCompactSummary") or f"\n{text}\n" not in f"\n{(said := shown(said))}\n":
+            continue
+        scheduled = origin is None and (entry.get("promptSource"), entry.get("turnOrigin")) == ("system", "scheduled")
+        if said != text or not (scheduled or fields(origin).get("kind") in NO_PERSON):
+            return False
+        found = True
+    return found
 
 
 def _queued(entry: dict[str, Any], held: list[tuple[str, float]]) -> None:

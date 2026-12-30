@@ -424,6 +424,7 @@ class TakenBack(Decisions):
                     numbers = self.three()
                     with mock.patch.object(Store, broken, side_effect=OSError("disk full")):
                         said = self.type(no.format(*numbers))
+                        said += self.type("thanks")  # the log has a no once the transcript says who sent it
                     self.assertEqual(self.files(), [])
                     self.assertIn(why, said)
                     self.assertRegex(said, "Taken back: the go for .*`workshop approve r/1`")

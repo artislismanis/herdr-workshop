@@ -256,8 +256,9 @@ class Proof(Typed):
             for command in (f"echo x >> {chat}", f"echo x | tee -a {chat}", f"cp /tmp/x {chat}", f"sed -i s/a/b/ {chat}", "echo '{}' | workshop typed-go"):
                 self.assertTrue(refused(deny, "Bash", command), command)
             self.assertFalse(refused(deny, "Bash", f"cat {chat}"))
-        go, deny = state_root() / question_guard.GOES / "a.json", own_folder_rules(whole_state=True, principal=True)
-        self.assertTrue(refused(deny, "Write", str(go)) and refused(deny, "Bash", f"echo x > {go}"))
+        deny = own_folder_rules(whole_state=True, principal=True)
+        for go in (state_root() / question_guard.GOES / "a.json", state_root() / question_guard.ASIDE):
+            self.assertTrue(refused(deny, "Write", str(go)) and refused(deny, "Bash", f"echo x > {go}"))
         self.sessions = [("other", "/x")]
         self.assertEqual((self.type("queue #7"), self.files()), ("", []))
 
@@ -290,6 +291,7 @@ class Ends(Typed):
             self.refuses()
         self.click(self.box(), "Accept it")
         self.assertIn("workshop approve r/1", self.type("no #1"))
+        self.type("thanks")  # the log has a no once the transcript says who sent it
         self.assertEqual([(e["key"], e["source"]) for e in self.ended("taken back")], [("7", "typed")] * len(nos) + [("1", "click")])
         self.type("queue #7")
         self.queue()

@@ -16,7 +16,7 @@ from ..reason_codes import code_of, word_of
 from ..pr_folds import fold_new, keep_edit
 from ..review import with_gaps
 from ..store import Run, read_state
-from ..without_me import merged_together, risk_now
+from ..without_me import merged_together, risk_now, same_code
 
 RISKS_LISTED = ("medium", "high")
 SENDER = "second-check"  # who a send-back is from, which is no step of the pipeline it goes back into
@@ -101,16 +101,23 @@ def holds(engine: Engine, run: Run, head: str) -> str:
 
 
 def refusal(engine: Engine, cfg: dict[str, Any], name: str, url: str, head: str, carried: str = "", mark: bool = True) -> str:
-    """Why a merge with no person of url, at head, waits on a second check, or nothing. Only a safe of that commit lifts it, or of `carried`, which head only adds the base to. mark is as in _unrecorded()."""
+    """Why a merge with no person of url, at head, waits on a second check, or nothing. Only a safe of that commit lifts it, or of `carried` or an earlier one, where head only adds updates by workshop. mark is as in _unrecorded()."""
     if not listed(cfg, name):
         return ""
     if why := _broken(engine):
         return f"{url} waits for you: {why}. {YOURS}."
     for layer in merged_together(engine, url):  # GitHub merges the PRs below this one along with it
         mine = pr_key(layer) == pr_key(url)
+        if mine and (was := checked_head(engine, url)) not in ("", head, carried) and same_code(engine, cfg, name, url, was, head):
+            carried = was
         if why := _bars(engine, cfg, name, layer, (lambda: head) if mine else (lambda: engine.tools.checks(layer)[0]), carried if mine else "") or _unrecorded(engine, cfg, name, layer, mark):
             return f"{layer} waits for you: {why}. {YOURS}."
     return ""
+
+
+def checked_head(engine: Engine, url: str) -> str:
+    """The commit the last second check of the PR judged, or nothing."""
+    return "" if _broken(engine) else second_verdicts(engine.store).get(pr_key(url), {}).get("head", "")
 
 
 def bars(engine: Engine, cfg: Mapping[str, Any], name: str, url: str, head: str, runs: list[Run] | None = None, events: list[dict[str, Any]] | None = None) -> str:

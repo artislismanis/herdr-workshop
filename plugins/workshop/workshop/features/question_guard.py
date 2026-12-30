@@ -1,5 +1,6 @@
 """The hooks on a question box: which box may open in the Principal while a run is live, and what the person clicked in one. See question_guard.md, and without_me.md for what a click allows."""
 
+import fcntl
 import hashlib
 import json
 import os
@@ -29,12 +30,13 @@ from ..shell import ToolError
 from ..sources import CommandSource, MarkdownSource, owner
 from ..store import Run, read_state
 from ..tools import claude_settings
-from ..transcripts import fields
+from ..transcripts import fields, no_person_sent
 from ..workstreams import talked
 from . import Command, asks
 from .hide_tokens import MANAGED, hide
 
 GOES = "agent-settings/goes"  # under a folder the Principal is already refused writes to
+ASIDE = "agent-settings/goes-aside.json"  # by message: each go that a no set aside until the transcript says who sent it. typed_go.md
 LASTS = 24 * 3600  # seconds a click counts
 NOT_NOW, LATER = "Not now", "asks again later"
 CHANGES = "Changes:"
@@ -496,7 +498,7 @@ def after(engine: Engine, event: dict[str, Any]) -> list[str]:
             else:
                 raise ToolError("the person didn't pick it")
         except STOPS as why:
-            take_back(engine, kind, ref)  # a later no takes back a click not used yet
+            end_go(engine, kind, ref)  # a later no takes back a click not used yet
             said.append(f"Nothing was saved for {name}: {why.args[0] if isinstance(why, KeyError) and why.args else why}.")
             continue
         entry = {"kind": kind, "ref": ref, "title": ours[0]["title"], "rated": ours[0]["rated"], "stop": ours[0].get("stop", ""), "card": ours[0].get("card", ""), "at": engine.clock(), "question": hide("\n".join(box["question"] for box in ours))} | click
@@ -509,8 +511,10 @@ def after(engine: Engine, event: dict[str, Any]) -> list[str]:
 
 
 def kept(engine: Engine, kind: str, ref: str) -> dict[str, Any]:
-    """The click or the typed go on this item, or nothing where there is none, it lapsed or it can't be read."""
-    click = read_state(engine.store, file_of(kind, ref))
+    """The click or the typed go on this item, or nothing where there is none, it lapsed, it is set aside or it can't be read."""
+    for fault in settle_aside(engine):
+        print(f"workshop: {fault}", file=sys.stderr)
+    click = counts(read_state(engine.store, file_of(kind, ref)))
     return click if in_time(engine, click) and (click["kind"], click["ref"]) == (kind, ref) else {}
 
 
@@ -531,21 +535,148 @@ def unproven(engine: Engine, click: dict[str, Any]) -> str:
 
 
 def doubt(engine: Engine, kind: str, ref: str) -> str:
-    """What to say of a typed go that nothing proves, or nothing."""
-    why = unproven(engine, go) if (go := kept(engine, kind, ref)) else ""
-    return f"The typed go there does not count, as {why}. " if why else ""
+    """What to say of a typed go that nothing proves, or of a go that is set aside, or nothing."""
+    if go := kept(engine, kind, ref):
+        why = unproven(engine, go)
+        return f"The typed go there does not count, as {why}. " if why else ""
+    return WAITS if any((go["kind"], go["ref"]) == (kind, ref) for go in all_aside(aside(engine))) else ""
 
 
 def take_back(engine: Engine, kind: str, ref: str) -> bool:
-    """Whether there was a go that still counted. One in use goes too, so an act that fails brings none back."""
-    path, click = Path(engine.store.root) / file_of(kind, ref), {}
+    """Deletes the go that isn't in use. Whether there was one that still counted."""
+    click = {}
     with suppress(OSError, ValueError):
         click = engine.store.read(file_of(kind, ref))
-    path.unlink(missing_ok=True)
-    path.with_name(f"used-{path.name}").unlink(missing_ok=True)
-    if counted := in_time(engine, click):
+    (Path(engine.store.root) / file_of(kind, ref)).unlink(missing_ok=True)
+    return in_time(engine, click)
+
+
+def end_go(engine: Engine, kind: str, ref: str) -> None:
+    """Ends the go where the person said so outside a message. One in use or set aside ends too, so nothing brings it back."""
+    with goes_lock(engine):
+        nos = aside(engine)
+        ours = [go for go in all_aside(nos) if (go["kind"], go["ref"]) == (kind, ref)]
+        click = {}
+        with suppress(OSError, ValueError):
+            click = counts(engine.store.read(file_of(kind, ref)))
+        if ours:
+            save_aside(engine, {name: no | {"goes": [go for go in no["goes"] if go not in ours]} for name, no in nos.items()})
+        used_of(engine, kind, ref).unlink(missing_ok=True)
+        if not take_back(engine, kind, ref):
+            click = next((counts(go) for go in ours if in_time(engine, go)), {})
+    if click:
         log_go(engine, "taken back", click)
-    return counted
+
+
+def used_of(engine: Engine, kind: str, ref: str) -> Path:
+    path = Path(engine.store.root) / file_of(kind, ref)
+    return path.with_name(f"used-{path.name}")
+
+
+# A go that a no set aside
+
+
+WAITS = "A message came after the go that reads as a no, and the transcript doesn't say yet who sent it. If no person typed that message, run the command again in a minute. "
+
+
+@contextmanager
+def goes_lock(engine: Engine) -> Iterator[None]:
+    """One process at a time ends goes, brings them back or starts to use one."""
+    folder = (Path(engine.store.root) / GOES).parent
+    folder.mkdir(parents=True, exist_ok=True)
+    with (folder / "goes.lock").open("a") as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        yield
+
+
+def aside(engine: Engine) -> dict[str, dict[str, Any]]:
+    """Each message that set goes aside, with those that can still count."""
+    if not (Path(engine.store.root) / ASIDE).exists():
+        return {}
+    kinds = {"transcript": str, "start": int, "text": str, "goes": list}
+    return {name: no | {"goes": [go for go in no["goes"] if in_time(engine, go)]} for name, no in read_state(engine.store, ASIDE).items() if asks.sound(no, kinds)}
+
+
+def all_aside(nos: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    """Each of those goes once, as two messages can hold the same one."""
+    found = [go for no in nos.values() for go in no["goes"]]
+    return [go for at, go in enumerate(found) if go not in found[:at]]
+
+
+def save_aside(engine: Engine, nos: dict[str, dict[str, Any]]) -> None:
+    if left := {name: no for name, no in nos.items() if no["goes"]}:
+        engine.store.write(ASIDE, left)
+    else:
+        (Path(engine.store.root) / ASIDE).unlink(missing_ok=True)
+
+
+def settle_aside(engine: Engine) -> list[str]:
+    """Ends or brings back each go set aside, once the transcript says who sent the no. Returns what the log couldn't be told."""
+    if not (Path(engine.store.root) / ASIDE).exists():
+        return []
+    with goes_lock(engine):
+        return settle_locked(engine)
+
+
+def settle_locked(engine: Engine) -> list[str]:
+    """settle_aside() for a caller that holds the lock. Files change before the list does, so a kill in between only has the next call do it again."""
+    nos, ended = aside(engine), []
+    for click in all_aside(nos):  # a hook killed halfway left it in place, or a command that failed put it back
+        if read_state(engine.store, file := file_of(click["kind"], click["ref"])) == click:
+            (Path(engine.store.root) / file).unlink(missing_ok=True)
+    for name, no in list(nos.items()):
+        nobody = no_person_sent(Path(no["transcript"]), no["start"], no["text"], hide)
+        if nobody is None and no["goes"]:
+            continue
+        del nos[name]
+        for click in no["goes"]:
+            used = used_of(engine, click["kind"], click["ref"])
+            taken = read_state(engine.store, f"{GOES}/{used.name}")
+            if not nobody:
+                for other in nos.values():
+                    other["goes"] = [go for go in other["goes"] if go != click]
+                if taken == click:
+                    used.unlink(missing_ok=True)
+                else:
+                    ended.append(click)
+            elif taken.get("at", -1) < click["at"] and click not in all_aside(nos):  # else a command has this go or a newer one
+                bring_back(engine, click)
+    if nos != aside(engine):
+        save_aside(engine, nos)
+    return [*filter(None, (log_end(engine, click) for click in ended))]
+
+
+def bring_back(engine: Engine, click: dict[str, Any]) -> None:
+    """A newer click stays alone. A newer typed go is on top, as no person may have typed that one."""
+    file = file_of(click["kind"], click["ref"])
+    there = read_state(engine.store, file)
+    if not there:
+        engine.store.write(file, click)
+    elif there.get("source", "click") != "click":
+        engine.store.write(file, there | {"was": sorted([*versions(there)[1:], *versions(click)], key=lambda go: go["at"], reverse=True)})
+
+
+def versions(click: dict[str, Any]) -> list[dict[str, Any]]:
+    """A saved go, then each older one it took the place of."""
+    older = click.get("was")
+    top = {key: value for key, value in click.items() if key != "was"}
+    return [top, *(go for go in older if asks.sound(go, CLICK | {"at": (int, float)}))] if isinstance(older, list) else [click]
+
+
+def counts(click: dict[str, Any]) -> dict[str, Any]:
+    """The newest version of a saved go, less those the transcript proves no person typed. The older ones stay under it."""
+    found = versions(click)
+    while len(found) > 1 and found[0].get("source", "click") != "click" and no_person_sent(Path(str(found[0].get("transcript"))), found[0].get("start", 0), str(found[0].get("text")), hide):
+        found.pop(0)
+    return found[0] | ({"was": found[1:]} if found[1:] else {})
+
+
+def log_end(engine: Engine, click: dict[str, Any]) -> str:
+    try:
+        log_go(engine, "taken back", counts(click))
+    except asks.UNREADABLE as failed:
+        return f"The log can't say that the go for `{hide(line_of(click))}` was taken back: {failed!r}. Tell the person."
+    return ""
 
 
 def names_of(click: dict[str, Any]) -> list[str]:
@@ -571,20 +702,29 @@ def using(engine: Engine, clicks: list[dict[str, Any]]) -> Iterator[None]:
     """Marks each click as used before the act. They count again only where the act fails."""
     folder, moved = Path(engine.store.root), []
     try:
-        for click in clicks:
-            path = folder / file_of(click["kind"], click["ref"])
-            used = path.with_name(f"used-{path.name}")
-            try:
-                os.rename(path, used)
-            except FileNotFoundError:
-                raise ToolError(f"The click on {click['ref']} was used already. Open the box again.") from None
-            moved.append((path, used))
+        with goes_lock(engine):
+            faults = settle_locked(engine)  # a no can come between the look at the go and here
+            for click in clicks:
+                path, used = folder / file_of(click["kind"], click["ref"]), used_of(engine, click["kind"], click["ref"])
+                try:
+                    os.rename(path, used)
+                except FileNotFoundError:
+                    raise ToolError(f"The click on {click['ref']} was used already or taken back. Open the box again.") from None
+                moved.append((path, used))
+        for fault in faults:
+            print(f"workshop: {fault}", file=sys.stderr)
         yield
     except Exception:
         for path, used in moved:
             with suppress(FileNotFoundError):  # the person took it back meanwhile
                 used.unlink() if path.exists() else os.rename(used, path)
+        for fault in settle_aside(engine):  # a no that came during the act holds it again
+            print(f"workshop: {fault}", file=sys.stderr)
         raise
+    with goes_lock(engine):
+        if nos := aside(engine):  # this go is the newer one, so no older one on the item comes back
+            done = [(click["kind"], click["ref"]) for click in clicks]
+            save_aside(engine, {name: no | {"goes": [go for go in no["goes"] if (go["kind"], go["ref"]) not in done]} for name, no in nos.items()})
     for click, (_, used) in zip(clicks, moved):
         log_go(engine, "used", click)
         used.unlink(missing_ok=True)

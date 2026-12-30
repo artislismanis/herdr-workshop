@@ -87,6 +87,19 @@ With no unused go, `wait 5 minutes` often gets no reply. It gets one where decis
 - An option of a gate can hold such a word, as in `#12 do not split it`. That still picks the option, where the message holds that option alone. `42 do not split it` picks it too, and ends every unused go first.
 - A go that was used already stays used. The reply says so where you name its item or its decision.
 
+### Who a no has to come from
+
+A no counts only when you send it. A schedule, a task notice or another session can send the same words. Those end nothing.
+
+The transcript doesn't have the message yet while the hook runs. The hook takes the goes back at once, and no command can use one. At the next command, message or tick, workshop reads who sent it:
+
+- You did: the goes have ended, and the log gets its `taken back` line.
+- A schedule, a task notice or another session did: the goes count again.
+- The transcript doesn't have it yet: the go can't be used yet. The Principal can run its command again in a minute.
+- The transcript doesn't say who did: the goes have ended. A line can have no mark, or one workshop doesn't know. Claude Code can join it to another message. The transcript can also be missing or broken.
+
+A go you type later still counts, whoever sent the no. Where the hook stops halfway through a no, workshop treats that no as one on every unused go.
+
 ### A no in a change
 
 A line of a change after `send back` can hold a word such as `not`, as in `port:80 not 443`. It stays part of the change.
@@ -128,6 +141,17 @@ The go is for the PR you name. In a stack, each layer below needs its own go or 
 
 A new commit ends the go, a conflict fix by workshop too. An update that workshop made from the base doesn't, where its files are those of a clean merge. A new typed go lifts an earlier `workshop merge-cancel`. To end a merge that waits for its checks, use `merge-cancel`, as `no #12` takes back an unused go alone.
 
+### A merge you type after an update from the base
+
+The tick can bring the branch up to date before the Principal uses your go. A second check that said `safe` before then still counts, as your go does.
+
+The command of the Principal saves your merge. The merge goes in by itself once the checks of the updated commit pass:
+
+- An empty or short list of checks never counts as passed.
+- Workshop marks a draft ready once those checks pass. The merge then waits for the checks this starts.
+- No new second check starts while the merge waits.
+- A failed check ends the merge. You get a notice.
+
 ### What proves you typed it
 
 Claude Code marks each message in the transcript of the chat with who sent it. The command reads what came after the hook ran. It needs the same words there, in a message with the mark of a person. A scheduled prompt, a task notice, a helper or another session has another mark or none. Where the proof is missing, the command refuses. For a queue or a gate, it says to open the question box. For a merge, type the go again or press `M`.
@@ -135,6 +159,8 @@ Claude Code marks each message in the transcript of the chat with who sent it. T
 Claude Code puts tags round a paste of four lines or more. It does the same from about 800 letters. Workshop saves nothing from a message with those tags. A shorter paste has no mark, so it counts if every word of the message is part of a go.
 
 A message you type while the Principal works counts too. Claude Code can join two waiting messages into one. The transcript then doesn't say who sent each part. A go in a joined message doesn't count. The reply asks you to type it again by itself.
+
+A schedule can send the same words as your go. Your go still counts.
 
 The Principal is refused writes to the saved go and to the transcript. It is refused `workshop typed-go` too, which is the command of the hook. [Limits of the guard](without_me.md#limits-of-the-guard) says what gets past that.
 
@@ -144,7 +170,7 @@ The Principal chat alone has the hook. A chat keeps the hooks it opened with. Af
 
 ### The log of each go
 
-Workshop writes a `go_ended` line to `events.jsonl` for each go it used or took back. The line has the command, your words and `typed` or `click`. Workshop hides tokens in your words, and the line stays on this machine. At a gate, `typed` is also the source in [the decision log](audit.md#who-gave-the-answer) and in `answers.jsonl`. This counts the goes by source:
+Workshop writes a `go_ended` line to `events.jsonl` for each go it used or took back. For a no, it does so once it knows that [the no counts](#who-a-no-has-to-come-from). The line has the command, your words and `typed` or `click`. Workshop hides tokens in your words, and the line stays on this machine. At a gate, `typed` is also the source in [the decision log](audit.md#who-gave-the-answer) and in `answers.jsonl`. This counts the goes by source:
 
 ```bash
 jq -rs 'map(select(.type == "go_ended")) | group_by([.how, .source]) | .[] | "\(.[0].how) \(.[0].source) \(length)"' ~/.local/state/workshop/events.jsonl
