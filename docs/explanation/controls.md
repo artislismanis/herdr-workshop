@@ -134,7 +134,7 @@ The throttle holds new work and new steps near your Claude limits. It also holds
 
 A run that can't go on stops and waits. Rules and the Operator retry some stops first. You can drop a stopped run. A label holds back a work item that keeps failing.
 
-Each hour, workshop ends a stopped or waiting run whose work item is closed. It removes the worktree and keeps the branch. [Some things keep both](../../plugins/workshop/workshop/features/leftovers.md#what-keeps-a-worktree), such as an open PR.
+Each hour, workshop ends a stopped or waiting run whose work item is closed. It removes the worktree and keeps the branch. [Some things keep both](../../plugins/workshop/workshop/features/leftovers.md#what-keeps-a-worktree), such as an open PR. It also removes [a merged worktree that stayed](../../plugins/workshop/workshop/features/leftovers.md#merged-worktrees-that-stayed). That run does not end.
 
 ## Audit trail
 

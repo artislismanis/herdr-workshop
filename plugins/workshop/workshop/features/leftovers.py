@@ -1,4 +1,4 @@
-"""Once an hour, ends each stopped run whose work item is closed, and clears its worktree and the test copies of agents that have ended. leftovers.md has the rules."""
+"""Once an hour, ends each stopped run whose work item is closed, and clears its worktree, those of merged runs and the test copies of agents that have ended. leftovers.md has the rules."""
 
 import json
 import os
@@ -60,7 +60,7 @@ def copy_command(engine: Engine, cfg: dict[str, Any], argv: list[str], locked: C
 
 
 def consult(engine: Engine, cfg: dict[str, Any]) -> dict[str, Any]:
-    """The look, outside the lock as it reads work items. It clears the test copies, and returns the runs whose work item is closed. Only a run or a copy that still has its folder costs a read."""
+    """The look, outside the lock as it reads work items. It clears the test copies, and returns as `closed` the runs whose work item is closed or that are owed a removal. Only a run or a copy that still has its folder costs a read."""
     if not cfg.get("repos") or engine.clock() - engine.store.read(STATE).get("looked", 0) < EVERY or engine.store.across_held():
         return {}
     looked = engine.clock()
@@ -79,7 +79,7 @@ def consult(engine: Engine, cfg: dict[str, Any]) -> dict[str, Any]:
                 engine.store.note(repo, key, "check_failed", reason=f"leftovers: {failed}")
         return asked[repo, key]
 
-    over = [[run.repo, run.key] for run in runs.values() if run.stands != "working" and run.worktree and Path(run.worktree).is_dir() and closed(run.repo, run.key)]
+    over = [[run.repo, run.key] for run in runs.values() if run.worktree and Path(run.worktree).is_dir() and (engine.removal_owed(run) or run.stands != "working" and closed(run.repo, run.key))]
     stays = {}
     for copy in sorted(copies().glob("*")):
         try:
