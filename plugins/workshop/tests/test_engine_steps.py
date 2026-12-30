@@ -563,7 +563,7 @@ class Standards(Case):
         run = self.start()
         run = self.finish_agent(run, "ws-fd420d-de-1", "tasks", "VERDICT: READY\n")
         self.assertIn(str(self.kept() / "standards.md"), self.tools.prompts[-1][1])
-        self.assertEqual(self.snapshot(), "Standards from `.workshop/standards.md` at `origin/main`.\n\n- `T1` Ours.\n")
+        self.assertEqual(self.snapshot(), "Standards from `.workshop/standards.md` at `refs/remotes/origin/main`.\n\n- `T1` Ours.\n")
         (self.kept() / "standards.md").write_text("Anything goes.")  # an agent's edit to the copy doesn't last
         run = self.finish_agent(run, run.step_agent, "build")
         self.assertIn(str(self.kept() / "standards.md"), self.tools.prompts[-1][1])
@@ -594,7 +594,7 @@ class Standards(Case):
         (Path(run.worktree) / "REVIEW.md").write_text("## High risk\n\n- Anything goes.\n")  # the run's branch
         run = self.finish_agent(run, "ws-fd420d-de-1", "tasks", "VERDICT: READY\n")
         self.assertIn(str(self.kept() / "rubric.md"), self.tools.prompts[-1][1])
-        self.assertEqual((self.kept() / "rubric.md").read_text(encoding="utf-8"), "High-risk rubric from `REVIEW.md` at `origin/main`.\n\n- Theirs.\n")
+        self.assertEqual((self.kept() / "rubric.md").read_text(encoding="utf-8"), "High-risk rubric from `REVIEW.md` at `refs/remotes/origin/main`.\n\n- Theirs.\n")
 
     def test_a_repos_own_security_step_gets_its_method_and_the_rules_from_its_settings(self):
         prompts = self.root / "prompts"

@@ -14,7 +14,7 @@ from .scanners import Missing
 from .shell import write_private
 from .sources import owner
 from .store import Run
-from .tools import SHARED_SETTINGS, SKIP_EXCLUDES, Shadowed, protected_edits
+from .tools import SHARED_SETTINGS, SKIP_EXCLUDES, Shadowed, protected_edits, tracking_ref
 
 
 class Safety:
@@ -189,7 +189,7 @@ class Safety:
         found = {where: hooks for where, text in found.items() if text is not None and (hooks := hooks_of(text))}
         if not found:
             return {}
-        refs = [self.tools.fork_point(work, run.base), f"origin/{run.base}", *([f"origin/{run.branch}"] if run.on_a_pr else [])]
+        refs = [self.tools.fork_point(work, run.base), tracking_ref(run.base), *([tracking_ref(run.branch)] if run.on_a_pr else [])]
         # The main checkout's covers an ignored file that a new worktree gets a copy of.
         texts = [self.tools.read_file(repo / SHARED_SETTINGS), *(self.tools.file_at(work, ref, SHARED_SETTINGS) for ref in refs)]
         trusted = {hooks_of(text) for text in texts if text is not None}

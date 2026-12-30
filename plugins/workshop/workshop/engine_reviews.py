@@ -414,7 +414,7 @@ class Reviews:
     def _push_reply(self, run: Run, work: Path) -> None:
         """Pushes a reply's fixes before it ends, where nothing has them wait for your go. Always a plain push, so git refuses one that would lose a commit."""
         run.push_waits = ""
-        self._stop_look_alikes(run)  # ahead of the count below, which a tag makes 0
+        self._stop_look_alikes(run)
         try:
             changed = bool(self.tools.changes(work) or self.tools.unpushed(work, run.branch))
         except STOPS:  # not known, which must not read as none
@@ -473,7 +473,7 @@ class Reviews:
         """
         if not run.replying or run.stands != "finished":
             raise KeyError(f"{run.key} has no replies waiting")
-        self._look_alikes(run)  # or the count below is 0, and a reply says fixed for a commit that never left
+        self._look_alikes(run)
         work = Path(run.worktree)
         try:
             self._stop_off_branch(run, work)

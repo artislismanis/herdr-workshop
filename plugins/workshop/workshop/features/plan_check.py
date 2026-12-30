@@ -13,6 +13,7 @@ from .. import pack
 from ..engine_base import NAMED, NAMED_PART, NEW, SHELL, _within, bare, delivers, files_of, shared, unmarked
 from ..events import NAME, STOPS, Event, Field
 from ..store import Run, stamp
+from ..tools import tracking_ref
 
 HEADING = re.compile(r" {0,3}#{1,6}\s(.*)")
 FENCE = re.compile(r" {0,3}(`{3,}(?=[^`]*$)|~{3,})(.*)")
@@ -263,7 +264,7 @@ def changed(work: Path, base: str, ref: str = "HEAD", tree: str = "", since: str
     """
     deadline = time.monotonic() + pack.SECONDS
     tip = pack.Tree(work, tree or ref, (), deadline)
-    old = pack.Tree(work, since or tip.git("merge-base", f"origin/{base}", ref).strip(), (), deadline)
+    old = pack.Tree(work, since or tip.git("merge-base", tracking_ref(base), ref).strip(), (), deadline)
     said = tip.git("diff", "--raw", "-z", "-M", "--no-ext-diff", old.tree, tip.tree).split("\0")[:-1]
     found: set[str] = set()
     at = 0

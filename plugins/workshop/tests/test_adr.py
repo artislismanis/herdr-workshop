@@ -373,7 +373,7 @@ class InTheEngine(unittest.TestCase):
         self.assertNotIn("GLOSSARY", off)
         self.assertTrue(on.startswith(off.rstrip()))
         self.assertIn("`docs/adr/0001-a.md`: Keep widgets in one file. Paths: src/widgets.py, docs/, *.toml", on)
-        self.assertIn("git show origin/main:<file>", on)
+        self.assertIn("git show refs/remotes/origin/main:<file>", on)
         self.assertNotIn("Consequences", on[len(off.rstrip()):])
         self.assertEqual((files / "glossary.md").read_text(), TERM)
 
