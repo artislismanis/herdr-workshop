@@ -616,7 +616,7 @@ class FakeTools:
         return "Title"
 
     def no_merge_commit(self, url, branch):
-        return ""
+        return Tools().no_merge_commit(url, branch)
 
     def contains(self, work, commit):
         return self.ancestor and commit not in self.absent

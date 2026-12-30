@@ -217,7 +217,14 @@ class Merges(World):
                 self.assertEqual(self.admins, [admin])
 
     def test_no_trial_starts_where_github_would_refuse_its_merge(self):
-        for why, change in (("the repo allows no merge commits", lambda: setattr(self.tools, "no_merge_commit", lambda pr, base: "the repo allows no merge commits")), ("asks for an approval", self.asks_approval)):
+        rules, base = "/rules/branches/main?per_page=100", "/branches/main"
+        for why, change in (
+            ("the repo allows no merge commits", lambda: self.allows.update(mergeCommitAllowed={"mergeCommitAllowed": False})),
+            ("the rules of main allow no merge commits", lambda: self.allows.update({rules: [{"type": "required_linear_history"}]})),
+            ("the rules of main allow no merge commits", lambda: self.allows.update({rules: [{"type": "pull_request", "parameters": {"allowed_merge_methods": ["squash", "rebase"]}}]})),
+            ("the protection of main allows no merge commits", lambda: self.allows.update({base: {"protected": True, "protection": {"enabled": True}}, f"{base}/protection": {"required_linear_history": {"enabled": True}}})),
+            ("asks for an approval", self.asks_approval),
+        ):
             with self.subTest(why):
                 self.doCleanups()
                 self.setUp()
@@ -226,8 +233,14 @@ class Merges(World):
                 with mock.patch("workshop.without_me.cell_now", side_effect=lambda engine, cfg, name, items, began: "M-medium" if "DE-102" in str(items) else "S-low"), mock.patch("workshop.merging.review_hold", return_value=""):
                     self.tick()
                     self.tick()
-                self.assertEqual((self.opened, [pr for pr, *_ in self.merged]), ([], [url(1)]))
-                self.assertEqual(len([one for one in self.reasons() if why in one]), 1)
+                    self.assertEqual((self.opened, self.merged), ([], [(url(1), self.prs[url(1)]["head"], "")]))
+                    self.assertEqual(len([one for one in self.reasons() if why in one]), 1)
+                    if change != self.asks_approval:  # there the second PR waits for you
+                        self.prs[url(2)]["checks"] = GREEN
+                        self.now += 600
+                        self.tick()
+                        self.tick()
+                        self.assertEqual((self.opened, [(pr, subject) for pr, _, subject in self.merged]), ([], [(url(1), ""), (url(2), "")]))
 
     def asks_approval(self):
         self.tools.asks_review = True

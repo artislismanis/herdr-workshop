@@ -61,6 +61,14 @@ class World(test_merge_by_tick.Lands):
         for name, fake in (reads | self.never).items():
             setattr(self.tools, name, fake)
         self.prs, self.opened, self.admins = {}, [], []
+        self.allows = {  # what gh says of merges into main, by the end of each call
+            "mergeCommitAllowed": {"mergeCommitAllowed": True},
+            "/rules/branches/main?per_page=100": [],
+            "/branches/main": {"protected": False, "protection": {"enabled": False, "required_status_checks": {"enforcement_level": "off", "contexts": [], "checks": []}}},
+        }
+        asked = mock.patch("workshop.tools.run_json", side_effect=lambda *args, **how: next(answer for end, answer in self.allows.items() if args[-1].endswith(end)))
+        asked.start()
+        self.addCleanup(asked.stop)
         self.engine.store.path("repo", "DE-1").unlink()
 
     def tearDown(self):
