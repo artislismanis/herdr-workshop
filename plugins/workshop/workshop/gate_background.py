@@ -107,6 +107,17 @@ def grouped(lines: list[str], known: Iterable[str] = ()) -> list[list[str]]:
     return found
 
 
+def marks_apart(groups: list[list[str]]) -> list[list[str]]:
+    """The groups, split by line where a "none" line would hide marks."""
+    found = []
+    for group in groups:
+        body = below(group)
+        words = [BULLET.sub("", line, count=1).strip(" -*+.").lower() for line in body]
+        hides = set(words) - {""} and set(words) <= {"", *NO_STEPS} and any(not said and is_step(line) for line, said in zip(body, words))
+        found += [group[: len(group) - len(body) + 1], *([line] for line in body[1:])] if hides else [group]
+    return found
+
+
 def step_text(lines: list[str]) -> str:
     code = fenced(lines)
     said = [line for number, line in enumerate(lines) if not fence_line(code, number) and (number in code or not table_rule(line))]
@@ -171,10 +182,10 @@ def release_steps(run: Run, folder: Path) -> list[str]:
     known, still = {line.strip() for line in ours}, {line.strip() for line in theirs}
     passed = VERDICT.findall(read(folder / "live-check.md"))[-1:] == ["PASS"]
     left, ran = [], False
-    for group in grouped(ours):
+    for group in marks_apart(grouped(ours)):
         if passed and LIVE_CHECK.match(group[0]) and group[0].strip() not in still:
             ran = True
-            left += grouped(group[1:])
+            left += marks_apart(grouped(group[1:]))
         else:
             left.append(group)
     steps = stepped(left)
@@ -183,7 +194,7 @@ def release_steps(run: Run, folder: Path) -> list[str]:
     had = [(at, group) for place, group in zip(places(left), left) for at in (place, ())]
     told = {(at, step_body(group)) for at, group in had}
     lined = {(at, line.strip()) for at, group in had for line in group}
-    rest = grouped(theirs, known)
+    rest = marks_apart(grouped(theirs, known))
     under = dict(zip(map(id, rest), places(rest)))
 
     def new(group: list[str]) -> bool:
