@@ -70,6 +70,8 @@ TITLE = "{hostname}: {workspace}"  # herdr's default ui.window_title
 TAB = "herdr"  # what to name herdr's Windows Terminal tab, so a click finds it for sure
 BOARD = "workshop"  # the workspace a click goes to when the toast's own one can't be told apart
 PLACES: dict[str, str] = {}  # a shown toast's id to the workspace a click on it goes to
+PLAIN = re.compile(r"[A-Za-z0-9.-]+")
+LEFT_OUT = (("/", "a URL or a path, so give the host name alone"), ("*", "a wildcard, so give each host by name"), (":", "a port or a colon, so leave it off"), ("_", "it has an underscore"))
 
 
 def token() -> str:
@@ -78,7 +80,7 @@ def token() -> str:
 
 def quoted(names: list[str]) -> str:
     """The hosts as PowerShell array items, plain names only, as they're pasted into the listener."""
-    return ", ".join(f"'{n}'" for n in names if re.fullmatch(r"[A-Za-z0-9.-]+", n))
+    return ", ".join(f"'{n}'" for n in names if PLAIN.fullmatch(n))
 
 
 def listening() -> bool:
@@ -275,6 +277,11 @@ def setup(asked: list[str]) -> int:
         (CONFIG / "distro").write_text(os.environ["WSL_DISTRO_NAME"])
     # Windows checks links against these before opening them, so nothing in WSL can make it open anything else.
     (CONFIG / "hosts").write_text(quoted(allowed))
+    saved = [name for name in allowed if PLAIN.fullmatch(name)]
+    for name in allowed:
+        if name not in saved:
+            why = next((why for mark, why in LEFT_OUT if mark in name), "only letters, digits, dots and hyphens are allowed" if name else "it is empty")
+            print(f"Left out {name!r}: {why}.", file=sys.stderr)
     UNIT.parent.mkdir(parents=True, exist_ok=True)
     UNIT.write_text(f"[Unit]\nDescription=win-bridge: toasts and links on Windows\n\n[Service]\nEnvironment=WIN_BRIDGE_PORT={PORT}\nExecStart={Path(__file__).resolve()} serve\nRestart=on-failure\n\n[Install]\nWantedBy=default.target\n")
     subprocess.run(["systemctl", "--user", "daemon-reload"], check=True)
@@ -284,7 +291,7 @@ def setup(asked: list[str]) -> int:
     if answer(PORT, tries=30) == 403:
         print(f"Port {PORT} is taken by another distro's win-bridge: all WSL distros share one network. Run setup again without WIN_BRIDGE_PORT and it picks a free one.")
         return 1
-    print(f"On, port {PORT}. Links open on: {', '.join(allowed)}.")
+    print(f"On, port {PORT}. Links open on: {', '.join(saved) or 'none'}.")
     steps = [("In Windows PowerShell: links and toasts",
               "Paste this, no admin needed. It fetches the listener and its click handler, then runs the listener now and at every sign-in, with no window:\n\n" + WINDOWS.replace("@NAME@", os.environ.get("WSL_DISTRO_NAME") or f"port-{PORT}").replace("@PORT@", str(PORT)).replace("@TOKEN@", token()))]
     if name := os.environ.get("WSL_DISTRO_NAME", ""):
