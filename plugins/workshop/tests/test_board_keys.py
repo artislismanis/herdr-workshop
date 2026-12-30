@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from workshop import board as boards  # noqa: E402
 from workshop.backlog import SNAPSHOT  # noqa: E402
 from workshop.board import BACKLOG, DELIVERY, MESSAGE_SECONDS, NOTE_ROWS, NOW, OPERATE, RELEASE_WAIT, REVIEW, WHEEL, Ask, Board  # noqa: E402
-from workshop.boardview import backlog, waiting, columns, deliveries, drill, refs  # noqa: E402
+from workshop.boardview import backlog, waiting, columns, deliveries, drill, ordinal, refs  # noqa: E402
 from workshop.engine import APPROVALS, Engine  # noqa: E402
 from workshop.engine_base import BASES, MERGED_PRS  # noqa: E402
 from workshop.features import merge_clash  # noqa: E402
@@ -57,7 +57,7 @@ class Backlog(unittest.TestCase):
             for skipped in ({}, {"r/1160": "blocked by another work item " * 10}):
                 with self.subTest(width=width, skipped=bool(skipped)):
                     row = self.listed(items, width, skipped)[1]
-                    self.assertRegex(row, r"^ 1  r/1160  A long.*…  M  medium$")
+                    self.assertRegex(row, r"^ 1st  r/1160  A long.*…  M  medium$")
                     self.assertLess(columns(row), width)
                     self.assertEqual("  skipped" in row, bool(skipped))
 
@@ -82,12 +82,20 @@ class Backlog(unittest.TestCase):
         snapshot = {"repos": {"a": {"error": "", "items": [item("10"), item("9"), item("2", priority=True), item("1"), item("3")]}, "b": {"error": "", "items": [item("8", priority=True), item("7")]}}}
         place = lambda repo, key: queue[repo].index(key) if key in queue[repo] else len(queue[repo])  # noqa: E731
         rows = [line.split()[:2] for line in texts(backlog(snapshot, {}, lambda repo, key: False, WIDE, place)) if "/" in line]
-        self.assertEqual(rows, [[str(n), work_item] for n, work_item in enumerate(("a/2", "b/8", "a/3", "a/1", "a/10", "a/9", "b/7"), 1)])
+        self.assertEqual(rows, [["1st", "a/2"], ["2nd", "b/8"], ["3rd", "a/3"], ["4th", "a/1"], ["5th", "a/10"], ["6th", "a/9"], ["7th", "b/7"]])
 
     def test_a_filter_keeps_a_queued_work_items_number(self):
         items = [{"key": key, "title": f"title {key}", "column": "queued"} for key in ("1", "2", "3")]
         lines = self.listed(items, keep="title 3")
-        self.assertEqual((lines[0].strip("─ "), lines[1].split()[:2]), ("Next, in order 1", ["3", "r/3"]))
+        self.assertEqual((lines[0].strip("─ "), lines[1].split()[:2]), ("Next, in order 1", ["3rd", "r/3"]))
+
+    def test_a_place_never_reads_as_the_number_of_a_decision(self):
+        self.assertEqual([ordinal(n) for n in (0, 1, 2, 3, 4, 11, 12, 13, 21, 22, 103, 111)], ["", "1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st", "22nd", "103rd", "111th"])
+        items = [{"key": key, "title": f"title {key}", "column": "queued"} for key in ("1", "2")]
+        for width in (WIDE, 56):
+            rows = [row for row in self.listed(items, width, decisions={"r/2": 42}) if "r/" in row]
+            self.assertEqual([row[:12] for row in rows], ["     1st  r/", " 42  2nd  r/"])
+            self.assertLess(max(map(columns, rows)), width)
 
     def test_a_work_item_in_a_talk_that_was_skipped_says_both(self):
         text = joined(backlog(self.snapshot, {"r/3": "held"}, lambda repo, key: False, WIDE, preparing={"r/3": run("prep-3", preparing=True, your_turn=True)}))
@@ -165,7 +173,7 @@ class Keys(unittest.TestCase):
             self.store.save(run(key, pane=f"w{key}:p1"))
             self.store.event(run(key), "claimed", override=False, restart=False)
         self.tools = mock.Mock()
-        engine = mock.Mock(store=self.store, tools=self.tools, **{"queue_place.return_value": 0, "reviewable.return_value": False, "review_ready.return_value": False, "delivered.return_value": False, "handover.return_value": "", "budget.return_value": None})
+        engine = mock.Mock(store=self.store, tools=self.tools, **{"clock.return_value": 1000.0, "queue_place.return_value": 0, "reviewable.return_value": False, "review_ready.return_value": False, "delivered.return_value": False, "handover.return_value": "", "budget.return_value": None})
         engine.throttle.hold_new.return_value = ""
         engine.throttle.pace.return_value = {"5h": (10, 3600)}
         engine.choices = lambda found: Engine.choices(engine, found)
@@ -1933,7 +1941,7 @@ class Keys(unittest.TestCase):
         self.question()
         self.board.press(ord("a"))
         card = self.board.note(80)
-        self.assertTrue(card[0].text.startswith("─ r/1 "))
+        self.assertTrue(card[0].text.startswith("─ Decision 1 r/1 "), card[0].text)
         self.assertEqual(next(line for line in card if "It's done" in line.text).style, "")
 
     def test_no_workspace_means_no_g(self):

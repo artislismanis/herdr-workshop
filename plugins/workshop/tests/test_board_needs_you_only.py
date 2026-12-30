@@ -6,9 +6,9 @@ import re
 import unittest
 from unittest import mock
 
-from board_acceptance_world import DELIVERY, HOUR, NOW, OPERATE, REVIEW, WIDTH, World, url
+from board_acceptance_world import BACKLOG, DELIVERY, HOUR, NOW, OPERATE, REVIEW, WIDTH, World, joined_note, url
 from test_board_needs_you_acceptance import Everything
-from workshop.engine_base import BASES, CANCELLED, DROPPED, TICK_MERGES, MERGING, VERDICTS, commit_key, pr_key
+from workshop.engine_base import BASES, CANCELLED, DROPPED, TICK_MERGES, MERGES, MERGING, VERDICTS, commit_key, pr_key
 
 LANDS = '[operator]\nact = ["merge-finished", "merge"]\n[repos.r.without_me]\nmerge = ["S-low"]\n'
 LISTS = {"Now": NOW, "Delivery": DELIVERY, "Review": REVIEW, "Operate": OPERATE}
@@ -47,6 +47,54 @@ class SameNumbers(Everything, Numbered):
         self.add("999", stands="stop", reason="Another stop.")
         self.log("999", "stop", 0)
         self.assertEqual({thing: number for thing, number in self.numbers(self.look(), NOW).items() if thing != "r/999"}, now, "each keeps its number")
+
+
+class OneNumber(Numbered):
+    def test_the_card_of_a_row_has_its_number(self):
+        self.add("1", stands="stop", reason="The tests fail.")
+        self.add("2", stands="wait", reason="Pick one.")
+        self.pr(9, mine=True, state="approved")
+        rows = self.numbers(self.look(), NOW)
+        for ref, key in ((("r", "1"), "a"), (("r", "2"), "a"), (("#pr", url(9)), "M")):
+            board = self.board()
+            self.listing(board, NOW)
+            board.picked = ref
+            board.press(ord(key), WIDTH)
+            self.assertRegex(joined_note(board), rf"^─* ?Decision {rows[self.who(ref)]} ", ref)
+        board = self.board()
+        board.press(ord("D"), WIDTH)
+        [number] = [number for thing, number in rows.items() if board.asking.key == thing]
+        self.assertIn(f"{number}  ", joined_note(board).splitlines()[1])
+
+    def test_a_card_for_a_run_that_is_not_on_the_list_has_no_number(self):
+        self.add("1", stands="stop", reason="The tests fail.")
+        board = self.look()
+        board.decisions = []
+        self.assertEqual([card.decision for card in board.answers(board.runs[0])], [0])
+
+    def test_a_row_whose_keys_act_on_another_run_has_the_number_of_what_waits(self):
+        fix = self.add("ci-7", stands="wait", reason="Which way for CI?", fixing=True, pr=url(7))
+        self.add("reply-7", stands="stop", reason="The reply broke.", replying=True, pr=url(7))
+        self.pr(7, mine=True, state="open")
+        (self.store.files(fix) / MERGES).write_text(url(8) + "\n", encoding="utf-8")
+        self.store.write(MERGING, {url(8): {"run": "r/ci-7"}})
+        [one] = self.decisions()
+        self.assertEqual(one["ref"], "r/reply-7")
+        board = self.look()
+        self.assertEqual([*self.numbers(board, NOW).values()], [one["number"]])
+        board.picked = ("#pr", url(7))
+        board.press(ord("a"), WIDTH)
+        self.assertEqual((board.asking.key, board.asking.decision), ("r/ci-7", 0))
+        self.assertNotIn("Decision", joined_note(board))
+
+    def test_the_backlog_gives_a_talk_its_number_and_no_place_reads_as_one(self):
+        self.work_item("5")
+        for key in ("6", "7"):
+            self.work_item(key, "queued")
+        self.add("prep-5", stands="working", preparing=True, your_turn=True)
+        [one] = self.decisions()
+        rows = {line.text.split("r/")[1][0]: line.text.split("r/")[0].split() for line in self.listing(self.look(), BACKLOG) if " r/" in line.text}
+        self.assertEqual(rows, {"5": [str(one["number"])], "6": ["1st"], "7": ["2nd"]})
 
 
 class Folded(Numbered):

@@ -22,13 +22,13 @@ A stop can have more than one question. They come in order, each with its option
 
 It comes in this order:
 
-1. The question. A line by it has the `<repo>/<key>`, a reference in brackets and a place such as `2 of 3`.
+1. The question. A line by it has the `<repo>/<key>`, a reference in brackets, a place such as `2 of 3` and the title.
 2. Why it matters, with what waits on it.
 3. The background. At a gate the risk is next, where [workshop finds one](question_guard.md#the-risk-at-a-gate). The box can have another risk than the list. Then comes each release step.
 4. The options. Each is one line that says what it does and what it costs.
 5. The recommendation, where there is a reason for one.
 
-All that comes from the question to the options has 60 words at most. The number from the list counts too, and so does the line with the reference. So do lines that a box alone has there, such as a recommendation that names no option. The release steps don't.
+All that comes from the question to the options has 60 words at most. The number from the list counts too, and so does the line with the reference. So do lines that a box alone has there, such as a recommendation that names no option. The release steps don't. Nor do the title and the `decision 42` in the first line of a box.
 
 A gate box can add [two lines of its own](question_guard.md#the-pick-in-a-gate-box). Those two are free of the 60 words. The board and `workshop needs-you` have neither.
 
@@ -66,9 +66,9 @@ A row under `On hold` or `Merging by itself` asks nothing. Its detail has no que
 
 ## Two runs on one PR
 
-The keys on a PR act on one run. A fix, reply or review comes before the work item. You see the question of that run and never of another. The list has the number of that same question.
+The keys on a PR act on one run. A fix, reply or review comes before the work item. You see the question of that run and never of another. The row has the number of that same question.
 
-That run can have no question. You then see its state without options, and the list has no number. This happens in two cases:
+That run can have no question. You then see its state without options. The row still has the number of the decision that waits on that PR. This happens in two cases:
 
 - The run is at work. No keys show.
 - The run is a fix, and you gave your go on the PRs it lists. `a` still opens its card. The keys show at the top.

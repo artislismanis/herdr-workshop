@@ -98,6 +98,7 @@ class Ask(NamedTuple):
     background: tuple[str, ...] = ()  # the lines of `context` that a report or workshop adds at a gate, which hold no merge
     says: tuple[str, ...] = ()  # each option as one line, with what it does and what it costs. The label stays what is typed and sent
     short: Any = None  # the short text the board shows in place of the question, the context and the labels
+    decision: int = 0  # its number on the list as the card was drawn
 
 def numbered(asking: Ask) -> list[int]:
     """The number each row of a card shows and is picked by."""

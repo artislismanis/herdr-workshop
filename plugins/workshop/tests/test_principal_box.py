@@ -38,8 +38,13 @@ ADDED = ("To ask for a change, type Send back:", PICK)  # the lines of a gate bo
 NO_ANSWER = "The user did not answer this question. Make a reasonable assumption and carry on, but tell the user what assumption you made."  # from Claude Code 2.1.358
 
 
+def untitled(line):
+    """The line with the reference, less the number of the decision and the title, which count towards no limit."""
+    return re.sub(r"^(\s*\S+ \[[0-9a-f]{8}\](?: \d+ of \d+)?)(?:, decision \d+)?(?:: .*)?$", r"\1", line)
+
+
 def short_text(lines):
-    return [line for line in lines.splitlines() if not line.startswith(ADDED)]
+    return [untitled(line) for line in lines.splitlines() if not line.startswith(ADDED)]
 
 
 class Source(WorkItems):
@@ -365,7 +370,7 @@ class Gates(Box):
             self.assertEqual((sent, "Open a question box" in err), ([], True), (way, err))
         self.save("9", stands="working")
         box = self.told("Settle r/1?", "Go")
-        self.assertRegex(box[0], r"^r/1 \[[0-9a-f]{8}\]\nAccept the plan\?\nWhy it matters: r/2 waits on this\.\nRisk: high\.\nTo ask for a change, type Send back: and then the change\.\nClaude's pick, not checked by workshop: Accept it, as it fits$")
+        self.assertRegex(box[0], rf"^r/1 \[[0-9a-f]{{8}}\], decision {number}\nAccept the plan\?\nWhy it matters: r/2 waits on this\.\nRisk: high\.\nTo ask for a change, type Send back: and then the change\.\nClaude's pick, not checked by workshop: Accept it, as it fits$")
         for way in (("approve", "1"), ("approve", "1", "Accept it"), ("decide", number, "yes")):
             self.assertIn("`workshop approve r/1`", self.click(box, "Accept it"))
             for other in (("send-to", "1", "no"), ("send-to", "1", "plan", "no")):
@@ -576,7 +581,7 @@ class Gates(Box):
         words = "Add a table. Clean, but slower."
         self.assertEqual(self.settle("send-to", "1", words)[0], [("reject", words)])
         self.gate(f"plan asks: {TWO}{TWO.replace('table?', 'name?')}")
-        self.assertEqual([text.splitlines()[0].partition("] ")[2] for text, _ in self.all_told("r/1", "Go")], ["1 of 2", "2 of 2"])
+        self.assertEqual([re.sub(r", decision \d+$", "", text.splitlines()[0].partition("] ")[2]) for text, _ in self.all_told("r/1", "Go")], ["1 of 2", "2 of 2"])
 
     def test_a_click_on_the_option_the_plan_is_built_on_starts_the_build(self):
         built = TWO.replace("Recommendation", "Built on: 2\nRecommendation")
@@ -722,11 +727,36 @@ class Gates(Box):
                 self.assertIn("only a click", self.settle("approve", "1")[1])
             with self.subTest(what=what, when="after the click"):
                 self.report(shown)
+                boxes = self.all_told("r/1", "Go")  # its number is new, as another reader can have seen `later`
                 self.assertEqual(self.ask(*boxes), "")
-                self.assertIn("is saved", self.answer(picked))
+                self.assertIn("is saved", self.answer({text: "Use the old one" for text, _ in boxes}))
                 self.report(later)
                 sent, err = self.settle("send-to", "1", "Use the old one. Quick, but mixed.")
                 self.assertEqual((sent, "has changed since" in err), ([], True), err)
+
+    def test_the_box_has_the_number_and_the_title_and_neither_changes_which_gate_it_is_about(self):
+        token = "ghp_" + "a1B2" * 9
+        self.gate()
+        (self.store.files(self.store.find("r/1")) / "work-item.md").write_text(f"# 1: Move s/2 and r/9 off {token} for\u200b good\n", encoding="utf-8")
+        box = self.told("r/1", "Go")
+        [one] = [one for one in self.listed() if one["ref"] == "r/1"]
+        self.assertRegex(box[0], rf"^r/1 \[\w{{8}}\], decision {one['number']}: Move s/2 and r/9 off ")
+        self.assertNotIn(token, box[0])
+        self.assertNotIn("\u200b", box[0])
+        self.assertIn("`workshop approve r/1`", self.click(box, "Accept it"))
+
+    def test_a_box_with_an_old_number_is_refused_with_the_right_lines(self):
+        self.gate()
+        old = self.told("r/1", "Go")
+        (self.store.files(self.store.find("r/1")) / "work-item.md").write_text("# 1: Another title\n", encoding="utf-8")
+        self.assertIn("Refused: the box must say", self.ask(old))
+        new = self.told("r/1", "Go")
+        self.assertRegex(new[0], r"^r/1 \[\w{8}\], decision \d+: Another title\n")
+        self.assertNotIn(new[0].splitlines()[0], old[0])
+        self.assertEqual(self.ask(new), "")
+
+    def test_the_box_of_a_work_item_off_the_list_has_its_title_and_no_number(self):
+        self.assertRegex(self.work_item()[0], r"^r/7 \[\w{8}\]: Fix it\n")
 
     def test_a_work_item_that_joins_the_wait_leaves_the_click_good(self):
         self.gate()

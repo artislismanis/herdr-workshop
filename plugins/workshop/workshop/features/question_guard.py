@@ -152,17 +152,26 @@ def gate_row(engine: Engine, run: Run) -> asks.Found:
 
 def listed_row(engine: Engine, cfg: dict[str, Any], kind: str, ref: str) -> asks.Found | None:
     """The decision as `needs-you` lists it, so the box says the same."""
-    return next((one for one in asks.listing(engine, cfg) if (one.kind, one.ref) == (kind, ref)), None)
+    return next((one for one in asks.listing(engine, cfg) if one.ref == ref and (one.waits_at_gate if kind == "gate" else one.kind == kind)), None)
+
+
+def risk_in(facts: dict[str, Any]) -> str:
+    """The risk that `gate_facts` read: one of RISKS, `not rated` or why it isn't known."""
+    return facts["rated"].partition(".")[0].removeprefix("Risk: ")
+
+
+def rated_as(listed: asks.Found, facts: dict[str, str]) -> bool:
+    return short.known(facts["rated"]) in short.facts(listed.why_now)
 
 
 def queue_row(engine: Engine, cfg: dict[str, Any], ref: str, facts: dict[str, str]) -> asks.Found:
     """The question on the list, where its title and rating still hold, as the click is tied to those. Any other work item is read now."""
     listed, ask = listed_row(engine, cfg, "queue", ref), f"Queue {facts['title']}?"
-    if listed and listed.ask == ask and short.known(facts["rated"]) in short.facts(listed.why_now):
+    if listed and listed.ask == ask and rated_as(listed, facts):
         return listed
     name, _, key = ref.partition("/")
     why = [facts["rated"], f"Waits on: {waits_on(cfg, name, key)}.", f"Clashes with: {clashes(engine, cfg, name, key)}."]
-    return asks.Found(f"{asks.QUEUE_ROW}{ref}", "queue", ask, ref=ref, why_now=why)
+    return asks.Found(f"{asks.QUEUE_ROW}{ref}", "queue", ask, ref=ref, why_now=why, title=facts["title"].removeprefix(f"{ref}: "))
 
 
 def gate_cards(one: asks.Found) -> list[asks.Found]:
@@ -254,7 +263,7 @@ def check_work_item(engine: Engine, cfg: dict[str, Any], ref: str, questions: li
     facts = work_item_facts(engine, cfg, ref)
     one = queue_row(engine, cfg, ref, facts)
     [part] = one.shorts
-    lines = [one.label(), part.ask, *part.below()]
+    lines = [one.titled(numbered=True), part.ask, *part.below()]
     options = [(f"Queue {ref}", asks.SAYS["Queue it"]), (NOT_NOW, LATER)]
     room = short.LIMIT - sum(len(line.split()) for line in lines[1:])
     if len(questions) > 1 or lacks(questions[0], lines, options, room):
@@ -266,11 +275,11 @@ def check_gate(engine: Engine, cfg: dict[str, Any], ref: str, questions: list[di
     run = engine.store.find(ref)
     one = listed_row(engine, cfg, "gate", asks.name(run)) or gate_row(engine, run)  # a gate the list leaves out is read by itself
     facts = gate_facts(engine, cfg, run, one)
-    risk = facts["rated"].partition(".")[0].removeprefix("Risk: ")
+    risk = risk_in(facts)
     one = replace(one, risk=risk) if risk in RISKS else one  # whatever the run saved, as the click is tied to this one: question_guard.md
     cards = gate_cards(one)
     if not 0 < len(cards) <= 4 or not all(card.options for card in cards):
-        return f"\n{one.label()}\nA box can't hold this gate, as its card gives it {len(cards)} questions or no option. Talk it through with `workshop talk {ref}`.", [], 0
+        return f"\n{one.titled(numbered=True)}\nA box can't hold this gate, as its card gives it {len(cards)} questions or no option. Talk it through with `workshop talk {ref}`.", [], 0
     merges = any(command == "merge-listed" for card in one.cards for _, command, _ in card.options)
     texts, judged = [], []
     for card, part in zip(cards, one.shorts):
@@ -279,7 +288,7 @@ def check_gate(engine: Engine, cfg: dict[str, Any], ref: str, questions: list[di
         judged.append((marked, [] if marked else [*(label for label, _ in shown), NOT_NOW]))
         typed = [f"Type it to pick it: {label}{': ' * bool(beside)}{beside}" for label, beside in shown[4:]]  # a question takes four options
         advice = part.advice() if part.picked not in [number for number, *_ in card.options[:4]] else part.after
-        texts.append(([one.label(part.place), part.ask, *part.below(), *advice, *([short.NO_MERGE] if merges else []), *typed, TYPE_BACK], shown[:4]))
+        texts.append(([one.titled(part.place, numbered=True), part.ask, *part.below(), *advice, *([short.NO_MERGE] if merges else []), *typed, TYPE_BACK], shown[:4]))
     wrong = len(questions) != len(cards)
     for question, (lines, options), (marked, labels) in zip(questions, texts, judged):
         rest = without_pick(question, labels) if labels else question
@@ -294,7 +303,7 @@ def check_suggestion(engine: Engine, cfg: dict[str, Any], number: str, questions
     if not one:
         return f"\nDecision {number} is no suggestion on the list. `workshop needs-you` lists what waits now.", [], 0
     [part] = one.shorts
-    lines = [one.label(), part.ask, *part.below()]
+    lines = [one.titled(numbered=True), part.ask, *part.below()]
     options = [(f"Add suggestion {number}", part.options[0][1]), (f"Leave suggestion {number}", part.options[1][1]), (NOT_NOW, LATER)]
     if len(questions) > 1 or lacks(questions[0], lines, options):
         return should_say(lines, options), [], 0
