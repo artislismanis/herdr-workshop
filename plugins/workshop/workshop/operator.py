@@ -150,8 +150,8 @@ def at_cap(run: Run) -> bool:
 
 
 def yours(engine: Engine, run: Run) -> bool:
-    """Whether only you may set this stop going: a decision about it is open, or it is high-risk at the cap."""
-    if run.stands not in ("stop", "wait"):
+    """Whether only you may set this run going: a decision about it is open, or it is high-risk at the cap."""
+    if run.stands == "working":  # a named run at work still gets its conflict agent: features/hold.md
         return False
     if set_aside(engine, run):
         return True
