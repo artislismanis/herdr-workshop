@@ -665,6 +665,24 @@ class LimitedStart(Review):
                     (review,) = self.reviews()
                     self.assertEqual(self.marks()[0], review.key)
 
+    def test_a_refused_second_ai_review_and_a_refused_second_check_are_both_tried_again(self):
+        self.draft()
+        with self.reading(Limited("used up")):
+            self.tick()
+        self.tick()
+        self.assertEqual(len(self.reviews()), 1)
+
+        self.doCleanups()
+        self.setUp()
+        self.cfg["repos"]["repo"]["second_check"] = ["medium"]
+        run = self.draft(wants=False)
+        run.cell, run.pushed, self.tools.heads = "S-medium", "one", ["one"]
+        self.engine.save(run)
+        with mock.patch("workshop.features.second_check.begin_check", side_effect=Limited("used up")):
+            self.tick()
+        self.tick()
+        self.assertEqual(len([r for r in self.engine.store.all() if r.check_of]), 1)
+
     def test_another_failure_keeps_the_mark_sends_one_notice_and_is_not_tried_again(self):
         self.draft()
         notes = self.said()[0]

@@ -11,6 +11,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from random import Random
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -23,7 +24,8 @@ from workshop.launch import begin  # noqa: E402
 from workshop.features import focus, merge_by_tick, note, second_check, trial  # noqa: E402
 from workshop.features import hold as hold_run  # noqa: E402
 from workshop.merging import hold, merge, merge_listed  # noqa: E402
-from workshop.shell import ToolError  # noqa: E402
+from workshop.engine import Stop  # noqa: E402
+from workshop.shell import Limited, Offline, ToolError  # noqa: E402
 from workshop.sources import CheckSource  # noqa: E402
 from workshop.tick import start_reviews, warm_watched  # noqa: E402
 from fakes import old_order, Case, to_draft  # noqa: E402
@@ -106,6 +108,69 @@ class Checks(Case):
 
     def kinds(self, kind):
         return [e for e in self.engine.store.history() if e.get("held_as", e["type"]) == kind]
+
+
+class RefusedStart(Checks):
+    def start_tick(self, failed=None):
+        if failed is None:
+            return self.tick()
+        with mock.patch("workshop.features.second_check.begin_check", side_effect=failed):
+            self.tick()
+
+    def notices(self):
+        return [title for title in self.tools.notes if "didn't start" in title]
+
+    def test_the_limit_is_said_once_a_commit_and_holds_its_merge(self):
+        self.delivery()
+        for _ in range(3):
+            self.start_tick(Limited("used up"))
+        self.assertEqual((len(self.notices()), len(self.kinds("check_failed"))), (1, 1))
+        self.assertTrue(self.held())
+
+    def test_a_later_commit_that_is_refused_gets_its_own_notice(self):
+        run = self.delivery()
+        self.start_tick(Limited("used up"))
+        run = self.run_()
+        run.pushed, self.tools.heads = "two", ["two"]
+        self.engine.save(run)
+        self.start_tick(Limited("used up"))
+        self.assertEqual(len(self.notices()), 2)
+
+    def test_a_limit_wrapped_in_another_error_is_tried_again(self):
+        def wrapped(*args):
+            raise Stop("no work item") from Limited("used up")
+
+        self.delivery()
+        self.start_tick(wrapped)
+        self.start_tick()
+        self.assertEqual(len(self.checks()), 1)
+
+    def test_any_other_failure_is_not_tried_again(self):
+        self.delivery()
+        self.start_tick(Offline("no network"))
+        self.start_tick()
+        self.assertEqual((self.checks(), self.run_().check_tried, len(self.notices())), ([], "one", 1))
+
+    def test_any_run_of_ticks_says_each_refused_commit_once_and_tries_no_other_failure_again(self):
+        random = Random(1709)
+        for case in range(25):
+            with self.subTest(case):
+                self.setUp()
+                self.delivery()
+                head, commit, refused, tried = "one", 0, set(), set()
+                for _ in range(8):
+                    if random.random() < 0.25:
+                        commit += 1
+                        head = f"commit{commit}"
+                        run = self.run_()
+                        run.pushed, self.tools.heads = head, [head]
+                        self.engine.save(run)
+                    other = random.random() < 0.25
+                    self.start_tick(Offline("no network") if other else Limited("used up"))
+                    if head not in tried:
+                        (tried if other else refused).add(head)
+                    self.assertEqual(self.run_().check_tried == head, head in tried)
+                    self.assertEqual(len(self.notices()), len(refused) + len(tried))
 
 
 class Settings(Checks):

@@ -84,6 +84,12 @@ Workshop writes these lines from the files in the folder of the run. They go int
 - `Release step` is one step to do by hand, at a `release` gate alone. The steps in `build.md` come first, then any that only `release.md` has. Each row of a table there is a step of its own. Workshop gives a heading a line of its own only where a step sits under it. A live check that passed is left out, unless `release.md` lists it. A step written right after or under that check stays.
 - `Release steps` says why `build.md` gives no step, or gives the path of a file that can't be read. Steps can still be left to do.
 
+Workshop leaves out a step of `release.md` that repeats one in `build.md`. A repeat has the same words under the same headings. A step with no heading in `release.md` needs the same words alone.
+
+The headings must match in their words, whatever their level. A bare `#` doesn't count as one. Nor does `## More release steps`, which workshop writes.
+
+A new step brings its headings with it, even ones listed before.
+
 Each release step is there in full. Workshop hides each token. A private key with no end line hides the lines after it too, and a line then says so.
 
 Workshop doesn't merge a PR by itself while an open decision names it. A name in the background doesn't count.
