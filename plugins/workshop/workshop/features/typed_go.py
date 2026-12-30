@@ -382,7 +382,7 @@ def heard(engine: Engine, cfg: dict[str, Any], event: dict[str, Any]) -> list[st
     repos = {name.casefold() for name in cfg["repos"]}
     now = Now(engine, cfg)
     backs = [one for one in message.backs if one.decision or one.said or one.repo.casefold() in repos]  # else words such as `and/or`
-    said = [*question_guard.settle_aside(engine), *taken_back(now, backs, bool(message.loose) and not names_all(message.loose, repos), event, text)]
+    said, unsaved = taken_back(now, message.goes, backs, bool(message.loose) and not names_all(message.loose, repos), event, text)
     if not any(one.act != "option" or now.at_gate(one) for one in message.goes):  # talk of an item, or no item at all
         return said
     if message.lost:
@@ -406,9 +406,12 @@ def heard(engine: Engine, cfg: dict[str, Any], event: dict[str, Any]) -> list[st
         return [*said, *wrong]
     for file, click in found.items():
         try:
+            if unsaved:
+                raise unsaved
             said.append(keep(engine, event, text, file, click))
         except OSError as failed:
             said.append(f"Nothing was saved for {click['ref']}, as the go can't be written: {failed}. Open the question box instead.")
+            said += question_guard.end_go(engine, click["kind"], click["ref"])  # the person can have changed their mind with this one
     return said
 
 
@@ -417,12 +420,15 @@ def keep(engine: Engine, event: dict[str, Any], text: str, file: str, click: dic
     path, start = chat_of(event)
     go = hashlib.sha256("\n".join([str(event.get("session_id")), str(event.get("prompt_id") or start), text, file]).encode()).hexdigest()[:24]
     question_guard.goes_folder(engine)
-    if read_state(engine.store, f"{question_guard.GOES}/used-{Path(file).name}").get("go") == go or any(e.get("go") == go for e in used_goes(engine)):
-        return f"Nothing was saved, as that go for {click['ref']} was used already. To give it again, the person types it in their next turn."
-    was = question_guard.kept(engine, click["kind"], click["ref"])
-    if was.get("go") != go or not click.items() <= was.items():
-        older = [one for one in question_guard.versions(was) if one and one.get("go") != go]  # they count again where no person typed this one
-        engine.store.write(file, click | {"at": engine.clock(), "question": "", "source": TYPED, "go": go, "text": hide(text), "transcript": str(path), "start": start} | ({"was": older} if older else {}))
+    with question_guard.goes_lock(engine):
+        if read_state(engine.store, f"{question_guard.GOES}/used-{Path(file).name}").get("go") == go or any(e.get("go") == go for e in used_goes(engine)):
+            return f"Nothing was saved, as that go for {click['ref']} was used already. To give it again, the person types it in their next turn."
+        for fault in question_guard.settle_locked(engine):
+            print(f"workshop: {fault}", file=sys.stderr)
+        was = question_guard.in_place(engine, click["kind"], click["ref"])
+        if was.get("go") != go or not click.items() <= was.items():
+            older = [one for one in question_guard.versions(was) if one and one.get("go") != go]  # they count again where no person typed this one
+            engine.store.write(file, click | {"at": engine.clock(), "question": "", "source": TYPED, "go": go, "text": hide(text), "transcript": str(path), "start": start} | ({"was": older} if older else {}))
     line = f"Run `{question_guard.line_of(click)}` now."
     if "decision" in click:  # the title goes last, as anyone can write it
         risk = f" Its risk is {hide(question_guard.risk_in(click))}." if click["kind"] == "gate" else ""
@@ -431,9 +437,12 @@ def keep(engine: Engine, event: dict[str, Any], text: str, file: str, click: dic
 
 
 def chat_of(event: dict[str, Any]) -> tuple[Path, int]:
-    """The transcript, and how long it is as the hook runs."""
+    """The transcript, and how long it is as the hook runs. One that can't be read counts as none."""
     path = Path(str(event.get("transcript_path") or ""))
-    return path, path.stat().st_size if path.is_file() else 0
+    try:
+        return path, path.stat().st_size if path.is_file() else 0
+    except OSError:
+        return Path(), 0
 
 
 def used_goes(engine: Engine) -> list[dict[str, Any]]:
@@ -498,27 +507,34 @@ def saved_goes(engine: Engine) -> Saved:
     return Saved(clicks, [*dict.fromkeys(faults)], hidden)
 
 
-def taken_back(now: Now, backs: list[Go], every: bool, event: dict[str, Any], text: str) -> list[str]:
-    """What a no did, once the transcript is there to say who typed it. Without one, its goes end now."""
-    if not (backs or every):
-        return []
+def taken_back(now: Now, goes: list[Go], backs: list[Go], every: bool, event: dict[str, Any], text: str) -> tuple[list[str], OSError | None]:
+    """What a no did, once the transcript is there to say who typed it. Without one, its goes end now. A message with a go or a no is saved too, so who_sent() can tell messages with the same words apart. Gives the error where it isn't."""
+    if not (goes or backs or every):
+        return question_guard.settled(now.engine), None
     with suppress(OSError):  # it clears out old goes alone, and saved_goes() has each error that hides one
         question_guard.goes_folder(now.engine)
-    path, start = chat_of(event)
-    name = hashlib.sha256("\n".join([str(event.get("session_id")), str(event.get("prompt_id")), str(start), text]).encode()).hexdigest()[:24]
-    with question_guard.goes_lock(now.engine):
-        said = end_named(now, backs, every, name, {"transcript": str(path), "start": start, "text": hide(text)})
-    return said if path.is_file() else [*said, *question_guard.settle_aside(now.engine)]
+    with question_guard.tried_lock(now.engine) as unsaved:
+        said = [] if unsaved else question_guard.settled(now.engine, question_guard.settle_locked)
+        path, start = chat_of(event)  # after that look, so no line it saw is taken for the one of this message
+        name = hashlib.sha256("\n".join([str(event.get("session_id")), str(event.get("prompt_id")), str(start), text]).encode()).hexdigest()[:24]
+        no = {"transcript": str(path), "start": start, "text": hide(text), "at": now.engine.clock(), "goes": []}
+        if backs or every:
+            said += end_named(now, backs, every, name, no, unsaved)
+        elif not unsaved:
+            try:
+                question_guard.save_aside(now.engine, question_guard.aside(now.engine) | {name: no})
+            except OSError as failed:
+                unsaved = failed
+    return said if path.is_file() else [*said, *question_guard.settled(now.engine)], unsaved
 
 
-def end_named(now: Now, backs: list[Go], every: bool, name: str, no: dict[str, Any]) -> list[str]:
-    """Sets aside each go that a no reaches. Every go is first, and those it doesn't name come out again, so a hook that dies here leaves none in place: typed_go.md."""
+def end_named(now: Now, backs: list[Go], every: bool, name: str, no: dict[str, Any], unsaved: OSError | None) -> list[str]:
+    """Sets aside each go that a no reaches. Every go is first, and those it doesn't name come out again, so a hook that dies here leaves none in place: typed_go.md. With `unsaved`, or where the list can't be saved, each one ends now."""
     clicks, said, hidden = saved_goes(now.engine)
     before = question_guard.all_aside(question_guard.aside(now.engine))  # by an earlier message, which can turn out to be no person's
     clicks += [click for click in before if click not in clicks]
-    unsaved = None
     try:
-        if clicks:
+        if not unsaved:
             question_guard.save_aside(now.engine, question_guard.aside(now.engine) | {name: no | {"goes": clicks}})
     except OSError as fault:
         unsaved = fault
@@ -533,14 +549,18 @@ def end_named(now: Now, backs: list[Go], every: bool, name: str, no: dict[str, A
     if not unsaved and len(ours) < len(clicks):
         with suppress(OSError):  # then every go stays aside, which is safe
             question_guard.save_aside(now.engine, question_guard.aside(now.engine) | {name: no | {"goes": ours}})
-    ends = [(Ended(click, False, stays(click, unsaved)) if unsaved else Ended(click, True)) if click in before else end(now.engine, click) for click in ours]
+    ends = [Ended(click, True) if click in before and not unsaved else end(now.engine, click) for click in ours]
     if unsaved:  # so they end now, whoever typed it
+        faults = question_guard.drop_aside(now.engine, [(click["kind"], click["ref"]) for click in ours if click in before])
+        left = question_guard.all_aside(question_guard.aside(now.engine))
+        ends = [one._replace(back=one.click not in left, fault=" ".join(faults) if one.click in left else "") if one.click in before and not one.fault else one for one in ends]
+        said += [] if any(one.fault for one in ends) else faults
         for one in ends:
             with suppress(OSError):  # end() has said so
                 question_guard.used_of(now.engine, one.click["kind"], one.click["ref"]).unlink(missing_ok=True)
         said += filter(None, (question_guard.log_end(now.engine, one.click) for one in ends if one.back))
     unsure = UNSURE if not unsaved and any(one.back for one in ends) and Path(no["transcript"]).is_file() else ""
-    said += [one.fault for one in ends if one.fault]
+    said += dict.fromkeys(one.fault for one in ends if one.fault)
     try:
         for one in each or named_by(now, clicks, backs):
             ours = [other for other in ends if its_go(now, one, other.click)]
@@ -601,7 +621,7 @@ def command(engine: Engine, cfg: dict[str, Any], argv: list[str], locked: Callab
     try:
         said = heard(engine, cfg, fields(json.loads(sys.stdin.read() or "{}")))
     except (*STOPS, TypeError, AttributeError) as failed:
-        said = [f"No typed go was saved, as the message can't be read: {failed}."]
+        said = [f"No typed go was saved, as the message can't be read: {failed}. If it takes a go back, that go can still count. Don't run its command then, and tell the person."]
     if said:
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": "\n".join(said)}}))
 
@@ -634,7 +654,7 @@ def unproven(engine: Engine, click: dict[str, Any]) -> str:
 
 def merges(engine: Engine, cfg: dict[str, Any], url: str, act: Callable[..., None]) -> None:
     """Runs a merge, on the typed goes for the PR and each layer below that GitHub merges with it. `act` takes the target of the go."""
-    if engine.person or not (any(question_guard.goes_folder(engine).glob("merge-*.json")) or question_guard.aside(engine)):
+    if engine.person or not (any(question_guard.goes_folder(engine).glob("merge-*.json")) or question_guard.all_aside(question_guard.aside(engine))):
         return act()
     name, goes, bad = repo_of(cfg, url)[0], {}, ""
     for layer in rules.merged_together(engine, own_link(engine, cfg, url)):

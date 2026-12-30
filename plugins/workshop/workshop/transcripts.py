@@ -8,7 +8,7 @@ import sys
 from collections.abc import Callable, Iterator
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from .shell import COMMAND
 from .throttle import LENGTHS, clock_time, within
@@ -348,30 +348,37 @@ def typed_after(path: Path, start: int) -> list[str]:
     return [said for entry in entries(path, ('"human"',), start) if (said := _typed(entry))]
 
 
-def no_person_sent(path: Path, start: int, text: str, shown: Callable[[str], str]) -> bool | None:
-    """Whether the transcript proves that no person sent the message with this text, after this many bytes. None where its line isn't there yet. Anything it can't tell is False: features/typed_go.md. `shown` is what `text` went through."""
+class Sent(NamedTuple):
+    at: int  # where its line starts, in bytes
+    alone: bool  # whether the line holds that text and no more
+    nobody: bool  # whether its marks prove that no person sent it
+
+
+def sent(path: Path, start: int, text: str, shown: Callable[[str], str]) -> list[Sent] | None:
+    """Each line with this text after this many bytes of the transcript. None where that part can't be read whole. `shown` is what `text` went through."""
     try:
         with path.open("rb") as chat:
             whole = chat.seek(0, os.SEEK_END) >= start
             chat.seek(start)
             left = chat.read()
     except OSError:
-        return False
+        return None
     if not whole or left and not left.endswith(b"\n"):
-        return False
-    found = None
-    for line in filter(None, left.decode("utf-8", errors="replace").split("\n")):
+        return None
+    found, after = [], start
+    for line in left.split(b"\n"):
+        at, after = after, after + len(line) + 1
+        if not line:
+            continue
         try:
-            entry = fields(json.loads(line))
+            entry = fields(json.loads(line.decode("utf-8", errors="replace")))
         except ValueError:
-            return False
+            return None
         said, origin = _message(entry)
         if entry.get("isCompactSummary") or f"\n{text}\n" not in f"\n{(said := shown(said))}\n":
             continue
         scheduled = origin is None and (entry.get("promptSource"), entry.get("turnOrigin")) == ("system", "scheduled")
-        if said != text or not (scheduled or fields(origin).get("kind") in NO_PERSON):
-            return False
-        found = True
+        found.append(Sent(at, said == text, said == text and (scheduled or fields(origin).get("kind") in NO_PERSON)))
     return found
 
 

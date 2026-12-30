@@ -1,0 +1,231 @@
+"""The last word of the person holds where two messages have the same words, a write or the lock fails, or two processes act at once. features/typed_go.md, "Taking a go back"."""
+
+import isolation  # noqa: F401
+import fcntl
+import os
+import sys
+import threading
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import test_typed_go as typed  # noqa: E402
+from workshop.features import question_guard, typed_go  # noqa: E402
+from workshop.store import Store  # noqa: E402
+
+WRITE, UNLINK = Store.write, Path.unlink
+QUEUED = "Queued r/7."
+
+
+def scheduled(text):
+    return typed.user(text, None) | {"isMeta": True, "promptSource": "system", "turnOrigin": "scheduled"}
+
+
+def full(store, name, data):
+    if name.startswith("agent-settings/"):
+        raise OSError(28, "No space left on device")
+    return WRITE(store, name, data)
+
+
+def full_disk():
+    return mock.patch.object(Store, "write", full)
+
+
+def no_lock():
+    return mock.patch.object(question_guard.fcntl, "flock", side_effect=OSError(37, "No locks available"))
+
+
+class Prompts(typed.Typed):
+    def hears(self, *texts):
+        """The hook on each prompt, whose lines come later."""
+        said = []
+        for text in texts:
+            self.turn += 1
+            self.now += 1
+            said.append(self.heard(text))
+        return "\n".join(said)
+
+    def tick(self):
+        engine = self.engine()
+        engine.clock = lambda: self.now
+        typed_go.tick_ended(engine, {})
+
+
+class SameWords(Prompts):
+    def test_a_no_with_the_words_of_two_schedules_leaves_the_go_once_both_have_a_line(self):
+        self.type("queue #7")
+        self.hears("stop", "stop")
+        self.write(scheduled("stop"))
+        self.assertNotEqual(self.queue(), QUEUED)
+        self.write(scheduled("stop"))
+        self.assertEqual(self.queue(), QUEUED)
+
+    def test_a_message_that_ended_no_go_is_still_waited_for(self):
+        self.hears("stop")
+        self.type("queue #7")
+        self.hears("stop")
+        self.write(scheduled("stop"))  # of the first
+        self.assertNotEqual(self.queue(), QUEUED)
+        self.write(typed.user("stop"))
+        self.assertNotEqual(self.queue(), QUEUED)
+
+    def test_a_line_that_comes_after_its_no_was_settled_clears_no_later_one(self):
+        self.type("queue #7")
+        self.hears("stop", "stop")
+        self.write(typed.user("stop"))
+        self.assertNotEqual(self.queue(), QUEUED)  # both end here, and the line of the schedule is still to come
+        self.type("queue #7")
+        self.hears("stop")
+        self.write(scheduled("stop"))
+        self.assertNotEqual(self.queue(), QUEUED)
+
+    def test_a_go_with_the_words_of_a_schedule_keeps_its_place_over_an_older_one(self):
+        self.gate()
+        self.type("approve #1")
+        self.hears("send back #1: split it", "send back #1: split it")
+        self.write(scheduled("send back #1: split it"))
+        self.assertNotEqual(self.run_main("approve", "1")[0], 0)
+        self.write(typed.mid_turn("send back #1: split it"))
+        self.assertEqual(self.run_main("send-to", "1", "split it")[0], 0)
+
+
+class Fails(Prompts):
+    def test_a_no_ends_its_go_without_the_lock_or_a_write(self):
+        for what, fails in (("no lock", no_lock), ("a full disk", full_disk)):
+            for no in ("wait with #7", "stop"):
+                with self.subTest(what, no=no):
+                    self.type("queue #7")
+                    with fails():
+                        said = self.type(no)
+                    self.assertIn("Taken back: the go for `workshop queue r/7`", said)
+                    self.assertNotEqual(self.queue(), QUEUED)
+
+    def test_a_no_ends_a_go_that_an_earlier_one_set_aside(self):
+        for what, fails in (("no lock", no_lock), ("a full disk", full_disk)):
+            with self.subTest(what):
+                self.type("queue #7")
+                self.hears("wait with #7")
+                with fails():
+                    said = self.type("please don't queue #7")
+                self.assertIn("Taken back: the go for `workshop queue r/7`", said)
+                self.write(scheduled("wait with #7"))
+                self.assertNotEqual(self.queue(), QUEUED)
+
+    def test_the_reply_says_which_go_can_still_count(self):
+        def stuck(path, missing_ok=False):
+            if path.name == Path(question_guard.ASIDE).name:
+                raise PermissionError(13, "Permission denied")
+            return UNLINK(path, missing_ok=missing_ok)
+
+        self.type("queue #7")
+        self.hears("wait with #7")
+        with full_disk(), mock.patch.object(Path, "unlink", stuck):
+            said = self.type("please don't queue #7")
+        self.assertIn("can still count", said)
+        self.assertNotIn("Taken back", said)
+        self.assertNotIn("in use", said)
+
+    def test_not_now_in_the_box_ends_the_go(self):
+        for what, fails in (("no lock", no_lock), ("a full disk", full_disk)):
+            for waits in (False, True):
+                with self.subTest(what, waits=waits):
+                    self.gate()
+                    self.type("approve #1\nqueue #7")
+                    if waits:
+                        self.hears("wait with #1 and #7")
+                    self.assertEqual(self.ask(box := self.box()), "")
+                    with fails():
+                        self.assertIn("Nothing was saved", self.answer({box[0]: "Not now"}))
+                    if waits:
+                        self.write(scheduled("wait with #1 and #7"))
+                    self.assertNotEqual(self.run_main("approve", "1")[0], 0)
+
+    def test_an_answer_that_cannot_be_saved_ends_the_one_before_it(self):
+        for what, fails in (("no lock", no_lock), ("a full disk", full_disk)):
+            for how in ("click", "typed"):
+                with self.subTest(what, how=how):
+                    self.gate()
+                    self.type("approve #1")
+                    self.assertEqual(self.ask(box := self.box()), "")
+                    with fails():
+                        said = self.hook("PostToolUse", **self.call, tool_response={"answers": {box[0]: "Send back: split it"}})[2] if how == "click" else self.type("send back #1: split it")
+                    self.assertIn("Nothing was saved for r/1", said)
+                    self.assertNotEqual(self.run_main("approve", "1")[0], 0)
+
+    def test_a_command_that_acted_is_done_where_the_list_cannot_be_saved(self):
+        self.type("queue #7")
+        self.hears("wait with #7")
+        self.type("queue #7")
+        with full_disk():
+            self.assertEqual(self.queue(), QUEUED)
+        self.write(scheduled("wait with #7"))
+        self.source.held = ["size-l", "risk-high"]
+        self.assertNotEqual(self.queue(), QUEUED)
+        self.assertEqual(len(self.ended()), 1)
+
+
+class AtOnce(Prompts):
+    def held(self):
+        """Whether some process has the lock."""
+        with (self.store.root / "agent-settings" / "goes.lock").open("a") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return True
+        return False
+
+    def test_an_answer_saved_as_an_older_go_comes_back_is_kept(self):
+        """The tick is about to write the older go as the answer of the person comes in."""
+        for how in ("click", "typed"):
+            with self.subTest(how):
+                self.gate()
+                self.assertEqual(self.ask(box := self.box()), "")
+                self.type("approve #1")
+                self.hears("wait with #1")
+                self.write(scheduled("wait with #1"))
+                self.turn += 1
+                self.now += 1
+                answers = threading.Thread(target=self.answer if how == "click" else self.heard, args=({box[0]: "Send back: split it"} if how == "click" else "send back #1: split it",))
+                started = []
+
+                def write(store, name, data):
+                    if name == question_guard.file_of("gate", "r/1") and not started:
+                        started.append(answers.start())
+                        answers.join(1)  # with the lock it ends after this write
+                    return WRITE(store, name, data)
+
+                with mock.patch.object(Store, "write", write):
+                    self.tick()
+                    answers.join()
+                self.write(typed.user("send back #1: split it"))
+                self.assertEqual(len(started), 1)
+                self.assertNotEqual(self.run_main("approve", "1")[0], 0)
+                self.assertEqual(self.run_main("send-to", "1", "split it")[0], 0)
+
+    def test_each_change_of_a_saved_go_holds_the_lock(self):
+        held, rename = [], os.rename
+
+        def write(store, name, data):
+            if name.startswith(f"{question_guard.GOES}/") and "/asked-" not in name:
+                held.append(self.held())
+            return WRITE(store, name, data)
+
+        def renames(*paths):
+            if question_guard.GOES in str(paths[0]):
+                held.append(self.held())
+            return rename(*paths)
+
+        with mock.patch.object(Store, "write", write), mock.patch.object(question_guard.os, "rename", renames):
+            self.gate()
+            self.click(self.box(), "Accept it")
+            self.type("send back #1: split it")
+            with mock.patch.object(self.source, "move", side_effect=typed.ToolError("no such move")):
+                self.type("queue #7")
+                self.queue()  # it fails, so its go is put back
+        self.assertEqual(held, [True] * 5)
+
+
+if __name__ == "__main__":
+    unittest.main()

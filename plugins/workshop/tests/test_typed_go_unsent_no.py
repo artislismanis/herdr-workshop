@@ -114,7 +114,7 @@ class AMerge(typed.Merged):
         self.engine.store.write(MERGING, {typed.URL: {"approved": "a1", "from": "a1", "since": 0.0, "run": ""}})
         self.type()
         self.sends("wait with #9", scheduled)
-        with mock.patch.object(question_guard, "no_person_sent", return_value=None):
+        with mock.patch.object(question_guard, "sent", return_value=[]):
             cancel(self.engine, self.cfg(None), typed.URL)
         self.refuses()
         self.assertEqual(self.ended(), ["taken back"])
@@ -227,10 +227,11 @@ class WhoSentIt(Prompts):
                 with self.subTest(step, stays=stays):
                     self.type("queue #7\nqueue #8")
                     self.turn += 1
+                    text = f"wait with #7 and #8{'!' * self.turn}"  # words of its own, as the first no never gets a line
                     with mock.patch.object(typed_go, step, side_effect=KeyboardInterrupt), contextlib.suppress(KeyboardInterrupt):
-                        self.heard("wait with #7 and #8")
+                        self.heard(text)
                     if line:
-                        self.write(line("wait with #7 and #8"))
+                        self.write(line(text))
                     self.assertEqual((self.counts(), self.queue("8") == "Queued r/8."), (stays, stays))
                     self.source.held = ["size-l", "risk-high"]
                     self.type("stop")
@@ -299,7 +300,7 @@ class AnyOrder(Prompts):
             waits, ended, plays = [], False, []
             for at in range(rolls.randint(1, 6)):
                 person = rolls.random() < 0.25
-                text = f"{rolls.choice(('wait with #7', 'stop', 'please hold it'))}{'!' * at}"
+                text = f"{rolls.choice(('wait with #7', 'stop', 'please hold it'))}{'!' * rolls.randint(0, 1)}"  # often the same words twice
                 self.turn += 1
                 self.heard(text)
                 waits.append(rolls.choice([*(PERSON if person else NOBODY).values()])(text))

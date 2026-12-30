@@ -98,6 +98,8 @@ The transcript doesn't have the message yet while the hook runs. The hook takes 
 - The transcript doesn't have it yet: the go can't be used yet. The Principal can run its command again in a minute.
 - The transcript doesn't say who did: the goes have ended. A line can have no mark, or one workshop doesn't know. Claude Code can join it to another message. The transcript can also be missing or broken.
 
+You and a schedule can both send `stop`. One line in the transcript doesn't say whose it is. The goes that a `stop` took back stay blocked until the transcript has both. Where one message never gets a line, they stay blocked for a day at most. You can type the go again.
+
 A go you type later still counts, whoever sent the no. Where the hook stops halfway through a no, workshop treats that no as one on every unused go.
 
 ### A no in a change
@@ -106,12 +108,14 @@ A line of a change after `send back` can hold a word such as `not`, as in `port:
 
 A later line that is a go or a no alone is different, such as `approve 43`, `no 42` or `stop`. Workshop then saves nothing and ends no go. Send that line in a message of its own.
 
-### A no where workshop can't read its own files
+### Where workshop can't read or save its own files
 
 The reply says which of these happened:
 
 - Workshop can't read a saved go. It can be the go you named. Any no takes it back. Where workshop can't delete it, it can still count.
 - Workshop can't list the saved goes. They stay, and each can still count.
+- Workshop can't save its list of messages or lock its saved goes. A no then ends its goes, whoever sent it. Goes that an earlier message set aside can end with them.
+- Workshop can't save a new go or click. The older one on that item ends too, in case you changed your mind.
 - Workshop can't read the list of decisions or an entry in it. It then can't match `42` to a go. `no 42` ends every unused go.
 
 ### A `#` number has to fit one repo

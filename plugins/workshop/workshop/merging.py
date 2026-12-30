@@ -1406,12 +1406,12 @@ def cancel(engine: Engine, cfg: dict[str, Any], url: str) -> str:
     if not (entry or in_trial):
         raise ToolError(f"{url} has no merge waiting.")
     forget_drop(engine, url)
-    question_guard.end_go(engine, "merge", pr_key(url))
+    faults = question_guard.end_go(engine, "merge", pr_key(url))
     engine.store.write(CANCELLED, engine.store.read(CANCELLED) | {url: CANCEL_SAID})
     note_held(engine, cfg, url, why)
     if entry and entry["run"]:
         tell_run(engine, cfg, url, entry["run"], why)
-    return f"Cancelled the merge of {url}."
+    return " ".join([f"Cancelled the merge of {url}.", *faults])
 
 
 def drop(engine: Engine, url: str) -> None:
