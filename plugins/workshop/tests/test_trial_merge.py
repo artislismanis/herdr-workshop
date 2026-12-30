@@ -116,6 +116,7 @@ class Merges(World):
         free = {"protected": False, "protection": {"enabled": False}}
         kept = {"protected": True, "protection": {"enabled": True}}
         pulls = [{"type": "pull_request", "parameters": {"allowed_merge_methods": ["squash"]}}]
+        gh = lambda allowed, classic: mock.patch("workshop.tools.run_json", side_effect=lambda *args: {"mergeCommitAllowed": allowed} if args[-1] == "mergeCommitAllowed" else mock.Mock(side_effect=[classic])())
         for allowed, rules, branch, classic, why in (
             (True, [], free, None, ""),
             (False, [], free, None, "the repo allows no merge commits"),
@@ -128,11 +129,11 @@ class Merges(World):
             (True, [], kept, {"required_linear_history": {"enabled": False}}, ""),
             (True, [], kept, ToolError("HTTP 404"), "can't read whether main allows"),
         ):
-            with self.subTest(why=why, rules=rules, classic=classic), mock.patch("workshop.tools.run_json", side_effect=[{"mergeCommitAllowed": allowed}, classic]), mock.patch.object(Tools, "branch_rules", return_value=[rules, branch]):
+            with self.subTest(why=why, rules=rules, classic=classic), gh(allowed, classic), mock.patch.object(Tools, "branch_rules", return_value=[rules, branch]):
                 found = Tools().no_merge_commit(url(9), "main")
                 self.assertIn(why, found)
                 self.assertEqual(bool(found), bool(why))
-        with mock.patch("workshop.tools.run_json", side_effect=[{"mergeCommitAllowed": True}, Offline("HTTP 502")]), mock.patch.object(Tools, "branch_rules", return_value=[[], kept]), self.assertRaises(Offline):
+        with gh(True, Offline("HTTP 502")), mock.patch.object(Tools, "branch_rules", return_value=[[], kept]), self.assertRaises(Offline):
             Tools().no_merge_commit(url(9), "main")
 
     def test_a_rule_that_fails_right_before_the_merge_stops_it_and_a_new_trial_leaves_that_pr_out(self):
