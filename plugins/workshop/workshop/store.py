@@ -971,6 +971,10 @@ class Store:
         logged = [e for e in self.history() if e["type"] in ("part_filed", "split") and e["repo"] == repo and e["key"] == f"prep-{key}"]
         return list(dict.fromkeys(part for e in logged for part in (e["parts"] if e["type"] == "split" else [e["part"]])))
 
+    def dropped(self, repo: str, key: str) -> list[str]:
+        """The filed parts left out of the design at the last sign-off, from the log as `parts` is."""
+        return next((e["dropped"] for e in reversed(self.history()) if e["type"] == "signed_off" and "dropped" in e and e["repo"] == repo and e["key"] == f"prep-{key}"), [])
+
     def exists(self, repo: str, key: str) -> bool:
         return self.path(repo, key).exists()
 

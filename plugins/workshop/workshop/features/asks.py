@@ -25,7 +25,7 @@ from ..finishing import here
 from ..launch import repo_of
 from ..merging import principal_hold, saved_tick_merges
 from ..pipeline import RISKS, PipelineError
-from ..prs import MINE
+from ..prs import full
 from ..shell import ToolError
 from ..stopcards import APPLY_EDIT, DROP_IT, GAINS, MERGE_ROW, SEND_BACK, TALK, TALK_ROW, Ask, cards, numbered
 from ..store import Run, Store, by_run, now, read_state, stamp
@@ -509,10 +509,10 @@ def ended_prs(store: Store) -> dict[str, str]:
 
 
 def gone_prs(store: Store, urls: set[str]) -> set[str]:
-    """Each of `urls` that no clash may name: features/merge_clash.md, "What you see"."""
+    """Each of `urls` that is over, for clashes and the board: features/merge_clash.md, "What you see"."""
     prs = read_state(store, SNAPSHOT).get("prs", {})
     items = prs.get("items", [])
-    whole = prs.get("polled_at") and not prs.get("error") and sum(p.get("mine", False) and p.get("state") != "merged" for p in items) < MINE
+    whole = prs.get("polled_at") and not prs.get("error") and not prs.get("full") and not full(items)
     return urls & set(ended_prs(store)) | (urls - {p["url"] for p in items} if whole else set())
 
 

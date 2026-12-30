@@ -101,10 +101,10 @@ class Poll(unittest.TestCase):
 
     def test_saves_prs_and_a_failure_keeps_the_last_list(self):
         self.cfg["prs"] = {"search": "org:x"}
-        self.assertEqual(self.poll()["prs"], {"polled_at": 100.0, "error": "", "items": [{"url": "u"}]})
+        self.assertEqual(self.poll()["prs"], {"polled_at": 100.0, "error": "", "full": False, "items": [{"url": "u"}]})
         self.assertEqual(self.scope, "org:x")
         self.prs = ToolError("gh api failed")
-        self.assertEqual(self.poll(200.0)["prs"], {"polled_at": 100.0, "error": "gh api failed", "items": [{"url": "u"}]})
+        self.assertEqual(self.poll(200.0)["prs"], {"polled_at": 100.0, "error": "gh api failed", "full": False, "items": [{"url": "u"}]})
 
     def test_saves_your_unreviewed_green_pr_as_ready_to_merge(self):
         self.prs = [{"url": "u", "mine": True, "move": "others", "state": "awaiting review", "checks": "SUCCESS", "waiting_on": [], "decision": "", "base": "main"}]
