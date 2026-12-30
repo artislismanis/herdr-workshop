@@ -17,12 +17,12 @@ from ..engine_base import BASES, CI_MINUTES, CI_SETTLE, FAILED_CHECKS, MERGED_PR
 from ..etags import _fits
 from ..events import ID, NAME, NUMBER, Event, Field
 from ..launch import repo_of
-from ..merging import TICK_MERGE_LOCK, UNPASSED, _finish_or_end, carries, delivered, give_up, hold, land_now, leave_draft, leave_for_good, local_hold, mark_tick_merge, merged_by_tick, note_merged, off_target, refused_to, required_by, run_over, settled, sole, target_of, tell_left, tick_merge_on, went_back
+from ..merging import TICK_MERGE_LOCK, UNPASSED, _finish_or_end, carries, checks_stop, delivered, give_up, hold, land_now, leave_draft, leave_for_good, local_hold, mark_tick_merge, merged_by_tick, note_merged, off_target, pr_stop, refused_to, required_by, run_over, settled, sole, target_of, tell_left, tick_merge_on, went_back
 from ..shell import ToolError, passes
 from ..store import Run, Store, read_state, stamp
 from ..tick import log_change
 from ..tools import HeadMoved, owner_repo
-from ..without_me import allowed, skips_review
+from ..without_me import allowed, not_ready, skips_review
 
 STATE = "merge-trials.json"  # by repo: the trial at work, the heads that merge apart, and the merged PRs GitHub has yet to show
 MARK = "merge-trial-mark.json"  # in a file of its own, as it finds the trials of this install once STATE is lost
@@ -256,9 +256,20 @@ def overrides(engine: Engine, cfg: dict[str, Any], name: str, heads: Mapping[str
     return all(skips_review(engine, cfg, name, url, go_for(engine, url) or None, {url: head}) for url, head in heads.items())
 
 
-def drags_in(engine: Engine, path: Path, url: str, head: str) -> str:
-    """The PR with an order to merge in whose commits this one has too, or a blank. A merge commit would merge both."""
-    return next((run.pr for run in engine.store.all() if run.merge_after and run.pr and not run.over and pr_key(run.pr) != pr_key(url) and engine.tools.holds_commit(path, head, run.pushed)), "")
+def ordered(engine: Engine, beside: str) -> dict[str, set[str]]:
+    """Each unmerged PR with an order to merge in, in the repo of the one beside it. With it go its head on GitHub and what workshop last pushed to it."""
+    found: dict[str, set[str]] = {}
+    for run in engine.store.all():  # a run that is over too, as its order still counts
+        if run.merge_after and not run.merged_by and pr_key(run.pr).partition("#")[0] == pr_key(beside).partition("#")[0]:
+            found.setdefault(run.pr, set()).add(run.pushed)
+    now = {url: engine.tools.pr_state(url, fresh=True) for url in found}
+    return {url: pushed | {now[url]["headRefOid"]} for url, pushed in found.items() if now[url]["state"] != "MERGED"}
+
+
+def drags_in(engine: Engine, path: Path, on: str, url: str, head: str, orders: Mapping[str, set[str]]) -> str:
+    """The PR with an order to merge in whose commits this one brings to the base too, or a blank. A merge commit would merge both."""
+    brings = engine.tools.commits_since(path, on, head) if orders else set()
+    return next((other for other, commits in orders.items() if pr_key(other) != pr_key(url) and commits & brings), "")
 
 
 def start(engine: Engine, cfg: dict[str, Any], name: str) -> str:
@@ -309,6 +320,8 @@ def begin(engine: Engine, cfg: dict[str, Any], name: str) -> str:
     why = tools.no_merge_commit(first, base)
     if not why and tools.review_asked(first, base) and not overrides(engine, cfg, name, found | ahead):
         why = f"{base} asks for an approval, and a PR in line can't use the admin override"
+    if not why and table.get("commands", {}).get("touched") and not required_by(engine, name, first, base, note=False):
+        why = f"workshop finds no check that {base} requires, and qa left the full suite to CI"
     log_change(engine, f"merge_together rules {name}", why and f"no trial starts, so PRs merge one at a time: {why}", name, "merge_together")
     if why:
         return ""
@@ -333,11 +346,12 @@ def join(engine: Engine, cfg: dict[str, Any], name: str, path: Path, base: str, 
     on = tip = tools.commit_sha(owner_repo(next(iter(found))), base)
     tools.fetch_refs(path, f"refs/heads/{base}", *(f"refs/pull/{number_of(url)}/head" for url in found))
     heads: dict[str, str] = {}
+    orders = ordered(engine, next(iter(found)))
     for url, head in found.items():
         if len(heads) == MOST:
             break
         kind, _, now = weigh(engine, cfg, name, url, base)
-        if now != head or kind and not (kind == "wait" and go_for(engine, url)) or drags_in(engine, path, url, head):
+        if now != head or kind and not (kind == "wait" and go_for(engine, url)) or drags_in(engine, path, on, url, head, orders):
             continue
         if made := tools.join_heads(path, tip, head, f"{tools.pr_title(url)} (#{number_of(url)})"):
             tip, heads[url] = made, head
@@ -386,15 +400,26 @@ def go_on(engine: Engine, cfg: dict[str, Any], name: str, one: dict[str, Any], s
     def logged() -> int:
         return sum(event["type"] == "merge_trial" and event["repo"] == name for event in engine.store.history())
 
+    def within_limit(act: Callable[[], Any], instead: Callable[[Exception], Any]) -> Any:
+        """What act gives, or what instead makes of its failure once the time limit has passed. Every other merge waits for the trial until then."""
+        try:
+            return act()
+        except STOPS as failed:
+            if not timed_out(engine, trial):
+                raise
+            return instead(failed)
+
+    if engine.clock() < trial["since"]:  # the clock moved back, which would stretch the limit
+        keep(since=engine.clock())
     if not trial["result"]:
         if not (found := next_step(engine, cfg, name, trial, keep)):
             return
         went_in = found["result"] == "passed"
-        found |= {"moved": not went_in and moved(engine, trial), "logged": logged()}
+        found |= {"moved": not went_in and within_limit(partial(moved, engine, trial), lambda failed: True), "logged": logged()}
         one["apart"] |= found.pop("apart")
         if went_in:
             one["late"] |= {url: {"head": head, "at": engine.clock(), "go": url in trial["goes"]} for url, head in trial["heads"].items()}
-        keep(result=found)
+        keep(result=found, since=engine.clock())
         if went_in:  # the base has moved
             engine.looks.clear()
             engine.tools.cool()
@@ -402,8 +427,8 @@ def go_on(engine: Engine, cfg: dict[str, Any], name: str, one: dict[str, Any], s
     merged = result["result"] == "passed"
     if merged and trial["pr"] not in engine.store.read(BASES):
         basewatch.record(engine, name, trial["pr"], trial["base"], trial["sent"]["files"])  # once for them all, as GitHub can name no merge commit for a PR in it
-    refused = "" if merged else close(engine, path, trial["branch"])
-    left = engine.tools.drop_branch(path, trial["branch"], trial["tip"])
+    refused = "" if merged else within_limit(partial(close, engine, path, trial["branch"]), lambda failed: f"Its PR can still be open, as closing it failed for {CI_MINUTES} minutes: {failed}")
+    left = within_limit(partial(engine.tools.drop_branch, path, trial["branch"], trial["tip"]), str)
     why = ". ".join(filter(None, (result["why"], refused, left and f"The branch {trial['branch']} stays on GitHub: {left}")))
     if logged() <= result["logged"]:  # else a tick died right after it logged this
         engine.store.note(name, "merge", "merge_trial", prs=list(trial["heads"]), result=result["result"], minutes=result["minutes"], pr=trial["pr"], base=trial["on"], reran=result["reran"], moved=result["moved"], checks=result["checks"], why=why)
@@ -431,24 +456,28 @@ def moved(engine: Engine, trial: dict[str, Any]) -> bool:
         return True
 
 
+def timed_out(engine: Engine, trial: dict[str, Any]) -> bool:
+    return engine.clock() - trial["since"] >= CI_MINUTES * 60
+
+
 def next_step(engine: Engine, cfg: dict[str, Any], name: str, trial: dict[str, Any], keep: Callable[..., None]) -> dict[str, Any]:
-    """The verdict on a trial, or nothing while it goes on."""
+    """The verdict on a trial, or nothing while it goes on. Past its limit no failure keeps it, but one whose merge was asked for is never ended before GitHub says if it merged."""
     if trial["sent"]:
         found = sent(engine, trial, keep)
         if found or trial["sent"]:
             return found
+        if timed_out(engine, trial):
+            return ended(trial, f"GitHub gave its merge no answer within {CI_MINUTES} minutes", trial["heads"])
     if trial["stop"]:
         return ended(trial, trial["stop"])
     if not is_on(cfg, name) or not tick_merge_on(cfg) or not allowed(cfg, name, "merge"):
         return ended(trial, "`merge_together`, or what lets the tick merge, was turned off")
-    if trial["pr"]:
-        return look(engine, cfg, name, trial, keep)
     try:
-        return open_pr(engine, trial, keep)
-    except ToolError as failed:  # other merges wait for it, so it isn't tried for ever
-        if engine.clock() - trial["since"] < CI_MINUTES * 60:
+        return look(engine, cfg, name, trial, keep) if trial["pr"] else open_pr(engine, trial, keep)
+    except STOPS as failed:
+        if trial["sent"] or not timed_out(engine, trial):
             raise
-        return ended(trial, f"its PR couldn't open within {CI_MINUTES} minutes: {failed}")
+        return ended(trial, f"{'a look at it' if trial['pr'] else 'opening its PR'} still failed after {CI_MINUTES} minutes: {failed}", trial["heads"])
 
 
 def open_pr(engine: Engine, trial: dict[str, Any], keep: Callable[..., None]) -> dict[str, Any]:
@@ -484,8 +513,6 @@ def look(engine: Engine, cfg: dict[str, Any], name: str, trial: dict[str, Any], 
         return ended(trial, f"someone else made its PR {now['state'].lower()}", trial["heads"])
     if now["head"] != trial["tip"]:
         return ended(trial, "someone pushed to its branch", trial["heads"])
-    if engine.clock() < trial["since"]:  # the clock moved back, which would stretch the limit
-        keep(since=engine.clock())
     green = False
     if now["checks"] and not unfinished(now["checks"]):
         found = settle(engine, name, trial, now["checks"], engine.clock() - trial["since"], keep)
@@ -493,7 +520,7 @@ def look(engine: Engine, cfg: dict[str, Any], name: str, trial: dict[str, Any], 
             found = land(engine, cfg, name, trial, found, keep)
         if found or trial["sent"]:
             return found
-    if engine.clock() - trial["since"] < CI_MINUTES * 60:  # read again, as a rerun moves it
+    if not timed_out(engine, trial):  # read again, as a rerun moves it
         return {}
     if green:
         return ended(trial, f"it passed, but a PR in it still waited after {CI_MINUTES} minutes")
@@ -534,11 +561,12 @@ def land(engine: Engine, cfg: dict[str, Any], name: str, trial: dict[str, Any], 
     """Merges a green trial where each PR in it passes its own rules now, and nothing CI tested has moved."""
     tools, heads, waits = engine.tools, trial["heads"], False
     tools.cool()
+    orders = ordered(engine, trial["pr"])
     for url, head in heads.items():
         kind, why, now = weigh(engine, cfg, name, url, trial["base"])
         if now != head:
             return ended(trial, f"someone pushed to #{number_of(url)}")
-        if not kind and (other := drags_in(engine, Path(trial["path"]), url, head)):
+        if not kind and (other := drags_in(engine, Path(trial["path"]), trial["on"], url, head, orders)):
             kind, why = "held", f"it has the commits of #{number_of(other)}, which has an order to merge in"
         if url in trial["goes"] and not go_for(engine, url):
             kind, why = "leave", "your go for it ended"
@@ -554,10 +582,14 @@ def land(engine: Engine, cfg: dict[str, Any], name: str, trial: dict[str, Any], 
         if passes(held):
             raise
         return ended(trial, str(held))
+    if why := own_stop(engine, cfg, name, trial, admin):
+        return ended(trial, f"its own PR can't merge: {why}", heads)
     files = tools.against_base(trial["pr"], trial["tip"]).get("files")
     tools.cool()
-    if moved(engine, trial):  # last, as nothing but the head of the trial PR goes to GitHub with the merge
+    if moved(engine, trial):  # this and the base are last, as nothing but the head of the trial PR goes to GitHub with the merge
         return ended(trial, f"{trial['base']} or a PR in it moved")
+    if (base := tools.pr_state(trial["pr"], fresh=True)["baseRefName"]) != trial["base"]:
+        return ended(trial, f"someone changed its base to {base}", heads)
     keep(sent={"passed": passed, "files": files, "at": engine.clock()})
     try:
         tools.merge(trial["pr"], admin, trial["tip"], f"Merge {named(heads)}")
@@ -577,6 +609,13 @@ def land(engine: Engine, cfg: dict[str, Any], name: str, trial: dict[str, Any], 
     return passed
 
 
+def own_stop(engine: Engine, cfg: dict[str, Any], name: str, trial: dict[str, Any], admin: bool) -> str:
+    """What holds the trial PR itself back by the rules of any merge that no person gave a go for, or a blank."""
+    url, base, checks = trial["pr"], trial["base"], engine.tools.checks(trial["pr"])[1]
+    required = required_by(engine, name, url, base, note=False)
+    return not_ready(engine, url, admin) or pr_stop(engine, url, checks) or checks_stop(engine, cfg, name, url, checks, required, base, base, None)
+
+
 def sent(engine: Engine, trial: dict[str, Any], keep: Callable[..., None]) -> dict[str, Any]:
     """The verdict on a trial whose merge was asked for with no answer read. Where GitHub made none, `sent` is cleared, so it is weighed afresh."""
     state = engine.tools.pr_state(trial["pr"], fresh=True)["state"]
@@ -584,7 +623,7 @@ def sent(engine: Engine, trial: dict[str, Any], keep: Callable[..., None]) -> di
         return dict(trial["sent"]["passed"])
     if state != "OPEN":
         return ended(trial, f"someone else made its PR {state.lower()}", trial["heads"])
-    if moved(engine, trial) and 0 <= engine.clock() - trial["sent"]["at"] < basewatch.LAG:  # GitHub can be late to say the PR merged
+    if 0 <= engine.clock() - trial["sent"]["at"] < basewatch.LAG and moved(engine, trial):  # GitHub can be late to say the PR merged
         engine.unanswered.add(trial["pr"])
         return {}
     keep(sent={})
@@ -643,10 +682,10 @@ def merge_minutes(events: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
             pr, end = ends.get(at, ("", float("inf")))
             when, trial = e.get("merged_at") or stamp(e["at"]), trials.get(pr)
             same = next((found for found in merges[e["repo"]] if trial is not None and found[1] == trial), None)
-            if same:
+            if same and abs(when - same[0]) < basewatch.LAG:
                 same[2].append(end)
-            else:
-                merges[e["repo"]].append((when, trial, [end]))
+            else:  # one that merged later than that was left open by its trial
+                merges[e["repo"]].append((when, None if same else trial, [end]))
     took: dict[str, list[float]] = defaultdict(list)
     for found in merges.values():
         for (before, _, _), (when, _, ended_at) in zip(found, found[1:]):

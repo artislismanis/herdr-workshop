@@ -27,12 +27,13 @@ A trial starts once two or more PRs can go in. No branch then gets an update fro
 
 ### Where no trial starts
 
-PRs merge one at a time where GitHub would refuse the merge of a trial. The event log says why once:
+PRs merge one at a time in each of these cases. The event log says why once:
 
 - The repo or the rules of its base allow no merge commit.
 - The base has a merge queue.
 - The base needs an approval, and a PR in line has no admin override. The trial PR has no approval of its own.
 - Workshop can't read whether the base allows a merge commit.
+- `commands.touched` is set, and workshop finds no check that the base needs. Only such a check proves that CI ran the full suite.
 
 ## While a trial runs
 
@@ -58,9 +59,19 @@ Once CI passes on the trial, workshop reads all of this again:
 
 Where one of these fails, nothing merges. A new trial starts with the PRs that can still go in. Where a check still runs on one of the PRs, the merge waits. The 60-minute limit of the trial still holds.
 
+Workshop then holds the trial PR to rules of its own. Where one fails, the trial ends. Its PRs then merge one at a time:
+
+- It still goes into the `base` of the repo.
+- Nobody asks for changes on it.
+- It has no open thread.
+- With `commands.touched` set, the base still needs a check.
+- The base asks for no approval, or the admin override skips it.
+
+Changes asked for on the trial PR end the trial. Each PR in it can still merge alone. To stop one of them, ask for changes on that PR.
+
 Workshop uses the admin override where each PR in the trial could use it alone.
 
-GitHub can answer the merge with an error. Workshop then reads the trial PR. Where the trial PR did merge, the PRs count as merged. A refusal ends the trial, and its PRs merge one at a time. With no answer, the next look tries again.
+GitHub can answer the merge with an error. Workshop then reads the trial PR. Where the trial PR did merge, the PRs count as merged. A refusal ends the trial, and its PRs merge one at a time. With no answer, the next look tries again. The time limit then waits until GitHub says if the trial PR merged.
 
 ## After the merge
 
@@ -83,13 +94,16 @@ After `failed`, the PRs merge one at a time. None goes into another trial at tha
 These also send the PRs to merge one at a time:
 
 - CI has no full result 60 minutes after the trial PR opened. A rerun starts a new 60 minutes.
-- GitHub or a push hook refuses the trial. Where GitHub gives no answer, the next tick tries again.
+- A step before the result still fails after 60 minutes. Until then, each tick tries it again.
+- GitHub or a push hook refuses the trial.
 - Someone pushes to its branch, or closes or merges its PR.
 - GitHub won't say which checks the base needs.
 
-Where a trial doesn't merge, workshop closes its PR. It deletes the branch after any result. It leaves a branch where someone else added a commit. GitHub can also refuse to close the PR or to delete the branch. `why` in the event says what stays.
-
 Where CI skips a check the base needs, the trial ends at the time limit. The same goes where CI skips every check. Any other skipped check counts as passed.
+
+### What stays on GitHub
+
+Where a trial doesn't merge, workshop closes its PR. It deletes the branch after any result. It leaves a branch where someone else added a commit. GitHub can also refuse to close the PR or to delete the branch. Where it gives no answer, workshop keeps trying for 60 minutes. `why` in the event says what stays.
 
 ## The event
 
@@ -103,7 +117,7 @@ Each trial logs one `merge_trial` event. `workshop events` lists its fields. Whe
 
 `workshop stats` prints the median minutes for each merge with PRs in line. It gives one line for each week, with the number of merges.
 
-The time for a merge starts at the merge before it in that repo. It counts only where the run of its PR ended before that. A trial shares its time evenly over the PRs it merged. A merge whose clock moved back doesn't count.
+The time for a merge starts at the merge before it in that repo. It counts only where the run of its PR ended before that. A trial shares its time evenly over the PRs it merged. A PR that merged 10 or more minutes after the others counts alone. A merge whose clock moved back doesn't count.
 
 ## Two installs on one repo
 

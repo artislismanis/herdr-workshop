@@ -3131,9 +3131,9 @@ class Tools:
         tree, files = self._merge_tree(repo, ours, theirs)
         return "" if files else run("git", "commit-tree", tree, "-p", ours, "-p", theirs, "-m", message, cwd=repo, timeout=pack.SECONDS).strip()
 
-    def holds_commit(self, repo: Path, tip: str, commit: str) -> bool:
-        """Whether a fetched commit has another in its history. One the clone lacks is in none."""
-        return subprocess.run(["git", "merge-base", "--is-ancestor", commit, tip], cwd=repo, capture_output=True).returncode == 0
+    def commits_since(self, repo: Path, base: str, tip: str) -> set[str]:
+        """The commits a fetched tip has and a fetched base lacks."""
+        return set(run("git", "rev-list", f"{base}..{tip}", "--", cwd=repo, timeout=pack.SECONDS).split())
 
     def branches_like(self, repo: Path, pattern: str) -> dict[str, str]:
         """The commit of each branch on origin that git matches to the pattern."""

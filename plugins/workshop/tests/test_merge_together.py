@@ -18,7 +18,7 @@ from workshop.merging import finish_merges, merge, refused_to
 from workshop.shell import Offline, ToolError
 from workshop.tools import HeadMoved, Tools
 
-GIT = ("join_heads", "holds_commit", "_merge_tree", "clashing_pair", "fetch_refs", "branches_like", "push_commit", "drop_branch")
+GIT = ("join_heads", "commits_since", "_merge_tree", "clashing_pair", "fetch_refs", "branches_like", "push_commit", "drop_branch")
 NEVER = ("approve", "mark_draft", "edit_pr", "edit_pr_body", "answer_thread", "rerequest", "retarget")
 STEPS = ("mark_ready", "push_commit", "create_pr", "rerun_checks", "close_pr", "drop_branch", "merge")
 ACTIONS = [{"name": "ci", "state": "FAILURE", "link": "https://github.com/o/r/actions/runs/7/job/1"}]

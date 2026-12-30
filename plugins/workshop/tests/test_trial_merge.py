@@ -38,6 +38,24 @@ class World(test_merge_together.World):
         finally:
             self.engine.person = False
 
+    def unanswered(self, link, went_in=False, read=False):
+        """GitHub answers no merge, nor from then on a read of the state of this PR, unless with read. Gives what ends that."""
+        merges, state, asked = self.tools.merge, self.tools.pr_state, []
+
+        def merge(*args):
+            asked.append(link)
+            if went_in:
+                merges(*args)
+            raise Offline("HTTP 502")
+
+        self.tools.merge = merge
+        self.tools.pr_state = lambda pr, fresh=False: state(pr) if read or pr not in asked else mock.Mock(side_effect=ToolError("HTTP 403"))()
+        return lambda: vars(self.tools).update(merge=merges, pr_state=state)
+
+    def together(self):
+        """The merges of trials, without those of a PR alone."""
+        return [one for one in self.merged if one[2]]
+
     def titles(self):
         return [title.removeprefix("[ai] Trial of ").removesuffix(", do not merge") for _, title, _ in self.opened]
 
@@ -302,12 +320,12 @@ class Merges(World):
             with self.subTest(read=read):
                 self.doCleanups()
                 self.setUp()
-                link, real, state = self.begin(), self.tools.merge, self.tools.pr_state
-                self.tools.merge = mock.Mock(side_effect=Offline("HTTP 502"))
-                self.tools.pr_state = state if read else lambda pr, fresh=False: mock.Mock(side_effect=Offline("HTTP 502"))() if pr == link else state(pr)
+                link = self.begin()
+                answers = self.unanswered(link, read=read)
                 self.green()
+                self.assertTrue(self.engine.store.read(merge_together.STATE)["repo"]["trial"]["sent"])
                 self.assertEqual((self.kinds("merge_trial"), self.prs[link]["state"]), ([], "OPEN"))
-                self.tools.merge, self.tools.pr_state = real, state
+                answers()
                 self.tick()
                 self.assertEqual((self.result()["result"], len(self.merged)), ("passed", 1))
 
@@ -344,8 +362,171 @@ class Merges(World):
         self.assertEqual((self.result()["result"], self.merged), ("ended", []))
 
 
+class Limit(World):
+    """A trial holds up every other merge in its repo, so nothing may keep it for ever: merge_together.md, "Results"."""
+
+    def failing(self, call, failed, only=""):
+        real = getattr(self.tools, call)
+        return mock.patch.object(self.tools, call, side_effect=lambda *args, **how: mock.Mock(side_effect=failed)() if only in str(args) else real(*args, **how))
+
+    def after(self, *minutes):
+        """The result of the trial by the end of each of these ticks."""
+        start, found = self.now, []
+        for minute in minutes:
+            self.now = start + minute * 60
+            self.tick()
+            found.append([event["result"] for event in self.kinds("merge_trial")])
+        return found
+
+    def test_each_read_that_fails_for_good_ends_the_trial_at_the_limit_and_the_prs_merge_alone(self):
+        for call in ("health", "checks_done", "author", "against_base", "pr_state", "open_threads", "blockers", "commits_since"):
+            for failed in (ToolError("HTTP 403"), Offline("HTTP 502"), KeyError("state")):
+                with self.subTest(call=call, failed=failed):
+                    self.doCleanups()
+                    self.setUp()
+                    link = self.begin()
+                    if call == "commits_since":
+                        self.add(8, merge_after="DE-7")
+                    self.prs[link]["checks"] = GREEN
+                    with self.failing(call, failed, "" if call in ("author", "commits_since") else link):
+                        self.assertEqual(self.after(2, 59, 60), [[], [], ["ended"]])
+                        self.assertEqual((self.together(), self.prs[link]["state"]), ([], "CLOSED"))
+                        self.assertIn("still failed after 60 minutes", self.last()["why"])
+                    self.after(1)
+                    self.assertEqual((len(self.opened), self.merged[0][0]), (1, url(1)))
+
+    def test_a_clean_up_that_fails_for_good_ends_the_trial_and_says_what_stays(self):
+        for call, checks, result, said in (("close_pr", RED, "failed", "Its PR can still be open"), ("drop_branch", RED, "failed", "stays on GitHub: HTTP 502"), ("drop_branch", GREEN, "passed", "stays on GitHub: HTTP 502"), ("commit_sha", RED, "failed", "")):
+            with self.subTest(call=call, result=result):
+                self.doCleanups()
+                self.setUp()
+                self.prs[self.begin()]["checks"] = checks
+                with self.failing(call, Offline("HTTP 502")):
+                    found = self.after(1, 59, 61)
+                self.assertEqual(found, [[], [], [result]])
+                self.assertIn(said, self.last()["why"])
+                self.assertEqual(len(self.together()), result == "passed")
+
+    def test_a_merge_that_was_asked_for_outlives_the_limit_until_github_says_if_it_merged(self):
+        for went_in in (True, False):
+            with self.subTest(went_in=went_in):
+                self.doCleanups()
+                self.setUp()
+                link = self.begin()
+                self.prs[link]["checks"], answers = GREEN, self.unanswered(link, went_in)
+                self.assertEqual(self.after(2, 59, 61, 240), [[]] * 4)
+                answers()
+                self.assertEqual(self.after(1), [["passed" if went_in else "ended"]])
+                self.assertEqual((len(self.together()), self.prs[link]["state"]), (went_in, "MERGED" if went_in else "CLOSED"))
+
+    def test_a_merge_github_never_answers_is_not_asked_for_past_the_limit(self):
+        link = self.begin()
+        self.prs[link]["checks"], self.tools.merge = GREEN, mock.Mock(side_effect=Offline("HTTP 502"))
+        self.assertEqual(self.after(2, 30, 60), [[], [], ["ended"]])
+        self.assertIn("gave its merge no answer", self.last()["why"])
+
+
+class OwnRules(World):
+    """The trial PR is the one that merges, so the rules of a merge hold for it too."""
+
+    def refused(self, why):
+        self.green()
+        self.assertEqual((self.together(), self.last()["result"], self.prs[self.opened[0][0]]["state"]), ([], "ended", "CLOSED"))
+        self.assertIn(why, self.last()["why"])
+        self.now += 100
+        self.tick()
+        self.assertEqual(len(self.opened), 1, "the same heads get no second trial")
+
+    def test_a_trial_pr_whose_base_someone_changed_merges_nowhere(self):
+        for when in ("before CI ends", "after the last rule was read"):
+            with self.subTest(when):
+                self.doCleanups()
+                self.setUp()
+                link, real = self.begin(), self.tools.against_base
+                change = lambda: self.prs[link].update(base="release")
+                if when == "before CI ends":
+                    change()
+                else:
+                    self.tools.against_base = lambda pr, head: (change() if pr == link else None, real(pr, head))[1]
+                self.refused("someone changed its base to release")
+
+    def test_a_review_of_the_trial_pr_that_asks_for_changes_or_an_open_thread_stops_its_merge(self):
+        for why, change in (
+            ("has changes requested", lambda link: self.prs[link].update(review="CHANGES_REQUESTED")),
+            ("has changes requested", lambda link: setattr(self.tools, "blockers", lambda pr: ["ana"] if pr == link else [])),
+            ("has 2 open threads", lambda link: self.prs[link].update(threads=2)),
+        ):
+            with self.subTest(why):
+                self.doCleanups()
+                self.setUp()
+                change(self.begin())
+                self.refused(why)
+
+    def test_goes_merge_in_no_trial_where_nothing_says_ci_ran_the_full_suite(self):
+        for touched, before, after, opened, merges in (("t {files}", (), (), 0, 0), ("t {files}", ("ci",), (), 1, 0), ("t {files}", ("ci",), ("ci",), 1, 1), ("", (), (), 1, 1)):
+            with self.subTest(touched=touched, before=before, after=after):
+                self.doCleanups()
+                self.setUp()
+                cfg, self.tools.required = World.cfg(self), before
+                cfg["repos"]["repo"]["commands"] = {"touched": touched}
+                self.cfg = lambda cfg=cfg, **_: cfg
+                self.add(1), self.add(2)
+                self.go(1), self.go(2)
+                self.move_main()  # a go on a PR behind the base has yet to be held to the required checks
+                self.tick()
+                self.assertEqual(self.titles(), ["#1 and #2"] * opened)
+                self.now += 100
+                self.tools.required = after
+                self.green() if opened else self.tick()
+                self.assertEqual(len(self.together()), merges)
+                if opened > merges:
+                    self.assertIn("main requires no check, and qa left the full suite to CI", self.last()["why"])
+                if not opened:
+                    self.assertEqual(len([one for one in self.reasons() if "no check that main requires" in one]), 1)
+
+
+class Orders(World):
+    def test_a_commit_of_an_ordered_pr_keeps_a_pr_out_and_one_already_on_the_base_does_not(self):
+        for why, now, kept_out in (
+            ("workshop pushed it, and someone added a commit since", {"more": True}, True),
+            ("its PR is closed", {"state": "CLOSED"}, True),
+            ("its PR merged as a squash", {"state": "MERGED"}, False),
+        ):
+            with self.subTest(why):
+                self.doCleanups()
+                self.setUp()
+                self.add(1), self.add(2)
+                lower = self.git.head(8, {"8.md": "x\n"})
+                head = self.commit(f"{lower}^{{tree}}", lower)
+                git(self.git.author, "push", "-qf", "origin", f"{head}:refs/pull/1/head")
+                self.prs[url(1)]["head"] = head
+                run = self.engine.store.load("repo", "DE-101")
+                run.pushed = head
+                self.engine.save(run)
+                more = self.commit(f"{lower}^{{tree}}", lower, message="more")
+                git(self.git.author, "push", "-qf", "origin", f"{more}:refs/pull/8/head")
+                self.prs[url(8)] = {"state": "OPEN", "head": more if now.pop("more", "") else lower, "checks": GREEN, "base": "main", "branch": "b8", "threads": 0} | now
+                self.other("DE-108", pr=url(8), pushed=lower, merge_after="DE-7")
+                self.tick()
+                self.assertEqual(self.titles(), [] if kept_out else ["#1 and #2"])
+
+    def test_an_order_on_a_pr_with_no_shared_commit_stops_nothing(self):
+        self.add(8, merge_after="DE-7")
+        self.begin()
+        self.green()
+        self.assertEqual((len(self.merged), self.result()["result"], self.prs[url(8)]["state"]), (1, "passed", "OPEN"))
+
+    def test_git_that_cannot_tell_raises_rather_than_says_no(self):
+        head = self.git.head(1, {"1.md": "x\n"})
+        self.tools.fetch_refs(self.git.clone, "refs/pull/1/head")
+        main = git(self.git.origin, "rev-parse", "main")
+        self.assertEqual(self.tools.commits_since(self.git.clone, main, head), {head})
+        with self.assertRaises(ToolError):
+            self.tools.commits_since(self.git.clone, "f" * 40, head)
+
+
 class Gos(World):
-    KEYS = {"paths": [".github/ci.yml"], "sectioned": [], "bumps": False}
+    KEYS ={"paths": [".github/ci.yml"], "sectioned": [], "bumps": False}
 
     def test_your_go_joins_with_a_key_file_and_goes_in_first(self):
         for passes in (True, False):
@@ -431,9 +612,7 @@ class Gos(World):
             cancel(self.engine, self.cfg(), url(1))
 
     def test_a_cancel_is_refused_once_the_merge_was_asked_for(self):
-        link = self.begin()
-        self.tools.merge, state = mock.Mock(side_effect=Offline("HTTP 502")), self.tools.pr_state
-        self.tools.pr_state = lambda pr, fresh=False: mock.Mock(side_effect=Offline("HTTP 502"))() if pr == link else state(pr)
+        self.unanswered(self.begin())
         self.green()
         with self.assertRaisesRegex(ToolError, "is merging with a trial already"):
             cancel(self.engine, self.cfg(), url(1))
@@ -617,9 +796,18 @@ class Minutes(unittest.TestCase):
         self.assertEqual(merge_together.stats_lines(events)[:2], ["Minutes for each merge with PRs in line, by week:", "  2026-01-05: median 5.0 (5 merges)"])
         self.assertEqual((merge_together.stats_lines([]), merge_together.stats_figures([])), ([], {"merge_minutes": {}}))
 
+    def test_prs_their_trial_left_open_each_count_alone_and_a_slow_answer_of_github_does_not(self):
+        week = 1767571200  # Monday 5 January 2026
+        minute = lambda n: week + n * 60
+        trial = ("merge_trial", minute(21), {"key": "merge", "result": "passed", "prs": ["u2", "u3", "u4", "u5"]})
+        for third, median in ((30, 15.0), (31, 20.0)):
+            events = self.log(*[self.ended(key, minute(0)) for key in "12345"], self.merged("1", minute(1)), trial, self.merged("2", minute(21)), self.merged("3", minute(third)), self.merged("4", minute(71)), self.merged("5", minute(91)))
+            with self.subTest(third=third):
+                self.assertEqual(merge_together.merge_minutes(events), {"2026-01-05": {"median_minutes": median, "merges": 4}})
+
 
 def load_tests(loader, tests, pattern):
-    return unittest.TestSuite(kind(name) for kind in (Merges, Gos, Beside, Minutes) for name in vars(kind) if name.startswith("test_"))
+    return unittest.TestSuite(kind(name) for kind in (Merges, Limit, OwnRules, Orders, Gos, Beside, Minutes) for name in vars(kind) if name.startswith("test_"))
 
 
 if __name__ == "__main__":

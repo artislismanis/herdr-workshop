@@ -609,8 +609,8 @@ class FakeTools:
     absent = frozenset()  # commits the checkout doesn't hold, whatever ancestor says of the rest
     merge_fails = False
 
-    def holds_commit(self, repo, tip, commit):
-        return False
+    def commits_since(self, repo, base, tip):
+        return set()
 
     def pr_title(self, url):
         return "Title"
