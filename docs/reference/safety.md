@@ -168,6 +168,21 @@ The hook is best effort: any other call goes through, such as a script. An optio
 
 Run a script as `workshop suite --files -- bash <script>`. `workshop suite` refuses some calls, such as `make test`. Put those in a script too.
 
+### A command that prints the environment
+
+A variable can hold a secret. So a hook of workshop stops a Bash call that prints every variable, before it runs. It says to name the one you need, as in `printenv NAME`. Every agent that workshop starts has the hook, and a run agent keeps it after a resume. A session of your own has none.
+
+It stops these:
+
+- `env` with no command to run, such as `env | grep X` or `env A=1`
+- `printenv` with no name
+- `export`, `export -p`, `declare -p`, `typeset -p` and `set` with nothing after them
+- a read of `/proc/<pid>/environ`
+
+It looks past a full path, `sudo` or `timeout`. It reads inside `bash -c` and `$(...)`, and each place in a chain. A name in quotes, a heredoc or a commit message is only text. Where it can't read a command that holds one of these names, it stops that too.
+
+The hook reads the command alone. A program that prints the environment from inside goes through, such as `python3 -c` or a script. So does a command on another machine or in a container.
+
 ### Checks where the act happens
 
 These checks don't read the text of a shell command. So `env git` or a script meets the same check as the plain form.
