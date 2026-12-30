@@ -17,12 +17,12 @@ from ..engine_base import BASES, CI_MINUTES, CI_SETTLE, FAILED_CHECKS, MERGED_PR
 from ..etags import _fits
 from ..events import ID, NAME, NUMBER, Event, Field
 from ..launch import repo_of
-from ..merging import TICK_MERGE_LOCK, UNPASSED, _finish_or_end, carries, checks_stop, delivered, give_up, hold, land_now, leave_draft, leave_for_good, local_hold, mark_tick_merge, merged_by_tick, note_merged, off_target, pr_stop, refused_to, required_by, run_over, settled, sole, target_of, tell_left, tick_merge_on, went_back
+from ..merging import TICK_MERGE_LOCK, UNPASSED, _finish_or_end, carries, checks_stop, delivered, give_up, hold, land_now, leave_draft, leave_for_good, local_hold, mark_tick_merge, merge_stop, merged_by_tick, note_merged, off_target, refused_to, required_by, run_over, settled, sole, target_of, tell_left, tick_merge_on, went_back
 from ..shell import ToolError, passes
 from ..store import Run, Store, read_state, stamp
 from ..tick import log_change
 from ..tools import HeadMoved, owner_repo
-from ..without_me import allowed, not_ready, skips_review
+from ..without_me import allowed, skips_review
 
 STATE = "merge-trials.json"  # by repo: the trial at work, the heads that merge apart, and the merged PRs GitHub has yet to show
 MARK = "merge-trial-mark.json"  # in a file of its own, as it finds the trials of this install once STATE is lost
@@ -193,15 +193,15 @@ def in_line(engine: Engine, cfg: dict[str, Any], name: str) -> list[Run]:
 
 
 def apart(engine: Engine, name: str) -> set[str]:
-    """The PRs of a failed trial that still have the head it tested, so each merges alone."""
+    """The PRs of a failed trial that are open at the head it tested, so each merges alone. GitHub says so, as your go needs no run."""
     one, save = opened(engine, name)
     if not one["apart"]:
         return set()
-    still = {run.pr for run in engine.store.all() if not run.over}
     kept = {}
     for url, head in one["apart"].items():
         with suppress(*STOPS):  # one that can't be read stays apart
-            if url not in still or engine.tools.checks(url)[0] != head:
+            now = engine.tools.health(url, fresh=True)
+            if now["state"] != "OPEN" or now["head"] != head:
                 continue
         kept[url] = head
     if kept != one["apart"]:
@@ -247,7 +247,7 @@ def go_hold(engine: Engine, cfg: dict[str, Any], url: str, entry: dict[str, Any]
         return "held", "its branch is being brought up to date"
     if not settled(engine, cfg, url, entry, checks, base):
         return "wait", UNPASSED
-    why = refused_to(engine, cfg, url, person=True)
+    why = refused_to(engine, cfg, url, person=True, fresh=True)
     return ("leave", why) if why else ("", "")
 
 
@@ -584,13 +584,16 @@ def land(engine: Engine, cfg: dict[str, Any], name: str, trial: dict[str, Any], 
         return ended(trial, str(held))
     if why := own_stop(engine, cfg, name, trial, admin):
         return ended(trial, f"its own PR can't merge: {why}", heads)
-    files = tools.against_base(trial["pr"], trial["tip"]).get("files")
+    gap = tools.against_base(trial["pr"], trial["tip"])
+    late = gap["behind"] or basewatch.catch_up(engine, name, trial["pr"], trial["tip"], [], gap)
     tools.cool()
     if moved(engine, trial):  # this and the base are last, as nothing but the head of the trial PR goes to GitHub with the merge
         return ended(trial, f"{trial['base']} or a PR in it moved")
     if (base := tools.pr_state(trial["pr"], fresh=True)["baseRefName"]) != trial["base"]:
         return ended(trial, f"someone changed its base to {base}", heads)
-    keep(sent={"passed": passed, "files": files, "at": engine.clock()})
+    if late:  # GitHub has yet to show a merge that CI didn't test
+        return {}
+    keep(sent={"passed": passed, "files": gap.get("files"), "at": engine.clock()})
     try:
         tools.merge(trial["pr"], admin, trial["tip"], f"Merge {named(heads)}")
     except HeadMoved:
@@ -611,9 +614,9 @@ def land(engine: Engine, cfg: dict[str, Any], name: str, trial: dict[str, Any], 
 
 def own_stop(engine: Engine, cfg: dict[str, Any], name: str, trial: dict[str, Any], admin: bool) -> str:
     """What holds the trial PR itself back by the rules of any merge that no person gave a go for, or a blank."""
-    url, base, checks = trial["pr"], trial["base"], engine.tools.checks(trial["pr"])[1]
+    url, base, pr, checks = trial["pr"], trial["base"], engine.tools.pr_state(trial["pr"], fresh=True), engine.tools.checks(trial["pr"])[1]
     required = required_by(engine, name, url, base, note=False)
-    return not_ready(engine, url, admin) or pr_stop(engine, url, checks) or checks_stop(engine, cfg, name, url, checks, required, base, base, None)
+    return merge_stop(engine, cfg, name, url, pr, trial["tip"], checks, admin, None) or checks_stop(engine, cfg, name, url, checks, required, base, base, None)
 
 
 def sent(engine: Engine, trial: dict[str, Any], keep: Callable[..., None]) -> dict[str, Any]:

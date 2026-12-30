@@ -14,7 +14,7 @@ from test_merge_clash import git, url
 from workshop.engine_base import BASES, CANCELLED, DROPPED, MERGED_PRS, MERGING, TICK_MERGE_HELD
 from workshop.features import merge_soon, merge_together, merge_wait
 from workshop.features.status import show_status
-from workshop.merging import cancel, merge
+from workshop.merging import cancel, merge, refused_to
 from workshop.shell import Offline, ToolError
 from workshop.store import utc
 from workshop.tools import Tools
@@ -485,6 +485,134 @@ class OwnRules(World):
                     self.assertEqual(len([one for one in self.reasons() if "no check that main requires" in one]), 1)
 
 
+class SameRules(World):
+    """What stops a merge alone stops a go in a trial too: merge_together.md, "Right before the merge"."""
+
+    def gos(self, *numbers):
+        for number in numbers:
+            self.add(number)
+            self.go(number)
+        self.never.pop("mark_draft")  # a go that ends puts its PR back
+        self.tools.mark_draft = lambda work, pr: self.prs[pr].update(draft=True)
+
+    def merged_before(self, commit, files):
+        """A merge workshop made into main just now."""
+        self.engine.store.write(BASES, {url(50): {"repo": "repo", "slug": "o/r", "branch": "main", "commit": commit, "files": files, "at": self.now, "red": [], "done": False}})
+
+    def test_a_main_that_turns_red_after_the_last_tick_stops_a_trial_of_goes_as_it_stops_one_alone(self):
+        for numbers in ((1, 2), (1,)):
+            for red in (True, False):
+                with self.subTest(numbers=numbers, red=red):
+                    self.doCleanups()
+                    self.setUp()
+                    self.gos(*numbers)
+                    self.merged_before(git(self.git.origin, "rev-parse", "main"), ["50.md"])
+                    if len(numbers) > 1:
+                        self.tick()
+                        self.prs[self.opened[0][0]]["checks"] = GREEN
+                    self.now += 100
+                    self.tip = GREEN + [{"name": "deploy", "state": "FAILURE" if red else "SUCCESS", "link": ""}]
+                    if len(numbers) > 1:
+                        merge_soon.act(self.engine, self.cfg(), {self.opened[0][0]: ((), "")})
+                    self.assertEqual(len(self.together()), len(numbers) > 1 and not red)
+                    self.tick()
+                    self.assertEqual((bool(self.merged), len(self.opened)), (not red, len(numbers) > 1))
+                    self.assertEqual(sorted(self.engine.store.read(DROPPED)), [url(n) for n in numbers] if red else [])
+
+    def test_a_merge_that_github_is_late_to_show_on_main_holds_a_trial_of_goes(self):
+        for files, holds in ((["1.md"], True), (None, True), (["50.md"], False)):
+            with self.subTest(files=files):
+                self.doCleanups()
+                self.setUp()
+                self.gos(1, 2)
+                main = git(self.git.origin, "rev-parse", "main")
+                newer = self.commit(f"{main}^{{tree}}", main, message="theirs")
+                git(self.git.author, "push", "-q", "origin", f"{newer}:refs/heads/late")
+                self.merged_before(newer, files)
+                self.tick()
+                self.now += 100
+                link = self.opened[0][0]
+                self.green(link)
+                self.assertEqual((len(self.together()), self.prs[link]["state"]), (0, "OPEN") if holds else (1, "MERGED"))
+                if holds:
+                    git(self.git.author, "push", "-q", "origin", f"{newer}:refs/heads/main")
+                    self.tick()
+                    self.assertEqual((self.last()["result"], self.titles()), ("ended", ["#1 and #2"] * 2))
+                    self.green()
+                    self.assertEqual(len(self.together()), 1)
+
+    def test_each_path_to_a_merge_asks_the_one_list_of_rules(self):
+        stops = lambda on: mock.Mock(side_effect=lambda engine, cfg, repo, pr, *_, **__: "a new rule" if pr == on else "")
+        self.add(1)
+        with mock.patch("workshop.merging.merge_stop", stops(url(1))):
+            self.assertEqual([refused_to(self.engine, self.cfg(), url(1), person) for person in (True, False)], ["a new rule"] * 2)
+            self.prs[url(1)]["draft"] = False
+            with self.assertRaisesRegex(ToolError, "a new rule"):
+                self.go(1)
+        for path in ("a go in it", "the trial PR"):
+            with self.subTest(path):
+                self.doCleanups()
+                self.setUp()
+                self.gos(1, 2)
+                self.tick()
+                self.now += 100
+                link = self.opened[0][0]
+                self.prs[link]["checks"] = GREEN
+                rule = stops(link if path == "the trial PR" else url(1))
+                with mock.patch("workshop.merging.merge_stop", rule), mock.patch.object(merge_together, "merge_stop", rule):
+                    merge_soon.act(self.engine, self.cfg(), {link: ((), "")})
+                self.assertEqual((self.merged, self.last()["result"]), ([], "ended"))
+                self.assertIn("a new rule", self.last()["why"])
+
+
+class Apart(World):
+    """After a trial fails, each PR in it merges alone at that commit, whoever made it: merge_together.md, "Results"."""
+
+    def test_prs_that_no_live_run_made_get_one_trial_and_then_merge_alone(self):
+        for made_by in ("no run", "a run that only lists them", "a run that is over", "a run of its own"):
+            for ends in ("red", "refused"):
+                with self.subTest(made_by=made_by, ends=ends):
+                    self.doCleanups()
+                    self.setUp()
+                    for number in (1, 2):
+                        self.add(number, **({"left_as": "dropped"} if made_by == "a run that is over" else {}))
+                        if made_by.startswith(("no run", "a run that only")):
+                            self.engine.store.path("repo", f"DE-{number + 100}").unlink()
+                        self.go(number)
+                    if made_by == "a run that only lists them":
+                        self.other("DE-50", pr="", stands="wait")
+                        self.engine.store.write(MERGING, {pr: entry | {"run": "repo/DE-50"} for pr, entry in self.saved().items()})
+                    real = self.tools.merge
+                    if ends == "refused":
+                        self.tools.merge = lambda pr, admin, sha, subject="": mock.Mock(side_effect=ToolError("HTTP 405"))() if subject else real(pr, admin, sha)
+                    with mock.patch("workshop.merging.tell_run", side_effect=lambda engine, cfg, pr, *_: self.prs[pr]["state"] == "OPEN" and merge(engine, cfg, pr)):
+                        self.tick()  # before the wait of either go is over
+                        for _ in range(8):
+                            self.now += 700
+                            for link, at in self.prs.items():
+                                at["checks"] = RED if ends == "red" and link in [one for one, *_ in self.opened] else GREEN
+                            self.tick()
+                    self.assertEqual((len(self.opened), [pr for pr, *_ in self.merged]), (1, [url(1), url(2)]))
+
+    def test_a_pr_stays_apart_while_it_is_open_at_that_head(self):
+        for why, change, kept in (
+            ("nothing changed", lambda: None, True),
+            ("GitHub can't be read", lambda: setattr(self.tools, "health", mock.Mock(side_effect=ToolError("HTTP 403"))), True),
+            ("someone pushed", lambda: self.push(1), False),
+            ("it merged", lambda: self.prs[url(1)].update(state="MERGED"), False),
+            ("it is closed", lambda: self.prs[url(1)].update(state="CLOSED"), False),
+        ):
+            with self.subTest(why):
+                self.doCleanups()
+                self.setUp()
+                self.add(1)
+                self.engine.store.path("repo", "DE-101").unlink()
+                self.engine.store.write(merge_together.STATE, {"repo": {"trial": {}, "apart": {url(1): self.prs[url(1)]["head"]}, "late": {}}})
+                change()
+                self.assertEqual(merge_together.apart(self.engine, "repo"), {url(1)} if kept else set())
+                self.assertEqual(bool(self.engine.store.read(merge_together.STATE)["repo"]["apart"]), kept)
+
+
 class Orders(World):
     def test_a_commit_of_an_ordered_pr_keeps_a_pr_out_and_one_already_on_the_base_does_not(self):
         for why, now, kept_out in (
@@ -807,7 +935,7 @@ class Minutes(unittest.TestCase):
 
 
 def load_tests(loader, tests, pattern):
-    return unittest.TestSuite(kind(name) for kind in (Merges, Limit, OwnRules, Orders, Gos, Beside, Minutes) for name in vars(kind) if name.startswith("test_"))
+    return unittest.TestSuite(kind(name) for kind in (Merges, Limit, OwnRules, SameRules, Apart, Orders, Gos, Beside, Minutes) for name in vars(kind) if name.startswith("test_"))
 
 
 if __name__ == "__main__":

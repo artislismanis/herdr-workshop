@@ -141,10 +141,10 @@ def own_link(engine: Engine, cfg: dict[str, Any], url: str) -> str:
     return link
 
 
-def refused_to(engine: Engine, cfg: dict[str, Any], url: str, person: bool) -> str:
+def refused_to(engine: Engine, cfg: dict[str, Any], url: str, person: bool, fresh: bool = False) -> str:
     """Why attempt() refuses this green PR to the person, or else to the Principal, or nothing. It makes the checks of attempt() and changes nothing.
 
-    A comment the watch hasn't heard is left out, as that clears by itself. A draft below stops neither, as the tick marks it ready. A draft, or a PR the merge first brings up to date, gets new checks, so one that hasn't passed yet stops neither.
+    A comment the watch hasn't heard is left out, as that clears by itself. A draft below stops neither, as the tick marks it ready. A draft, or a PR the merge first brings up to date, gets new checks, so one that hasn't passed yet stops neither. fresh is as in basewatch.refusal(), for a caller that merges on the answer.
     """
     engine = copy(engine)
     engine.person, engine.typed = person, {}
@@ -165,13 +165,11 @@ def refused_to(engine: Engine, cfg: dict[str, Any], url: str, person: bool) -> s
         if why := second_check.refusal(engine, cfg, name, url, engine.tools.health(url)["head"], checked, mark=False):
             return why
     seen, pr = engine.tools.health(url), engine.tools.pr_state(url)
-    head, checks, branch, usual = seen["head"], seen["checks"], pr["baseRefName"], table.get("base", "main")
+    head, checks, branch = seen["head"], seen["checks"], pr["baseRefName"]
     engine.tools.look_alikes(*read_by_name(engine, cfg, url, pr))
-    if why := basewatch.refusal(engine, url, pr, head, usual, checks, fresh=False):
-        return why
     if alone(engine, pending) and (why := principal_hold(engine, cfg, url, (pending or {}).get("run", ""))):
         return refusal_of(url, why)
-    if why := review_stop(engine, url, pr, admin, pending, drafts=True) or pr_stop(engine, url, checks):
+    if why := merge_stop(engine, cfg, name, url, pr, head, checks, admin, pending, fresh, drafts=True):
         return why
     base = proving(engine, cfg, name, url, branch, pending)
     required = required_by(engine, name, url, base, note=False)
@@ -193,6 +191,12 @@ def trial_first(engine: Engine, name: str, url: str) -> str:
     from .features import merge_together  # here, as features load this module
 
     return merge_together.first_in_line(engine, name, url)
+
+
+def merge_stop(engine: Engine, cfg: dict[str, Any], repo: str, url: str, pr: dict[str, Any], head: str, checks: list[dict[str, str]], admin: bool, pending: dict[str, Any] | None, fresh: bool = True, drafts: bool = False) -> str:
+    """The rules a merge alone, a go in a trial and the trial PR all pass right before they merge, less checks_stop(): features/merge_together.md. A rule for each of them goes in here."""
+    usual = cfg["repos"][repo].get("base", "main")
+    return basewatch.refusal(engine, url, pr, head, usual, checks, fresh) or review_stop(engine, url, pr, admin, pending, drafts) or pr_stop(engine, url, checks)
 
 
 def review_stop(engine: Engine, url: str, pr: dict[str, Any], admin: bool, pending: dict[str, Any] | None, drafts: bool = False) -> str:
@@ -468,7 +472,7 @@ def attempt(engine: Engine, cfg: dict[str, Any], url: str, sha: str, run: str, t
         if entry := engine.store.read(MERGING).get(url):
             wait_for(engine, url, entry | ({"tick": True} if tick else {"target": entry.get("target") or aim}))
         return said
-    if why := checks_stop(engine, cfg, repo, url, checks, required, base, gap["branch"], pending):
+    if why := merge_stop(engine, cfg, repo, url, pr, head, checks, admin, pending) or checks_stop(engine, cfg, repo, url, checks, required, base, gap["branch"], pending):
         raise ToolError(why)
     going = sorted({c["name"] for c in checks if unfinished([c])})
     # The target is read before the merge, which can close its stack. A go is held to it again, as close to the merge as it gets.

@@ -57,7 +57,11 @@ Once CI passes on the trial, workshop reads all of this again:
 2. The base is at the commit the trial started from.
 3. Each PR is at the commit the trial holds.
 
-Where one of these fails, nothing merges. A new trial starts with the PRs that can still go in. Where a check still runs on one of the PRs, the merge waits. The 60-minute limit of the trial still holds.
+Where one of these fails, nothing merges. A new trial starts with the PRs that can still go in.
+
+The merge waits where a check still runs on one of the PRs. It also waits where GitHub has yet to show a merge with shared files. The 60-minute limit of the trial still holds.
+
+Workshop takes a new look at CI on the base too. A [red base](../../../../docs/how-to/deploy.md#deploy) ends your go, as it does for a merge alone. A trial with no go in it waits for the base to pass.
 
 Workshop then holds the trial PR to rules of its own. Where one fails, the trial ends. Its PRs then merge one at a time:
 
@@ -89,7 +93,7 @@ GitHub can name one merge commit for all of these PRs. The [proof of the new bas
 
 Workshop runs failed checks once more. Each of them must be a GitHub Actions run, or none runs again.
 
-After `failed`, the PRs merge one at a time. None goes into another trial at that commit. The PR at fault then fails [on its own update](merge_by_tick.md#an-update-whose-checks-fail), and the tick gives it up.
+After `failed`, the PRs merge one at a time. No trial takes a PR again while it is open at that commit. The PR at fault then fails [on its own update](merge_by_tick.md#an-update-whose-checks-fail), and the tick gives it up.
 
 These also send the PRs to merge one at a time:
 
