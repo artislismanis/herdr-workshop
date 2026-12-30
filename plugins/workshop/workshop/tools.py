@@ -876,7 +876,7 @@ def _transcript_rules(home: Path) -> list[str]:
     return [f"Edit(/{folder}/*.jsonl)", *_check_bash(f"{folder.name}/*.jsonl")]
 
 
-ONE_ENDING = {"merge-soon", *command_list.OLD_NAMES}  # no other command starts with these, so one * does for each ending: features/second_check.md, Deny rules of a checker
+ONE_ENDING = {"merge-soon", "upload-dashboards", *command_list.OLD_NAMES}  # no other command starts with these, so one * does for each ending: features/second_check.md, Deny rules of a checker
 
 
 def _unmarked() -> dict[str, tuple[str, ...]]:
