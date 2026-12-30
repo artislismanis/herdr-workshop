@@ -279,18 +279,24 @@ def _list(raw: str) -> list[str]:
 def read(text: str) -> dict[str, Any]:
     """An ADR's title, description, status and paths, from its frontmatter or as the old format has them. `unread` where its frontmatter can't be read."""
     text = text.replace("\r\n", "\n")
-    heading = re.search(r"^# (.+?)\s*$", text, re.MULTILINE)
+    front = FRONT.match(text)
+    body = text[front.end() :] if front and front[1] is not None else text
+    heading = re.search(r"^# (.+?)\s*$", body, re.MULTILINE)
     old = {"title": heading[1] if heading else "", "paths": next((found for line in text.splitlines() if (found := paths_of(line))), [])}
     adr = {"description": "", "status": "", "unread": False} | old
-    if not (front := FRONT.match(text)):
+    if not front:
         return adr
     entries: list[list[str]] = []
+    ended = False  # a comment at the left edge has ended a `|` or `>` value
     for line in (front[1] or "").split("\n"):
         if key := KEY.match(line):
             entries.append([key[2], key[3]])
-        elif _bare(line) and not (entries and re.match(r"\s|-(?:\s|$)|\]", line)):
+            ended = False
+        elif line.startswith("#"):
+            ended = bool(entries) and entries[-1][1].lstrip().startswith(("|", ">"))
+        elif _bare(line) and (ended or not (entries and re.match(r"\s|-(?:\s|$)|\]", line))):
             adr["unread"] = True
-        elif entries:
+        elif entries and not ended:
             entries[-1][1] += f"\n{line}"
     keys = [key for key, _ in entries]
     own = [key for key in PATHS if key in keys]
