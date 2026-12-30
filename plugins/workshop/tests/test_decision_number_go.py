@@ -476,6 +476,14 @@ class Merges(base.Whole, Decisions):
         self.type(f"no {number}")
         self.assertRegex(" ".join(self.run_main("merge", URL)[2].split()), "typed go on .* does not count, as the person said no after it")
 
+    def test_a_no_by_number_ends_a_merge_go_though_the_command_repairs_the_list(self):
+        self.type("merge #9")
+        self.type("no 42")
+        (self.store.root / asks.STATE).write_text('{"rows": [1]}', encoding="utf-8")
+        self.assertRegex(" ".join(self.run_main("merge", URL)[2].split()), "typed go on .* does not count, as the person said no after it")
+        self.run_main("merge", URL)
+        self.assertEqual(self.hub.merged, [])
+
     def test_another_kind_of_go_on_a_merge(self):
         number = self.of("merge")
         self.saves_nothing(f"approve {number}", "is a merge", f"`merge {number}`")

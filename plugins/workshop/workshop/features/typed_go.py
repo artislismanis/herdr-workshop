@@ -20,7 +20,7 @@ from ..engine_base import CANCELLED, MERGING, at_gate, pr_key, typed_on
 from ..events import ID, NAME, Event, Field
 from ..launch import repo_of
 from ..merging import key_of, own_link, target_of, typed
-from ..pipeline import RISKS
+from ..pipeline import RISKS, config
 from ..shell import ToolError
 from ..sources import CommandSource, MarkdownSource, owner
 from ..store import Run, read_state
@@ -29,6 +29,7 @@ from . import Command, asks, gate_pick, question_guard
 from .hide_tokens import hide
 
 TYPED = "typed"
+SAID_NO = "the person said no after it"
 PASTED = "<pasted_content"  # how Claude Code opens a paste that it marks
 EASY = r"(?:yes|ok|okay|please|thanks)"  # what can stand beside a go
 ITEM = r"(?:(?P<repo>[\w.-]+)?#(?P<number>[1-9]\d*)|(?P<named>[\w.-]+)/(?P<key>[\w-]+(?:[.:][\w-]+)*)|(?<![\w.#/:-])(?P<decision>[1-9]\d*)(?![\w#/-]|[.:]\d))"
@@ -498,14 +499,26 @@ def in_its_chat(transcript: str) -> bool:
     return Path(transcript).stem in found
 
 
-def unproven(engine: Engine, cfg: dict[str, Any], click: dict[str, Any]) -> str:
-    """Why a click or a typed go doesn't count, or nothing. The line of a typed go must come after the hook ran, so no earlier message proves it. No later message of the person can be a no to it."""
+def end_refused(engine: Engine) -> None:
+    """Takes back each go that a no reached while the list of decisions can't be read. Once the list is repaired, nothing tells what `no 42` was about."""
+    for path in (Path(engine.store.root) / question_guard.GOES).glob("*.json"):
+        file = f"{question_guard.GOES}/{path.name}"
+        click = read_state(engine.store, file)
+        if question_guard.in_time(engine, click) and file == question_guard.file_of(click["kind"], click["ref"]) and unproven(engine, config(), click, anywhere=True) == SAID_NO:
+            question_guard.take_back(engine, click["kind"], click["ref"])
+            engine.ended[file] = click
+
+
+def unproven(engine: Engine, cfg: dict[str, Any], click: dict[str, Any], anywhere: bool = False) -> str:
+    """Why a click or a typed go doesn't count, or nothing. The line of a typed go must come after the hook ran, so no earlier message proves it. No later message of the person can be a no to it. With `anywhere`, the chat of this command doesn't matter."""
+    if click in engine.ended.values():
+        return SAID_NO
     path, start, text, source = click.get("transcript"), click.get("start"), click.get("text"), click.get("source", "click")
     if source not in ("click", TYPED) or source == TYPED and not (isinstance(text, str) and text):
         return "it can't be read"
     if not (isinstance(path, str) and type(start) is int):
         return "it has no place in a transcript, so a later no can't be looked for" if source == "click" else "it can't be read"
-    if not in_its_chat(path) or source == TYPED and not acting.in_principal_tab(engine.store.root):
+    if not anywhere and (not in_its_chat(path) or source == TYPED and not acting.in_principal_tab(engine.store.root)):
         return "it counts in the chat it was given in alone"
     try:
         if Path(path).stat().st_size < start:
@@ -521,7 +534,7 @@ def unproven(engine: Engine, cfg: dict[str, Any], click: dict[str, Any]) -> str:
             return "its transcript doesn't show that a person typed it"
         later = later[len(said) - said[::-1].index(text) :]  # after the last time, as the same go can be typed again after a no
     now = Now(engine, cfg)
-    return "the person said no after it" if any(says_no(now, one, click) for one, _ in later) else ""
+    return SAID_NO if any(says_no(now, one, click) for one, _ in later) else ""
 
 
 # A merge on typed goes
@@ -529,7 +542,7 @@ def unproven(engine: Engine, cfg: dict[str, Any], click: dict[str, Any]) -> str:
 
 def merges(engine: Engine, cfg: dict[str, Any], url: str, act: Callable[..., None]) -> None:
     """Runs a merge, on the typed goes for the PR and each layer below that GitHub merges with it. `act` takes the target of the go."""
-    if engine.person or not any(question_guard.goes_folder(engine).glob("merge-*.json")):
+    if engine.person or not (engine.ended or any(question_guard.goes_folder(engine).glob("merge-*.json"))):
         return act()
     name, goes, bad = repo_of(cfg, url)[0], {}, ""
     for layer in rules.merged_together(engine, own_link(engine, cfg, url)):

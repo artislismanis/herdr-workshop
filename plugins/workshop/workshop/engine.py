@@ -91,6 +91,7 @@ class Engine(Steps, Rules, Interventions, AfterMerge, Keeping, Planning, Reviews
         self.comment = False  # the answer being acted on came as a work item comment
         self.claude = False  # a Claude session ran this command, and no key of the board. set by the command line
         self.clicked = ""  # `click` or `typed` where the command acts on a saved go of the person
+        self.ended: dict[str, dict[str, Any]] = {}  # each go this command took back before it repaired the list of decisions, by its file: features/typed_go.md
         self.typed: dict[str, dict[str, str]] = {}  # the head, title and cell of each PR that a typed go covers, while its merge runs: features/typed_go.md
         self.acts: frozenset[str] = frozenset()  # `[operator] act`, set from the config by the command line and the tick
 

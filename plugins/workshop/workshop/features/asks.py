@@ -226,6 +226,12 @@ def locked_state(engine: Engine, wrote: list[int] | None = None) -> Iterator[dic
     """Its own lock, as `needs-you` never waits for workshop's. Written only where it changed, and `wrote` then gets the time of the file."""
     with (Path(engine.store.root) / LOCK).open("w") as held:
         fcntl.flock(held, fcntl.LOCK_EX)
+        try:
+            check_idents(engine.store)
+        except UNREADABLE:
+            from . import typed_go  # here, as that file loads this one
+
+            typed_go.end_refused(engine)  # before the write below loses what a number stood for
         state = read_state(engine.store, STATE)
         before = json.dumps(state, sort_keys=True)
         yield mend(state)

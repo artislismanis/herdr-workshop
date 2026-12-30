@@ -520,7 +520,8 @@ def after(engine: Engine, event: dict[str, Any]) -> list[str]:
 
 def kept(engine: Engine, kind: str, ref: str) -> dict[str, Any]:
     """The click or the typed go on this item, or nothing where there is none, it lapsed or it can't be read."""
-    click = read_state(engine.store, file_of(kind, ref))
+    file = file_of(kind, ref)
+    click = read_state(engine.store, file) or engine.ended.get(file, {})
     return click if in_time(engine, click) and (click["kind"], click["ref"]) == (kind, ref) else {}
 
 

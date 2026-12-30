@@ -10,7 +10,7 @@ from unittest import mock
 import test_decision_number_go as base
 from test_typed_go import HUMAN, mid_turn, user
 from workshop import transcripts
-from workshop.features import typed_go
+from workshop.features import asks, typed_go
 from workshop.pipeline import config
 
 SYSTEM = {"isMeta": True, "promptSource": "system"}
@@ -187,6 +187,52 @@ class NoAfterAGo(base.Decisions):
                 self.click(self.box(), "Accept it")
                 spoil()
                 self.assertIn(f"The click there does not count, as {why}", self.run_main("approve", "1")[2])
+
+    def broken(self, text):
+        (self.store.root / asks.STATE).write_text(text, encoding="utf-8")
+
+    def test_a_no_by_number_ends_each_go_though_the_command_repairs_the_list(self):
+        for way, (give, command, _) in self.ways.items():
+            for text in ("{", '{"rows": [1]}', '{"rows": {}, "closed": {"5": {}}}'):
+                for when in ("before the no", "after the no"):
+                    with self.subTest(way=way, text=text, when=when):
+                        self.begin()
+                        give()
+                        if when == "before the no":
+                            self.broken(text)
+                        self.type("no 42")
+                        self.broken(text)
+                        code, _, err = self.run_main(*command)
+                        self.assertNotEqual(code, 0)
+                        self.assertIn(NO, err)
+                        self.assertNotEqual(self.run_main(*command)[0], 0)
+
+    def test_a_no_by_number_ends_each_go_though_another_command_repairs_the_list(self):
+        home = self.sessions
+        for way, (give, command, _) in self.ways.items():
+            with self.subTest(way):
+                self.begin()
+                give()
+                self.broken('{"rows": [1]}')
+                self.type("no 42")
+                self.sessions = [("other", "/x")]
+                self.assertEqual(self.run_main("needs-you")[0], 0)
+                asks.check_idents(self.store)
+                self.sessions = home
+                self.assertNotEqual(self.run_main(*command)[0], 0)
+                give()
+                self.assertEqual(self.run_main(*command)[0], 0)
+
+    def test_a_go_with_no_later_no_of_a_person_counts_through_a_repair_of_the_list(self):
+        for way, (give, command, _) in self.ways.items():
+            for says in (lambda: None, lambda: self.says("no 42", user("no 42", None) | SYSTEM), lambda: self.type("no #99")):
+                with self.subTest(way):
+                    self.begin()
+                    give()
+                    says()
+                    self.broken('{"rows": [1]}')
+                    code, _, err = self.run_main(*command)
+                    self.assertEqual(code, 0, err)
 
 
 class Always(NoAfterAGo):

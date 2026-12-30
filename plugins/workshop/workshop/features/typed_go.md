@@ -83,7 +83,7 @@ The hook ends no go and gives no reply to a no. A go ended by mistake costs you 
 - An option of a gate can hold such a word, as in `#12 do not split it`. That still picks the option, where the message holds that option alone. `42 do not split it` picks it too, and ends every other unused go.
 - A go that was used already stays used. For a merge that waits, see [a merge you type](#a-merge-you-type).
 - A new go after a no counts, in the same turn too. A command can fail before you say no. Workshop then refuses the go of that command.
-- Workshop has to read the list of decisions to match `42` to a go. Where it can't, `no 42` ends every unused go.
+- Workshop has to read the list of decisions to match `42` to a go. Where it can't, `no 42` ends every unused go. Workshop repairs a broken list when it next saves the list. That can lose what `42` stood for. It first takes back each go that has a no after it.
 
 ### Who can end a go
 
@@ -148,7 +148,7 @@ The Principal chat alone has the hook. A chat keeps the hooks it opened with. Af
 
 ### The log of each go
 
-Workshop writes a `go_ended` line to `events.jsonl` for each go it used. It writes one too where a question box or `merge-cancel` took a go back. A no in the chat writes none. The line has the command, your words and `typed` or `click`. Workshop hides tokens in your words, and the line stays on this machine. At a gate, `typed` is also the source in [the decision log](audit.md#who-gave-the-answer) and in `answers.jsonl`. This counts the goes by source:
+Workshop writes a `go_ended` line to `events.jsonl` for each go it used. It writes one too where a question box or `merge-cancel` took a go back. A no in the chat writes a line in one case alone. That is where workshop then [repairs the list of decisions](#taking-a-go-back). Each line has the command, your words and `typed` or `click`. Workshop hides tokens in your words, and the line stays on this machine. At a gate, `typed` is also the source in [the decision log](audit.md#who-gave-the-answer) and in `answers.jsonl`. This counts the goes by source:
 
 ```bash
 jq -rs 'map(select(.type == "go_ended")) | group_by([.how, .source]) | .[] | "\(.[0].how) \(.[0].source) \(length)"' ~/.local/state/workshop/events.jsonl
