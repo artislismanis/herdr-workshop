@@ -211,6 +211,7 @@ class Run:
     noted_report: str = ""  # the hash of a reviewer's report once workshop added its wait for cores: features/second_check.md
     check_due: bool = False  # a merge found its PR needs a second check, which its start didn't show
     check_tried: str = ""  # the commit its last second check started on, so each gets one
+    check_refused: str = ""  # the commit GitHub's limit last refused a check of, so it's said once
     offered: bool = False  # its clean verdict was put to you as a merge offer
     found_late: bool = False  # a second AI review whose findings are on a card, as its PR merged before anything could act on them
     handed: bool = False  # its blocking finding went to a reply run

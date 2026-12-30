@@ -111,8 +111,14 @@ def refuse(line: str) -> None:
         raise ToolError("the decision has a character that doesn't show, so it isn't written")
 
 
+def new_workflow(target: Path) -> None:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text("# Workflow choices\n", encoding="utf-8")
+
+
 def add_decision(workflow: Path, line: str) -> None:
     refuse(line)
+    line = line.replace("\n", "\n  ")  # indented, so it reads back as one decision
     head, mark, body, after = _section(workflow.read_text(encoding="utf-8"))
     if not mark:
         head, mark = head.rstrip() + "\n\n", DECISIONS
