@@ -37,7 +37,7 @@
           },
           {
             "call": "api repos/acme/widgets/stacks --paginate --slurp",
-            "times": 1
+            "times": 2
           },
           {
             "call": "pr merge https://github.com/acme/widgets/pull/1 --squash --match-head-commit 1111111111111111111111111111111111111111",
@@ -59,6 +59,11 @@
             "call": "pr merge https://github.com/acme/widgets/pull/3",
             "times": 0
           }
+        ],
+        "gh_order": [
+          "api repos/acme/widgets/stacks --paginate --slurp",
+          "api repos/acme/widgets/stacks --paginate --slurp",
+          "pr merge https://github.com/acme/widgets/pull/1"
         ]
       }
     }

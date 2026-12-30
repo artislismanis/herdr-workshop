@@ -62,6 +62,11 @@ def _steps_by_heading(parts: list[list[str]], ran: str | None = None) -> list[st
     return steps
 
 
+def merge_point(pr: dict[str, Any]) -> str:
+    """The commit that put a merged PR on its base. GitHub can name none for one that merged in a trial, and its own last commit is on the base then."""
+    return (pr.get("mergeCommit") or {}).get("oid") or pr.get("headRefOid", "")
+
+
 class AfterMerge:
     """The part of the engine that lands a finished run."""
 
@@ -185,7 +190,7 @@ class AfterMerge:
         if place == "preprod":
             run.prod_checked = self.clock()
             self.save(run)
-        if place == "preprod" and not self.tools.reached(Path(run.repo_path), run.pr, pr["mergeCommit"]["oid"], self.prod_branches(run)):
+        if place == "preprod" and not self.tools.reached(Path(run.repo_path), run.pr, merge_point(pr), self.prod_branches(run)):
             return
         if place:
             self._reach(run, "prod")
@@ -286,7 +291,7 @@ class AfterMerge:
             return False
         try:
             pr = self.tools.pr_state(run.pr)
-            if self.tools.reached(Path(run.repo_path), run.pr, pr["mergeCommit"]["oid"], self.prod_branches(run)):
+            if self.tools.reached(Path(run.repo_path), run.pr, merge_point(pr), self.prod_branches(run)):
                 self._reach(run, "prod")
                 run.loops[step["id"]] = 0
                 return False
@@ -325,7 +330,7 @@ class AfterMerge:
             return steps
         check = checks[0]
         by_hand = self._release_steps(run, pr, check["line"])[0]  # one check a run, and a live-check line from outside the description is no check, so the rest wait for a person
-        repo, commit = Path(run.repo_path), (pr.get("mergeCommit") or {}).get("oid", "")
+        repo, commit = Path(run.repo_path), merge_point(pr)
         if why := livecheck.problem(cfg, check, self.tools.file_at(repo, commit, check["recipe"]) is not None):
             return [f"The live check did not start: {why} Nothing was spent.", *steps]
         try:

@@ -590,6 +590,25 @@ class Rules(test_merge_by_tick.Lands):
 
 
 class Unit(unittest.TestCase):
+    def test_a_commit_that_several_prs_merged_with_is_that_of_the_trial_pr_which_has_its_files(self):
+        hub = wire(self, tools := mock.Mock())
+
+        def beside(answer):
+            """GitHub names the commit for two PRs of the trial too, ahead of the trial PR."""
+            prs = answer.get("data", {}).get("repository", {}).get("object", {}).get("associatedPullRequests", {}).get("nodes", [])
+            for number in (1, 2) if prs else ():
+                one = copy.deepcopy(prs[-1]) | {"number": number, "url": f"https://github.com/o/r/pull/{number}"}
+                one["commits"]["nodes"][0]["commit"]["tree"]["oid"] = f"other {number}"
+                prs.insert(0, one)
+            return answer
+
+        self.assertEqual(tools.merged_as("o/r", "abc")["number"], 3)
+        hub.bend = beside
+        self.assertEqual((tools.merged_as("o/r", "abc")["number"], proven.of_tip(tools, "o/r", "main", "abc")), (3, proven.PROVEN))
+        hub.trees = ["t1", "t2"]  # and with none that has its files, no proof
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(proven.of_tip(tools, "o/r", "main", "abc"), proven.DIFFERS)
+
     def test_only_a_tree_that_differs_is_a_no_for_good(self):
         hub = wire(self, tools := mock.Mock())
         for change, said in ((set_to(), proven.PROVEN), (set_to(trees=["t1", "t2"]), proven.DIFFERS), (set_to(named=False), ""), (set_to(trees=[None, None]), "")):

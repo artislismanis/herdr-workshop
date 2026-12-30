@@ -614,7 +614,7 @@ class MergeListed(unittest.TestCase):
     def test_what_failed_before_it_asked_again_is_still_told(self):
         self.asked(dict(self.heads))
         self.heads[self.TWO] = "def5678ccc"
-        self.engine.tools.open_threads.side_effect = [1, 0]
+        self.engine.tools.open_threads.side_effect = lambda url: int(url == self.ONE)
         self.assertIn(f"Also not merged: {self.ONE}", self.go())
         self.assertIn(f"Not merged: {self.ONE}", self.go())
 
@@ -653,7 +653,7 @@ class MergeListed(unittest.TestCase):
     def test_what_failed_beside_a_waiting_pr_is_still_told_at_the_end(self):
         self.stale(self.TWO)
         self.asked(dict(self.heads))
-        self.engine.tools.open_threads.side_effect = [1, 0, 0]
+        self.engine.tools.open_threads.side_effect = lambda url: int(url == self.ONE)
         self.assertIn("Waiting on checks", self.go())
         self.heads[self.TWO] = "3333333ccc"
         self.engine.clock.return_value = 2000.0

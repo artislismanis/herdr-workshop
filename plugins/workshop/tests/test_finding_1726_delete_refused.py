@@ -14,7 +14,7 @@ class DeleteRefused(test_merge_together.World):
         self.prs[link]["checks"] = test_merge_together.GREEN
         for _ in range(3):
             self.tick()
-        self.assertEqual(self.prs[link]["state"], "CLOSED")
+        self.assertEqual(self.prs[link]["state"], "MERGED")
         self.assertEqual([event["result"] for event in self.kinds("merge_trial")], ["passed"])
 
 

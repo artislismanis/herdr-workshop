@@ -15,7 +15,7 @@ from workshop.engine import PROD_CHECK, Engine  # noqa: E402
 from workshop.shell import ToolError  # noqa: E402
 from workshop.sources import WorkItem  # noqa: E402
 from workshop.store import Run, Store  # noqa: E402
-from workshop.tick import check_work_items  # noqa: E402
+from workshop.tick import check_work_items, warm_work_items  # noqa: E402
 from workshop.tools import Tools  # noqa: E402
 from fakes import FakeSource, FakeThrottle, FakeTools, to_draft  # noqa: E402
 
@@ -48,6 +48,21 @@ class Deploy(unittest.TestCase):
             self.merged(base)
             run = self.engine.land(self.delivered())
             self.assertEqual((run.how, run.deployed, run.label, self.source.moves), ("", "preprod", "preprod", ["preprod"]))
+
+    def test_a_merge_github_names_no_commit_for_ends_the_run_too(self):
+        for base, how, moves in (("main", "merged", ["merged"]), ("dev", "", ["preprod"])):
+            with self.subTest(base):
+                self.setUp()
+                self.merged(base)
+                self.tools.pr["mergeCommit"] = None
+                run = self.engine.land(self.delivered())
+                self.assertEqual((run.how, bool(run.merged_by), self.source.moves), (how, True, moves))
+        self.assertEqual(self.tools.asked_reach[-1][2], "one", "its last commit is on the base, so that one is looked for")
+        self.engine.clock, self.tools.reaches = lambda: 1000.0 + PROD_CHECK, True
+        self.tools.warm = lambda name, *args: getattr(self.tools, name)(*args)
+        warm_work_items(self.engine)
+        check_work_items(self.engine)
+        self.assertEqual(self.engine.store.load("r", "7").how, "merged")
 
     def test_preprod_takes_the_worktree_but_keeps_watching(self):
         self.merged("dev")

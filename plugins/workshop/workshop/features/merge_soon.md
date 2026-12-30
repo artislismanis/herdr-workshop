@@ -30,6 +30,8 @@ Where the process can't start, the event log says why. The run still ends as it 
 
 Every 20 seconds it looks at each merge the tick waits on. It takes the lock once each check on the PR has passed. The checks on the base must have passed too. A [proven](install.md#a-proven-commit) tip with no red check also counts. First it [looks for a clash in each pair of green PRs](merge_clash.md). Then it finishes the merge and picks the next PR in line.
 
+It looks at [a trial of PRs together](merge_together.md) too. It merges a green one within a minute and then starts the next. While PRs wait for a trial, it looks for the base to pass.
+
 A tip whose files differ from those of its PR is never proven. `merge-soon` asks GitHub about such a tip once. It asks again about any other tip at the next look.
 
 The tick [saves what GitHub said](merge_by_tick.md#what-a-held-pr-costs) of a PR it holds. Those answers can be from before the tip was proven. On a proven tip, `merge-soon` drops them and reads the PR afresh. Right before the merge, workshop checks the proof again. If that check fails for any reason, `merge-soon` repeats it at the next look.

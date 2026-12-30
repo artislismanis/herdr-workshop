@@ -17,6 +17,7 @@ from .boardview import DONE_HOURS, Standing
 from .chat import CHAT
 from .checkouts import sync_checkouts
 from .engine import APPROVALS, ENVIRONMENTS, MANUAL, STOPS, SWEEP_EVERY, SWEEPS, WATCH, Engine, Stop
+from .engine_after_merge import merge_point
 from .engine_base import TICK_MERGE_LEFT, MERGING
 from .engine_reviews import blocking_ids
 from .keep import WATCH_DAYS, Facts, cleared, comment_ids, decide, fresh, thread_of
@@ -173,7 +174,7 @@ def warm_work_items(engine: Engine) -> None:
             if pr["state"] == "MERGED" and not run.merged_by:
                 engine.tools.warm("timeline", run.pr)  # for the merge's own record, made once
             if pr["state"] == "MERGED" and (run.environments or ENVIRONMENTS).get(pr.get("baseRefName", run.base)) == "preprod":
-                engine.tools.warm("reached", Path(run.repo_path), run.pr, pr["mergeCommit"]["oid"], engine.prod_branches(run))
+                engine.tools.warm("reached", Path(run.repo_path), run.pr, merge_point(pr), engine.prod_branches(run))
         except STOPS:
             pass  # check_work_items reads it live and reports what failed
 

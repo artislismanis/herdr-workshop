@@ -57,6 +57,7 @@ class Engine(Steps, Rules, Interventions, AfterMerge, Keeping, Planning, Reviews
         self.tip_was: dict[str, str] = {}  # by PR URL: what hold() last found the tip of its base, as proven.PROVEN or proven.WAITED, or blank for neither
         self.looks: dict[Any, Any] = {}  # what this tick read of each PR to tell whether it changed: merge_reads.py
         self.soon: dict[str, Any] = {}  # when this process last looked at waiting merges, and what it saw: features/merge_soon.md
+        self.trials: set[str] = set()  # each repo whose trial this tick has moved on already: features/merge_together.md
         self.unanswered: set[str] = set()  # each PR whose look ended on a fault that passes, so merge-soon looks again
         self.source_for: Callable[[Run], Source] = lambda run: self.outlet(run, source_for(run))
         store.clean = self._cleaned  # the one way out for the event log

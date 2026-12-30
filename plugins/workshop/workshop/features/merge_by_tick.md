@@ -25,6 +25,8 @@ A review stays good where the tick's waiting merge brings in the base cleanly. A
 
 One PR merges at a time in each repo. None merges until the checks on the base have passed, or its tip is [proven](install.md#a-proven-commit) with no red check. While a merge waits, the tick looks at no other PR in that repo. `workshop status` then says `another merge in this repo goes first`, unless a PR has a reason of its own. The event log records each merge as `merged_by_tick`. Its `tip` says `waited` where the checks on the base had passed, and `proven` where the merge didn't wait for them.
 
+With `merge_together` on, [a trial](merge_together.md) merges up to four PRs at once in place of these single merges. No other merge starts in that repo while a trial runs.
+
 A hold is the one exception. A waiting merge gives up its turn while a hold stops it, such as an open question from the Principal. The next PR can then merge first.
 
 Once the hold clears, the tick tries the merge again. On a branch workshop has updated, it keeps the saved merge for that. A new merge would need a new review.
@@ -112,7 +114,7 @@ The tick reruns only [GitHub Actions runs](../../../../docs/reference/pipelines.
 
 To merge a PR the tick gave up here, rerun its red checks by hand. Once they pass, give [a new go](#your-own-go).
 
-Before it starts a merge, the tick [tries each pair of green PRs for a clash](merge_clash.md). Workshop can also [test up to four finished PRs together](merge_together.md). That test merges nothing, and the rules on this page don't change.
+Before it starts a merge, the tick [tries each pair of green PRs for a clash](merge_clash.md). After [a trial of PRs together](merge_together.md#results) fails, its PRs merge one at a time. The PR at fault then fails here.
 
 ### A head a reply run pushed
 
@@ -251,6 +253,8 @@ A work item that finished since the last tick is under Merging by itself. That n
 Your go needs an approval where the base asks for one. It also needs one where workshop can't read the rule. Requested changes refuse your go as well. `merge = "admin"` skips the approval and the requested changes. In a stack, the base is the branch under the stack. [The PR list](../../../../docs/reference/work-items.md#prs) says when a PR with no approval shows under Needs you.
 
 You give a go with `M`, `workshop merge` or `merge-listed`. The tick may have a merge of the PR waiting. Your go then reads the head from GitHub first. The saved merge of the tick ends where you named that head, or named no commit. Your go then runs like any other. The rules on this page don't hold it.
+
+While [a trial](merge_together.md#while-a-trial-runs) runs in the repo, workshop saves your go. After the trial, your PR goes first in the next one or merges alone.
 
 A go at any other commit is refused as moved. It is refused even where the tick itself moved the head. Where GitHub can't be reached, the go isn't taken, so give it again. After either refusal, the merge of the tick waits as before. A go refused later leaves the PR to the next tick. Where the tick had updated the branch, it leaves the PR to the Principal unless a review passed on the new head.
 

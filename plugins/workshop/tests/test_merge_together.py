@@ -14,13 +14,13 @@ from test_merge_clash import Clones, git, url
 from workshop import features
 from workshop.engine_base import MERGED_PRS, MERGING, TICK_MERGE_LEFT
 from workshop.features import merge_by_tick, merge_together
-from workshop.merging import merge, refused_to
+from workshop.merging import finish_merges, merge, refused_to
 from workshop.shell import Offline, ToolError
-from workshop.tools import Tools
+from workshop.tools import HeadMoved, Tools
 
-GIT = ("join_heads", "_merge_tree", "clashing_pair", "fetch_refs", "branches_like", "push_commit", "drop_branch")
-NEVER = ("merge", "approve", "update_branch", "mark_ready", "mark_draft", "edit_pr", "edit_pr_body", "answer_thread", "rerequest", "retarget")
-STEPS = ("push_commit", "create_pr", "rerun_checks", "close_pr", "drop_branch")
+GIT = ("join_heads", "commits_since", "_merge_tree", "clashing_pair", "fetch_refs", "branches_like", "push_commit", "drop_branch")
+NEVER = ("approve", "mark_draft", "edit_pr", "edit_pr_body", "answer_thread", "rerequest", "retarget")
+STEPS = ("mark_ready", "push_commit", "create_pr", "rerun_checks", "close_pr", "drop_branch", "merge")
 ACTIONS = [{"name": "ci", "state": "FAILURE", "link": "https://github.com/o/r/actions/runs/7/job/1"}]
 
 
@@ -30,13 +30,22 @@ class World(test_merge_by_tick.Lands):
     def setUp(self):
         super().setUp()
         self.git, self.on, self.done, self.reran = Clones(self.root), True, 1600.0, []
+        git(self.git.author, "push", "-q", "origin", "HEAD:refs/heads/release")
         git(self.git.clone, "config", "user.name", "t")
         git(self.git.clone, "config", "user.email", "t@example.com")
         for name in GIT:
             setattr(self.tools, name, getattr(Tools(), name))
         self.never = {name: mock.Mock(side_effect=AssertionError(name)) for name in NEVER}
+        self.updated, self.quiet = [], set()  # quiet: each PR that GitHub never shows as merged
+        origin = self.git.origin
         reads = {
-            "pr_state": lambda pr, fresh=False: {"state": self.prs[pr]["state"], "isDraft": self.prs[pr].get("draft", True), "baseRefName": self.prs[pr]["base"], "reviewDecision": "", "body": ""},
+            "pr_state": lambda pr, fresh=False: {"state": self.prs[pr]["state"], "isDraft": self.prs[pr].get("draft", True), "baseRefName": self.prs[pr]["base"], "reviewDecision": self.prs[pr].get("review", ""), "body": "", "headRefOid": self.prs[pr]["head"], "mergeCommit": self.prs[pr].get("commit")},
+            "against_base": lambda pr, head: {"behind": self.behind(head), "base": git(origin, "rev-parse", "main"), "branch": self.prs[pr]["base"], "mergeable": "MERGEABLE", "files": git(origin, "diff", "--name-only", f"main...{head}").split(), "theirs": None},
+            "behind": lambda pr, base, head: self.behind(head, base),
+            "merge": self.merge_pr,
+            "update_branch": self.update,
+            "pr_title": lambda pr: f"Change {self.prs[pr]['branch']}",
+            "mark_ready": lambda work, pr: self.prs[pr].update(draft=False),
             "checks": lambda pr: (self.prs[pr]["head"], self.prs[pr]["checks"]),
             "health": lambda pr, fresh=False: self.prs[pr],
             "head_branch": lambda pr: self.prs[pr]["branch"],
@@ -51,7 +60,15 @@ class World(test_merge_by_tick.Lands):
         }
         for name, fake in (reads | self.never).items():
             setattr(self.tools, name, fake)
-        self.prs, self.opened = {}, []
+        self.prs, self.opened, self.admins = {}, [], []
+        self.allows = {  # what gh says of merges into main, by the end of each call
+            "mergeCommitAllowed": {"mergeCommitAllowed": True},
+            "/rules/branches/main?per_page=100": [],
+            "/branches/main": {"protected": False, "protection": {"enabled": False, "required_status_checks": {"enforcement_level": "off", "contexts": [], "checks": []}}},
+        }
+        asked = mock.patch("workshop.tools.run_json", side_effect=lambda *args, **how: next(answer for end, answer in self.allows.items() if args[-1].endswith(end)))
+        asked.start()
+        self.addCleanup(asked.stop)
         self.engine.store.path("repo", "DE-1").unlink()
 
     def tearDown(self):
@@ -68,18 +85,61 @@ class World(test_merge_by_tick.Lands):
         self.prs[url(number)] = {"state": "OPEN", "head": head, "checks": GREEN, "base": "main", "branch": f"b{number}", "threads": 0}
         return self.other(f"DE-{number + 100}", pr=url(number), pushed=head, **fields)
 
-    def create(self, work, branch, base, title, body):
+    def create(self, work, branch, base, title, body, draft=True):
         link = url(900 + len(self.opened))
-        self.prs[link] = {"state": "OPEN", "head": self.branches()[branch], "checks": RUNNING, "base": base, "branch": branch, "threads": 0}
+        self.prs[link] = {"state": "OPEN", "head": self.branches()[branch], "checks": RUNNING, "base": base, "branch": branch, "threads": 0, "draft": draft}
         self.opened.append((link, title, body))
         return link
+
+    def behind(self, head, base="main"):
+        return int(git(self.git.origin, "rev-list", "--count", f"{head}..{base}"))
+
+    def commit(self, tree, *parents, message="m"):
+        return git(self.git.author, "commit-tree", tree, *(word for parent in parents for word in ("-p", parent)), "-m", message)
+
+    def joined(self, ours, theirs):
+        git(self.git.author, "fetch", "-q", "origin", ours, theirs)
+        return git(self.git.author, "merge-tree", "--write-tree", ours, theirs)
+
+    def merge_pr(self, pr, admin, sha, subject=""):
+        """As GitHub merges: a squash, or a merge commit where a subject asks for one, which also merges each open PR whose head it brings in."""
+        self.assertEqual((self.prs[pr]["state"], self.prs[pr].get("draft", True)), ("OPEN", False))
+        if self.prs[pr]["head"] != sha:
+            raise HeadMoved(pr, sha, self.prs[pr]["head"])
+        main = git(self.git.origin, "rev-parse", "main")
+        made = self.commit(self.joined(main, sha), main, *([sha] if subject else []), message=subject or f"squash {pr}")
+        git(self.git.author, "push", "-q", "origin", f"{made}:refs/heads/main")
+        git(self.git.author, "fetch", "-q", "origin")
+        self.merged.append((pr, sha, subject))
+        self.admins.append(admin)
+        for other, at in self.prs.items():
+            if at["state"] == "OPEN" and other not in self.quiet and (other == pr or not self.behind(made, at["head"])):
+                at.update(state="MERGED", commit={"oid": made} if other == pr else None)
+
+    def update(self, pr, head):
+        """GitHub's own merge of the base into the branch of a PR."""
+        self.updated.append(pr)
+        main = git(self.git.origin, "rev-parse", "main")
+        new = self.commit(self.joined(head, main), head, main)
+        git(self.git.author, "push", "-qf", "origin", f"{new}:refs/pull/{pr.rsplit('/', 1)[-1]}/head")
+        self.prs[pr].update(head=new, checks=RUNNING)
+        self.tools.parented = {**self.tools.parented, new: [head, main]}
 
     def branches(self):
         return dict(row.split()[::-1] for row in git(self.git.origin, "for-each-ref", "--format=%(objectname) %(refname:short)", "refs/heads/merge-trial").splitlines())
 
-    def tick(self):
-        with contextlib.redirect_stdout(io.StringIO()):
-            merge_together.tick_ended(self.engine, self.cfg())
+    singles = False  # whether a PR also merges alone here
+
+    def tick(self, cfg=None):
+        """The parts of a tick that can merge, in their order."""
+        cfg = cfg or self.cfg()
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.nullcontext() if self.singles else mock.patch.object(merge_by_tick, "merge_turn", return_value=False):
+            finish_merges(self.engine, cfg)
+            merge_by_tick.tick_ended(self.engine, cfg)
+            merge_together.tick_ended(self.engine, cfg)
+
+    def push(self, number, text="again\n"):
+        self.prs[url(number)]["head"] = self.git.head(number, {f"{number}.md": text})
 
     def begin(self, *numbers):
         for number in numbers or (1, 2):
@@ -98,7 +158,7 @@ class World(test_merge_by_tick.Lands):
 
 
 class Trials(World):
-    def test_four_prs_go_into_one_draft_from_the_tip_in_merge_order(self):
+    def test_four_prs_go_into_one_pr_from_the_tip_in_merge_order(self):
         before = self.git.state()
         self.begin(1, 2, 3, 4, 5)
         self.tick()
@@ -107,6 +167,8 @@ class Trials(World):
         log = git(self.git.origin, "log", "--first-parent", "--reverse", "--format=%P", f"main..{branch}").splitlines()
         self.assertEqual([line.split()[1] for line in log], [self.prs[url(n)]["head"] for n in (1, 2, 3, 4)])
         self.assertEqual(log[0].split()[0], git(self.git.origin, "rev-parse", "main"))
+        self.assertEqual(git(self.git.origin, "log", "--first-parent", "--reverse", "--format=%s", f"main..{branch}").splitlines(), [f"Change b{n} (#{n})" for n in (1, 2, 3, 4)])
+        self.assertFalse(self.prs[link]["draft"])
         for text in (title, body):
             self.assertTrue(text.startswith("[ai] "))
             self.assertRegex(text, r"#1, #2, #3 and #4.*(?i:do not merge)")
@@ -121,9 +183,9 @@ class Trials(World):
         self.assertEqual(self.git.state(), before)
         self.tick()
         self.result()
-        self.add(1, {"1.md": "again\n"})
+        self.add(6)
         self.tick()
-        self.assertEqual(len(self.opened), 2)
+        self.assertEqual([title for _, title, _ in self.opened[1:]], ["[ai] Trial of #5 and #6, do not merge"])
 
     def test_each_reason_of_hold_a_stack_and_another_base_keep_a_pr_out(self):
         for why, fields, now in (("hold", {"hold_reason": "wait"}, {}), ("order", {"merge_after": "DE-9"}, {}), ("layer", {"below": "DE-9"}, {}), ("thread", {}, {"threads": 1}), ("check", {}, {"checks": RUNNING}), ("base", {}, {"base": "release"}), ("ready by a person", {}, {"draft": False}),("key", {}, {}), ("stack", {}, {})):
@@ -228,21 +290,23 @@ class Trials(World):
                 self.assertEqual(self.tools.rerun_checks.called, bool(why))
                 self.assertIn(why, said["why"])
 
-    def test_a_move_of_main_or_a_pr_is_noted_and_the_trial_runs_on(self):
-        for where in ("main", "pr"):
+    def test_a_move_of_main_or_a_pr_merges_nothing_and_a_new_trial_takes_those_left(self):
+        for where, second in (("main", "#1, #2 and #3,"), ("pr", "#2 and #3,")):
             with self.subTest(where):
                 self.doCleanups()
                 self.setUp()
-                link = self.begin()
+                link = self.begin(1, 2, 3)
                 if where == "main":
                     git(self.git.author, "push", "-q", "origin", "HEAD:main")
                 else:
-                    self.prs[url(1)]["head"] = "moved"
+                    self.push(1)
                 self.tick()
                 self.assertEqual(self.prs[link]["state"], "OPEN")
                 self.prs[link]["checks"] = GREEN
                 self.tick()
-                self.assertEqual((self.result()["result"], self.result()["moved"]), ("passed", True))
+                [said] = self.kinds("merge_trial")
+                self.assertEqual((said["result"], said["moved"], self.merged, len(self.opened)), ("ended", True, [], 2))
+                self.assertIn(second, self.opened[1][1])
 
     def test_a_trial_ends_without_a_result(self):
         def late(link):
@@ -312,11 +376,11 @@ class Trials(World):
             with self.subTest(call):
                 self.doCleanups()
                 self.setUp()
-                self.prs[self.begin()]["checks"] = GREEN
+                self.prs[self.begin()]["checks"] = RED
                 with mock.patch.object(self.tools, call, side_effect=ToolError("HTTP 403")):
                     self.tick()
                 [said] = self.kinds("merge_trial")
-                self.assertEqual((said["result"], said["moved"], self.branches()), ("passed", moved, {}))
+                self.assertEqual((said["result"], said["moved"], self.branches()), ("failed", moved, {}))
                 self.assertIn(why, said["why"])
 
     def test_a_delete_with_no_answer_is_tried_again(self):
@@ -392,7 +456,7 @@ class Trials(World):
         git(self.git.origin, "config", "receive.denyDeletes", "true")
         self.tick()
         self.assertIn("stays on GitHub", self.kinds("merge_trial")[0]["why"])
-        self.add(1, {"1.md": "again\n"})
+        self.add(3), self.add(4)
         self.tick()
         self.assertEqual((len(self.opened), len(self.branches())), (2, 2))
 
@@ -437,8 +501,7 @@ class Trials(World):
                     cfg["repos"]["two"] = cfg["repos"]["repo"]
                     store.write(merge_together.STATE, {"two": store.read(merge_together.STATE)["repo"]})
                 self.add(3)  # so the new trial has a commit of its own
-                with contextlib.redirect_stdout(io.StringIO()):
-                    merge_together.tick_ended(self.engine, cfg)
+                self.tick(cfg)
                 self.assertEqual(([self.prs[pr]["state"] for pr, *_ in self.opened], self.kinds("merge_trial")), (["OPEN", "OPEN"], []))
                 self.assertIn(self.prs[old]["branch"], self.branches())
                 self.assertIn("is a trial", refused_to(self.engine, self.cfg(), old, True))
@@ -489,7 +552,7 @@ class Trials(World):
         self.add(1)
         self.add(2, merge_after="DE-101")
         with mock.patch.object(self.engine, "tools", mock.Mock(spec=["cool"])):
-            self.tick()
+            self.assertEqual(merge_together.start(self.engine, self.cfg(), "repo"), "")
         self.assertEqual(self.reasons(), [])
 
 
@@ -499,10 +562,10 @@ class Killed(BaseException):
 
 class Rules(World):
     def test_a_tick_killed_anywhere_still_gives_one_result_and_leaves_nothing(self):
-        """Invariant: same result when run twice. The tear-down of each round holds the other: no trial acts on a PR."""
+        """Invariant: same result when run twice. A killed tick, run again, merges each PR once and logs it once."""
         chance = random.Random(1726)
-        for number in range(40):
-            again, kills = chance.choice((GREEN, ACTIONS)), {(chance.choice((*STEPS, "note")), chance.choice(("before", "after"))) for _ in range(chance.randint(1, 5))}
+        for number in range(60):
+            again, kills = chance.choice((GREEN, ACTIONS)), {(chance.choice((*STEPS, "note")), chance.choice(("before", "after"))) for _ in range(chance.randint(1, 7))}
             with self.subTest(number=number, kills=kills, again=again):
                 self.doCleanups()
                 self.setUp()
@@ -534,9 +597,14 @@ class Rules(World):
                     self.now += 100
                 said = self.result()
                 self.assertEqual((len(self.opened), said["result"], said["reran"]), (1, "passed" if again == GREEN else "failed", True))
+                merged = [url(1), url(2)] if again == GREEN else []
+                self.assertEqual((len(self.merged), sorted(event["pr"] for event in self.kinds("merged_by_tick"))), (bool(merged), merged))
+                self.assertEqual([run.merged_by for run in self.engine.store.all()], ["someone" if merged else ""] * 2)
+                self.assertEqual(self.engine.store.read(merge_together.STATE)["repo"]["late"], {})
 
     def test_with_the_setting_off_each_call_is_the_one_from_before(self):
-        """Invariant: old and new code agree. The old code had no `trial_hold` and no hook here."""
+        """Invariant: old and new code agree. The old code had no `trial_hold`, no `trial_first` and no call of merge_together.py in the pick."""
+        before = mock.Mock(**{"turn.return_value": None, "first_in_line.return_value": "", "is_on.return_value": False})
         chance = random.Random(1726)
         for number in range(25):
             prs = [(n, {"threads": chance.choice((0, 0, 1)), "checks": chance.choice((GREEN, GREEN, RED, RUNNING))}) for n in range(1, chance.randint(2, 5))]
@@ -545,22 +613,30 @@ class Rules(World):
                 self.doCleanups()
                 self.setUp()
                 self.on, calls[old] = False, []
-                self.tools.commit_sha = lambda repo, ref: "b1"
+                self.tools.commit_sha, self.tools.behind = lambda repo, ref: "b1", lambda *_: 0
+                self.tools.against_base = lambda pr, head: {"behind": number % 2, "base": "b1", "branch": "main", "mergeable": "MERGEABLE", "files": ["a.py"], "theirs": None}
                 for name in dir(self.tools):
                     if callable(real := getattr(self.tools, name)) and not name.startswith("__"):
-                        real = (lambda *_, **__: None) if name in NEVER else real
+                        real = (lambda *_, **__: None) if name in (*NEVER, "merge", "update_branch", "mark_ready") else real
                         setattr(self.tools, name, lambda *args, _name=name, _real=real, **how: (calls[old].append((_name, [str(one).replace(str(self.root), "") for one in args])), _real(*args, **how))[1])
                 for n, now in prs:
                     self.add(n)
                     self.prs[url(n)].update(now, head=f"h{n}")
                     self.change_pushed(n)
-                with mock.patch("workshop.merging.trial_hold", return_value="") if old else contextlib.nullcontext(), contextlib.redirect_stdout(io.StringIO()):
-                    merge_by_tick.tick_ended(self.engine, self.cfg())
-                    if not old:
-                        merge_together.tick_ended(self.engine, self.cfg())
-                    refused_to(self.engine, self.cfg(), url(1), True)
-                    with contextlib.suppress(ToolError):
-                        merge(self.engine, self.cfg(), url(1))
+                with contextlib.ExitStack() as patches, contextlib.redirect_stdout(io.StringIO()):
+                    if old:
+                        for name in ("trial_hold", "trial_first"):
+                            patches.enter_context(mock.patch(f"workshop.merging.{name}", return_value=""))
+                        patches.enter_context(mock.patch.object(merge_by_tick, "merge_together", before))
+                    for _ in range(3):
+                        finish_merges(self.engine, self.cfg())
+                        merge_by_tick.tick_ended(self.engine, self.cfg())
+                        if not old:
+                            merge_together.tick_ended(self.engine, self.cfg())
+                        refused_to(self.engine, self.cfg(), url(1), True)
+                        with contextlib.suppress(ToolError):
+                            merge(self.engine, self.cfg(), url(1))
+                        self.now += 100
             with self.subTest(number=number, prs=prs):
                 self.assertTrue(calls[True])
                 self.assertEqual(calls[False], calls[True])
