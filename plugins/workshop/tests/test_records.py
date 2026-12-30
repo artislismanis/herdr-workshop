@@ -19,6 +19,7 @@ from unittest import mock
 
 import test_engine_steps
 from fakes import Case, FakeThrottle, to_draft
+from test_process_start import stop
 from workshop import board, engine_base, learn, record_files
 from workshop.engine import Engine
 from workshop.shell import ToolError
@@ -129,7 +130,7 @@ class Copy(unittest.TestCase):
     def test_a_command_under_way_writes_its_exit_code_in_the_new_place(self):
         finished, woke = self.old / "qa.exit", self.root / "woke"
         pid, started = Tools().start_command("while [ ! -f go ]; do sleep 0.02; done; exit 3", self.root, self.old / "qa.md", finished, "echo x >> woke")
-        self.addCleanup(Tools().stop_command, pid, started)
+        self.addCleanup(stop, self, pid, 0, started=started)
         record_files.copy(self.old, self.new, "qa.exit")
         self.assertFalse((self.new / "qa.exit").exists())
         (self.root / "go").touch()
