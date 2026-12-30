@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from ..engine import STOPS, Engine
-from ..engine_base import LATE_FINDINGS, PR_BODY
+from ..engine_base import DENIED_TEXT, LATE_FINDINGS, PR_BODY
 from ..engine_steps import SECURITY_NOTE
 from ..followups import private_in
 from ..merging import review_due, worked_since
@@ -38,19 +38,21 @@ def fixed_in(claim: Any, pushed: list[str]) -> str:
     return next((commit for commit in pushed if commit.startswith(claim.strip())), "")
 
 
-def line_of(finding: dict[str, str], answer: dict[str, Any], commit: str, clean: Callable[[str], str] = str) -> str:
-    """One finding and what became of it. Text goes in only if private_in() clears it as written and once cleaned."""
+def line_of(finding: dict[str, str], answer: dict[str, Any], commit: str, clean: Callable[[str], str] = str) -> tuple[str, bool]:
+    """The line for one finding, and whether it still holds the run: late_findings.md. Text goes in only if private_in() clears it as written and once cleaned."""
     reason = answer["reason"] if isinstance(answer.get("reason"), str) else ""
     summary, why = (" ".join(clean(text).split()).rstrip(".") for text in (finding["summary"], reason))
     end = f"Fixed in {commit[:7]}." if commit else "It has no fix."
     if SECURITY_NOTE.match(finding["summary"]):
-        return f"- A security fault. {end}"
+        return f"- A security fault. {end}", not commit
     name = f"- {finding['id']} ({finding['kind']})"
     if private := private_in([finding["summary"], reason, f"{summary} {why}"]):
-        return f"{name}: left out, as its text looks to hold {private}. {end}"
+        return f"{name}: left out, as its text looks to hold {private}. {end}", not commit
     if not commit:
         end = f"No fix: {why[:MOST]}." if why else "No fix: the commit given isn't one this run pushed." if answer.get("commit") else "No answer was recorded for it."
-    return f"{name}: {summary[:MOST]}. {end}"
+    line, given = f"{name}: {summary[:MOST]}. {end}", " ".join(reason.split()).rstrip(".")
+    declined = finding["kind"] == "note" and answer.get("commit") in (None, "") and given and DENIED_TEXT not in given and clean(line).endswith(f" No fix: {given}.")  # cleaned again, as the send does: late_findings.md
+    return line, not (commit or declined)
 
 
 def by_hand_and_tests(events: list[dict[str, Any]]) -> list[str]:
@@ -70,7 +72,7 @@ def by_hand_and_tests(events: list[dict[str, Any]]) -> list[str]:
 
 
 def comment(engine: Engine, run: Run) -> tuple[str, str]:
-    """The comment, and the text of each finding with no fix."""
+    """The comment, and the text of each finding that still holds the run."""
     text = f"## Findings\n\n{run.review_findings}"
     found, blocks = findings(text), finding_blocks(text)
     said = answers(engine.store.files(run) / LATE_FINDINGS)
@@ -78,15 +80,16 @@ def comment(engine: Engine, run: Run) -> tuple[str, str]:
     for finding in found or []:
         answer = said.get(finding["id"], {})
         commit = fixed_in(answer.get("commit"), run.pushed_commits)
-        lines.append(line_of(finding, answer, commit, lambda text: engine._scrub(run, text)))
-        if not commit:
+        line, holds = line_of(finding, answer, commit, lambda text: engine._scrub(run, text))
+        lines.append(line)
+        if holds:
             left.append(blocks[finding["id"]])
     head = "A second AI review read this PR after it opened. This is what became of each finding."
     return "\n".join([engine.mark + head, "", *(lines or ["- Workshop couldn't read the findings."]), *by_hand_and_tests(engine.store.events(run))]), "\n\n".join(left)
 
 
 def look(engine: Engine, cfg: dict[str, Any], run: Run) -> None:
-    """One step on: the comment goes out once the fixes are pushed, and once it is up a run with a fix for each finding holds no merge."""
+    """One step on: posts the comment once fixes are pushed. Then settles a run with nothing open."""
     if run.findings_told == "owed":
         pushed = run.replied or not (run.left_unpushed or run.push_waits)
         if pushed and not any(e.get("round") == run.begun and (e["repo"], e["key"]) == (run.repo, run.key) for e in engine._pending()):
