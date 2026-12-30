@@ -217,7 +217,7 @@ class Found:
         first, several = self.shorts[0], len(self.shorts) > 1
         whole = short.fitted("; ".join(one.ask for one in self.shorts), holds=first.holds) if several else first
         questions = [one.entry() for one in self.shorts] if several else []
-        return {"number": self.number, "title": self.short_title or cut(self.about), "link": self.link, "kind": self.kind,"ref": self.ref, "reference": self.reference, **whole.entry(), "holds": self.holds, "since": self.since, "choice": self.choice, "your_key": self.your_key, "questions": questions, "owner": self.owner, "owner_why": self.owner_why}
+        return {"number": self.number, "title": self.short_title or cut(self.about), "link": self.link, "kind": self.kind, "ref": self.ref, "reference": self.reference, **whole.entry(), "holds": self.holds, "since": self.since, "choice": self.choice, "your_key": self.your_key, "questions": questions, "owner": self.owner, "owner_why": self.owner_why}
 
 
 def sound(entry: object, kinds: dict[str, Any]) -> bool:
