@@ -96,7 +96,7 @@ class Repo(unittest.TestCase):
         return breaking.breaks(self.job(**more))
 
     def outcomes(self, result):
-        return {(one.path, one.what): (one.outcome, one.why) for one in result["breaks"]}
+        return {(one.path, one.what): (one.result, one.why) for one in result["breaks"]}
 
     def found(self, result, text):
         return next(one for one in result["breaks"] if text in one.what)
@@ -109,15 +109,15 @@ class Outcomes(Repo):
         result = self.run_breaks()
         self.assertTrue(result["finished"], result["notes"])
         for kind in ("check taken out: `if age < 18`", "condition loosened: `not banned` dropped", "condition loosened: the limit of `age < 120`", "`allowed` does nothing"):
-            self.assertEqual(self.found(result, kind).outcome, NOTICED, kind)
-        self.assertEqual({one.outcome for one in result["breaks"]}, {NOTICED}, breaking.render(result))
+            self.assertEqual(self.found(result, kind).result, NOTICED, kind)
+        self.assertEqual({one.result for one in result["breaks"]}, {NOTICED}, breaking.render(result))
 
     def test_a_weak_test_leaves_breaks_unnoticed_and_names_the_tests_that_ran(self):
         self.write("calc.py", CALC)
         self.write("tests/test_calc.py", WEAK)
         result = self.run_breaks()
         check = self.found(result, "check taken out: `if age < 18`")
-        self.assertEqual((check.outcome, check.tests), (MISSED, ["tests/test_calc.py::test_lets_an_adult_in"]))
+        self.assertEqual((check.result, check.tests), (MISSED, ["tests/test_calc.py::test_lets_an_adult_in"]))
         self.assertIn("`tests/test_calc.py::test_lets_an_adult_in`", breaking.render(result))
         self.assertEqual(self.found(result, "`raise ValueError").why, breaking.NO_TEST)
 
@@ -128,7 +128,7 @@ class Outcomes(Repo):
         with mock.patch.object(breaking.Runner, "launch", side_effect=AssertionError("no test covers it")) as launch:
             result = self.run_breaks()
         launch.assert_not_called()
-        self.assertEqual({(one.outcome, one.why) for one in result["breaks"]}, {(MISSED, breaking.NO_TEST)})
+        self.assertEqual({(one.result, one.why) for one in result["breaks"]}, {(MISSED, breaking.NO_TEST)})
 
     def test_a_row_of_a_data_file_is_taken_out(self):
         self.write("load.py", "import tomllib\nfrom pathlib import Path\n\ndef names():\n    return tomllib.loads((Path(__file__).parent / 'names.toml').read_text())\n")
@@ -136,29 +136,29 @@ class Outcomes(Repo):
         self.write("names.toml", 'kept = "a"\nloose = "b"\n')
         self.write("tests/test_names.py", "from load import names\n\ndef test_kept():\n    assert names()['kept'] == 'a'\n")
         result = self.run_breaks()
-        self.assertEqual(self.found(result, 'row taken out: `kept = "a"`').outcome, NOTICED, result["notes"])
-        self.assertEqual(self.found(result, 'row taken out: `loose = "b"`').outcome, MISSED)
+        self.assertEqual(self.found(result, 'row taken out: `kept = "a"`').result, NOTICED, result["notes"])
+        self.assertEqual(self.found(result, 'row taken out: `loose = "b"`').result, MISSED)
 
     def test_a_line_that_only_a_child_process_runs_counts(self):
         self.write("child.py", "def stop(x):\n    if x:\n        raise SystemExit(3)\n\nstop(1)\n")
         self.write("tests/test_child.py", "import subprocess, sys\n\ndef test_child():\n    assert subprocess.run([sys.executable, 'child.py']).returncode == 3\n")
         result = self.run_breaks()
-        self.assertEqual(self.found(result, "check taken out").outcome, NOTICED, breaking.render(result))
+        self.assertEqual(self.found(result, "check taken out").result, NOTICED, breaking.render(result))
 
     def test_tests_that_fail_with_nothing_broken_never_count_as_noticing(self):
         self.write("calc.py", CALC)
         self.write("tests/test_calc.py", "from calc import allowed\n\ndef test_stale():\n    assert allowed(30, False) == 'yes'\n")
         result = self.run_breaks()
         check = self.found(result, "check taken out: `if age < 18`")
-        self.assertEqual((check.outcome, check.why), (UNTRIED, breaking.RED))
-        self.assertNotIn(NOTICED, [one.outcome for one in result["breaks"]])
+        self.assertEqual((check.result, check.why), (UNTRIED, breaking.RED))
+        self.assertNotIn(NOTICED, [one.result for one in result["breaks"]])
 
     def test_a_break_that_hangs_is_stopped_and_counts_as_noticed(self):
         self.write("count.py", "def over(x):\n    return x > 3\n\ndef count():\n    n = 0\n    while not over(n):\n        n += 1\n    return n\n")
         self.write("tests/test_count.py", "from count import count\n\ndef test_count():\n    assert count() == 4\n")
         with mock.patch.object(breaking, "SPARE", 2.0):
             result = self.run_breaks()
-        self.assertEqual((self.found(result, "`over` does nothing").outcome, self.found(result, "`over` does nothing").why), (NOTICED, "its tests hung"))
+        self.assertEqual((self.found(result, "`over` does nothing").result, self.found(result, "`over` does nothing").why), (NOTICED, "its tests hung"))
 
     def test_a_renamed_file_and_a_space_in_a_path_are_tried_and_a_deleted_one_is_not(self):
         self.write("old name.py", CALC)
@@ -171,7 +171,7 @@ class Outcomes(Repo):
         self.write("tests/test_more.py", "import importlib\n\ndef test_more():\n    assert importlib.import_module('new name').more(1) == 1\n")
         result = self.run_breaks()
         self.assertEqual({one.path for one in result["breaks"]}, {"new name.py"})
-        self.assertEqual(self.found(result, "`more` does nothing").outcome, NOTICED, breaking.render(result))
+        self.assertEqual(self.found(result, "`more` does nothing").result, NOTICED, breaking.render(result))
 
     def test_other_code_is_listed_as_not_tried_and_tests_docs_and_prompts_are_left_out(self):
         self.write("run.sh", "#!/bin/sh\necho hi\n")
@@ -179,7 +179,7 @@ class Outcomes(Repo):
         self.write("prompt.md", "Do it.\n")
         self.write("tests/helper.py", "def helper():\n    return 1\n")
         result = self.run_breaks()
-        self.assertEqual({(one.path, one.outcome) for one in result["breaks"]}, {("run.sh", UNTRIED)})
+        self.assertEqual({(one.path, one.result) for one in result["breaks"]}, {("run.sh", UNTRIED)})
 
     def test_a_skipped_file_is_never_run_or_named(self):
         self.write("calc.py", CALC)
@@ -189,7 +189,7 @@ class Outcomes(Repo):
         copy.parent.mkdir(parents=True)
         copy.write_text(GOOD, encoding="utf-8")
         result = self.run_breaks(hidden=str(self.root / "held"))
-        self.assertEqual(self.found(result, "check taken out: `if age < 18`").outcome, MISSED)
+        self.assertEqual(self.found(result, "check taken out: `if age < 18`").result, MISSED)
         self.assertNotIn("hidden", breaking.render(result) + (self.root / "out.json").read_text())
 
     def test_the_worktree_is_left_as_it_was_and_nothing_stays_behind(self):
@@ -215,7 +215,7 @@ class Outcomes(Repo):
             """)
         with mock.patch.dict(os.environ, {"GH_TOKEN": "t", "SOME_API_KEY": "k", "SSH_AUTH_SOCK": "s", "HERDR_ENV": "1"}):
             result = self.run_breaks()
-        self.assertEqual(self.found(result, "`peek` does nothing").outcome, NOTICED, breaking.render(result))
+        self.assertEqual(self.found(result, "`peek` does nothing").result, NOTICED, breaking.render(result))
 
 
 class Limits(Repo):
@@ -244,7 +244,7 @@ class Limits(Repo):
             result = self.run_breaks()
         self.assertEqual([one["what"] for one in self.tried], ["`quiet` does nothing"])
         busy = self.found(result, "`busy` does nothing")
-        self.assertEqual((busy.outcome, busy.why), (UNTRIED, "the time limit of 5 minutes was reached"))
+        self.assertEqual((busy.result, busy.why), (UNTRIED, "the time limit of 5 minutes was reached"))
         self.assertIn("`two.py:1` `busy` does nothing. The time limit", breaking.render(result))
 
     def test_the_breaks_go_side_by_side_on_the_free_cores(self):
@@ -268,14 +268,14 @@ class Limits(Repo):
         self.write("tests/test_slow.py", "import time\nfrom two import busy\n\ndef test_slow():\n    time.sleep(120)\n")
         with mock.patch.object(breaking, "Pool", lambda run: Grants(2)):
             result = self.run_breaks(minutes=0.5)
-        self.assertEqual(self.found(result, "`quiet` does nothing").outcome, NOTICED, breaking.render(result))
+        self.assertEqual(self.found(result, "`quiet` does nothing").result, NOTICED, breaking.render(result))
 
     def test_a_cut_test_file_hides_no_line_of_a_file_it_does_not_cover(self):
         self.write("tests/test_slow.py", "import time\nfrom two import busy\n\ndef test_slow():\n    time.sleep(120)\n")
         self.write("lone.py", "def lone(x):\n    return x\n")
         with mock.patch.object(breaking, "Pool", lambda run: Grants(2)):
             result = self.run_breaks(minutes=0.2)
-        self.assertEqual({(one.outcome, one.why) for one in result["breaks"] if one.path == "lone.py"}, {(MISSED, breaking.NO_TEST)}, breaking.render(result))
+        self.assertEqual({(one.result, one.why) for one in result["breaks"] if one.path == "lone.py"}, {(MISSED, breaking.NO_TEST)}, breaking.render(result))
 
     def test_the_file_with_the_most_breaks_keeps_its_tests_when_many_test_files_changed(self):
         for name in "abcdef":
@@ -291,7 +291,7 @@ class Limits(Repo):
     def test_a_line_that_two_tests_run_counts_for_both(self):
         self.write("tests/test_two.py", "from two import busy\n\ndef test_a():\n    busy()\n\ndef test_b():\n    busy()\n")
         found = self.found(self.run_breaks(), "`busy` does nothing")
-        self.assertEqual((found.outcome, sorted(found.tests)), (MISSED, ["tests/test_two.py::test_a", "tests/test_two.py::test_b"]))
+        self.assertEqual((found.result, sorted(found.tests)), (MISSED, ["tests/test_two.py::test_a", "tests/test_two.py::test_b"]))
 
     def test_broken_code_has_a_time_of_its_own_so_python_compiles_it_again(self):
         times = []
@@ -369,7 +369,7 @@ class Rounds(Repo):
         self.assertEqual(breaking.render(again), breaking.render(self.first))
 
     def test_a_new_test_retries_the_unnoticed_breaks_and_no_noticed_one(self):
-        noticed = {one.what for one in self.first["breaks"] if one.outcome == NOTICED}
+        noticed = {one.what for one in self.first["breaks"] if one.result == NOTICED}
         self.assertIn("`allowed` does nothing", noticed)
         self.write("tests/test_more.py", GOOD)
         tried = []
@@ -378,7 +378,7 @@ class Rounds(Repo):
             result = self.later()
         self.assertTrue(tried)
         self.assertFalse(noticed & set(tried))
-        self.assertEqual({one.outcome for one in result["breaks"]}, {NOTICED}, breaking.render(result))
+        self.assertEqual({one.result for one in result["breaks"]}, {NOTICED}, breaking.render(result))
 
     def test_a_changed_line_is_tried_again(self):
         self.write("calc.py", CALC.replace("not banned", "not banned and age"))
@@ -393,7 +393,7 @@ class Rounds(Repo):
             (self.root / "last.json").write_text(text, encoding="utf-8")
             result = self.later()
             self.assertIn("Every changed line is tried afresh", result["notes"][0], text)
-            self.assertIn(NOTICED, [one.outcome for one in result["breaks"]])
+            self.assertIn(NOTICED, [one.result for one in result["breaks"]])
 
 
 class Failing(Repo):
@@ -402,7 +402,7 @@ class Failing(Repo):
         self.base = self.commit()
         self.write("calc.py", CALC)
         result = self.run_breaks()
-        self.assertEqual({one.outcome for one in result["breaks"]}, {UNTRIED})
+        self.assertEqual({one.result for one in result["breaks"]}, {UNTRIED})
         self.assertIn("Nothing was tried.", breaking.render(result))
 
     def test_a_failure_of_the_script_says_that_nothing_was_tried(self):
@@ -419,7 +419,7 @@ class Failing(Repo):
         self.write("tests/test_calc.py", GOOD)
         result = self.run_breaks(commands={"tests/test_*.py": "false {files}"})
         self.assertIn("couldn't tell which tests run a line", breaking.render(result))
-        self.assertEqual({one.outcome for one in result["breaks"]}, {UNTRIED})
+        self.assertEqual({one.result for one in result["breaks"]}, {UNTRIED})
 
     def test_a_stopped_script_takes_its_test_runs_and_copies_with_it(self):
         self.write("slow.py", "def slow():\n    return 1\n")
@@ -435,7 +435,7 @@ class Failing(Repo):
         script.wait(30)
         self.assertEqual(self.marked(), [])
         self.assertFalse((self.root / "work" / "one").exists())
-        self.assertEqual({one.outcome for one in breaking.load(self.root / "out.json")[0]["breaks"]}, {UNTRIED})
+        self.assertEqual({one.result for one in breaking.load(self.root / "out.json")[0]["breaks"]}, {UNTRIED})
 
     def marked(self):
         wanted = f"{breaking.MARK}={self.root}/".encode()
@@ -475,7 +475,7 @@ class Properties(unittest.TestCase):
             for one in result["breaks"]:
                 start = f"- `{one.path}:{one.line}` {' '.join(one.what.split())}."
                 self.assertEqual(sum(line.startswith(start) for line in report.splitlines()), 1, report)
-                self.assertIn(start, sections[{NOTICED: "Noticed", MISSED: "Not noticed", UNTRIED: "Not tried"}[one.outcome]])
+                self.assertIn(start, sections[{NOTICED: "Noticed", MISSED: "Not noticed", UNTRIED: "Not tried"}[one.result]])
 
     def test_saved_results_read_back_the_same(self):
         random_ = random.Random(1470)

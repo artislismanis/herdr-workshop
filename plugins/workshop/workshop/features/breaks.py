@@ -102,8 +102,8 @@ def _nothing(tree: str, why: str) -> dict[str, Any]:
 
 def _report(engine: Engine, run: Run, result: dict[str, Any]) -> None:
     write_whole(engine.store.files(run) / REPORT, breaking.render(result))
-    count = Counter(one.outcome for one in result["breaks"])
-    run.breaks |= {"state": "done", "unnoticed": [one.key for one in result["breaks"] if one.outcome == breaking.MISSED]}
+    count = Counter(one.result for one in result["breaks"])
+    run.breaks |= {"state": "done", "unnoticed": [one.key for one in result["breaks"] if one.result == breaking.MISSED]}
     engine.store.event(run, "breaks", noticed=count[breaking.NOTICED], missed=count[breaking.MISSED], untried=count[breaking.UNTRIED], minutes=result["minutes"], reason=" ".join(result["notes"]))
 
 

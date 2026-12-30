@@ -51,7 +51,7 @@ class Break:
     line: int
     what: str
     key: str  # stays the same while the code it breaks does, wherever that moves to
-    outcome: str = UNTRIED
+    result: str = UNTRIED
     why: str = STOPPED
     tests: list[str] = field(default_factory=list)
 
@@ -280,10 +280,10 @@ def load(path: Path) -> tuple[dict[str, Any] | None, str]:
 
 def render(result: dict[str, Any]) -> str:
     breaks = result["breaks"]
-    groups = [(title, [one for one in breaks if one.outcome == outcome]) for title, outcome in (("Not noticed", MISSED), ("Not tried", UNTRIED), ("Noticed", NOTICED))]
+    groups = [(title, [one for one in breaks if one.result == outcome]) for title, outcome in (("Not noticed", MISSED), ("Not tried", UNTRIED), ("Noticed", NOTICED))]
     counts = ", ".join(f"{len(found)} {title.lower()}" for title, found in (groups[2], groups[0], groups[1]))
     lines = ["# Which tests notice a broken line", "", f"{len(breaks)} breaks of the tree `{result['tree'][:12]}`: {counts}. The script took {result['minutes']:.1f} minutes."]
-    if not any(one.outcome != UNTRIED for one in breaks):
+    if not any(one.result != UNTRIED for one in breaks):
         lines += ["", "Nothing was tried."]
     lines += ["", *(f"- {' '.join(note.split())}" for note in result["notes"])] if result["notes"] else []
     for title, found in groups:
@@ -293,7 +293,7 @@ def render(result: dict[str, Any]) -> str:
         for one in sorted(found, key=lambda one: (one.path, one.line, one.what)):
             where = f"- `{one.path}:{one.line}`".replace("\n", " ")
             ran = ""
-            if one.outcome == MISSED and one.tests:
+            if one.result == MISSED and one.tests:
                 named = ", ".join(f"`{test.removeprefix('@')}`" for test in one.tests[:5])
                 ran = f" Tests that ran it: {named}{f' and {len(one.tests) - 5} more' if len(one.tests) > 5 else ''}."
             why = " ".join(one.why.split())
@@ -715,7 +715,7 @@ def breaks(job: dict[str, Any]) -> dict[str, Any]:
 
     def tell(one: Break, outcome: str, why: str) -> None:
         nonlocal kept
-        one.outcome, one.why = outcome, why
+        one.result, one.why = outcome, why
         if time.monotonic() - kept > SAVE_EVERY:
             save()
             kept = time.monotonic()
@@ -733,14 +733,14 @@ def breaks(job: dict[str, Any]) -> dict[str, Any]:
         if last:
             _carry(repo, tree, last, found, result["notes"])
         save()
-        todo = [change for change in found if change.source and change.found.outcome != NOTICED]
+        todo = [change for change in found if change.source and change.found.result != NOTICED]
         if todo or statements:
             _try(job, work, commands, touched, statements, found, todo, result, tell)
         result["finished"] = True
     except Exception as failed:  # told in the report, as a run must go on without this script
         result["notes"].append(f"The script failed: {type(failed).__name__}: {failed}.")
         for one in result["breaks"]:
-            if one.outcome == UNTRIED and one.why == STOPPED:
+            if one.result == UNTRIED and one.why == STOPPED:
                 one.why = "the script failed"
     finally:
         save()
@@ -757,11 +757,11 @@ def _carry(repo: Path, tree: str, last: dict[str, Any], found: list[Change], not
     except OSError as failed:  # its tree can be gone by now
         notes.append(f"Every changed line is tried afresh: {failed}.")
         return
-    noticed = {one.key for one in last["breaks"] if one.outcome == NOTICED}
+    noticed = {one.key for one in last["breaks"] if one.result == NOTICED}
     for change in found:
         one = change.found
         if one.key in noticed and not since.get(one.path, set()) & set(change.lines):
-            one.outcome, one.why = NOTICED, "noticed in an earlier round, and not changed since"
+            one.result, one.why = NOTICED, "noticed in an earlier round, and not changed since"
 
 
 def _try(job: dict[str, Any], work: Path, commands: dict[str, str], touched: dict[str, set[int]], statements: dict[str, list[tuple[range, bool]]], found: list[Change], todo: list[Change], result: dict[str, Any], tell: Callable[[Break, str, str], None]) -> None:
@@ -804,7 +804,7 @@ def _try(job: dict[str, Any], work: Path, commands: dict[str, str], touched: dic
         elif change.found.path in unknown:
             change.found.why = unknown[change.found.path]
         else:
-            change.found.outcome, change.found.why = MISSED, NO_TEST
+            change.found.result, change.found.why = MISSED, NO_TEST
     known = {path: listed for path, listed in statements.items() if path not in unknown}
     result["breaks"] += untested(work / "tree", tests, known, touched, found)
     queue.sort(key=lambda entry: entry[:5])  # the fewest tests first, so the limit cuts the slow ones
