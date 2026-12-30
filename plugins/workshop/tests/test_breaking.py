@@ -270,6 +270,64 @@ class Limits(Repo):
             result = self.run_breaks(minutes=0.5)
         self.assertEqual(self.found(result, "`quiet` does nothing").outcome, NOTICED, breaking.render(result))
 
+    def test_a_cut_test_file_hides_no_line_of_a_file_it_does_not_cover(self):
+        self.write("tests/test_slow.py", "import time\nfrom two import busy\n\ndef test_slow():\n    time.sleep(120)\n")
+        self.write("lone.py", "def lone(x):\n    return x\n")
+        with mock.patch.object(breaking, "Pool", lambda run: Grants(2)):
+            result = self.run_breaks(minutes=0.2)
+        self.assertEqual({(one.outcome, one.why) for one in result["breaks"] if one.path == "lone.py"}, {(MISSED, breaking.NO_TEST)}, breaking.render(result))
+
+    def test_the_file_with_the_most_breaks_keeps_its_tests_when_many_test_files_changed(self):
+        for name in "abcdef":
+            self.write(f"tests/test_{name}.py", "def test_nothing():\n    pass\n")
+        self.write("one.py", "def one():\n    return 1\n")
+        self.write("tests/test_one.py", "from one import one\n\ndef test_one():\n    assert one() == 1\n")
+        self.write("tests/test_one_more.py", "from one import one\n\ndef test_one():\n    assert one() == 1\n")
+        self.write("tests/test_two_more.py", "from two import quiet\n\ndef test_quiet():\n    assert quiet() == 2\n")
+        with mock.patch.object(breaking, "MOST_FILES", 3):
+            result = self.run_breaks()
+        self.assertEqual(result["recorded"], ["tests/test_two.py", "tests/test_one.py", "tests/test_two_more.py"])
+
+    def test_a_line_that_two_tests_run_counts_for_both(self):
+        self.write("tests/test_two.py", "from two import busy\n\ndef test_a():\n    busy()\n\ndef test_b():\n    busy()\n")
+        found = self.found(self.run_breaks(), "`busy` does nothing")
+        self.assertEqual((found.outcome, sorted(found.tests)), (MISSED, ["tests/test_two.py::test_a", "tests/test_two.py::test_b"]))
+
+    def test_broken_code_has_a_time_of_its_own_so_python_compiles_it_again(self):
+        times = []
+        launch = breaking.Runner.launch
+
+        def launched(runner, one):
+            if not one["call"].lines:
+                times.append((one["copy"] / "two.py").stat().st_mtime_ns)
+            launch(runner, one)
+
+        with mock.patch.object(breaking.Runner, "launch", launched), mock.patch.object(breaking, "Pool", lambda run: Grants(1)):
+            self.run_breaks()
+        broken = [at for at in times if at < 10**12]
+        self.assertEqual((len(broken), len(set(broken))), (2, 2), times)
+        self.assertEqual(len(set(times) - set(broken)), 1, times)  # the unbroken file keeps its own
+
+    def test_the_results_are_not_saved_again_for_each_break(self):
+        with mock.patch.object(breaking, "write_whole", side_effect=breaking.write_whole) as write:
+            result = self.run_breaks()
+        self.assertLess(write.call_count, 2 + len(result["breaks"]))
+        self.assertEqual(breaking.load(self.root / "out.json")[0]["breaks"], result["breaks"])
+
+    def test_time_with_no_core_does_not_count(self):
+        started = self.root / "started"
+        runner = breaking.Runner(self.root, self.root, Grants(1), 60, started, [])
+        with mock.patch.object(breaking.time, "monotonic", side_effect=lambda: self.now), mock.patch.object(breaking.time, "time", side_effect=lambda: self.now):
+            self.now = 100.0
+            runner.resume()
+            self.now = 110.0
+            runner.pause()
+            self.assertFalse(started.exists())  # so workshop doesn't take it for stuck
+            self.now = 500.0
+            self.assertEqual(runner.left(), 50)
+            runner.resume()
+            self.assertEqual((runner.left(), float(started.read_text())), (50, 490))
+
     def test_time_before_the_first_core_does_not_count(self):
         runner = breaking.Runner(self.root, self.root, Grants(1), 60, None, [])
         with mock.patch.object(breaking.time, "monotonic", return_value=1e9):

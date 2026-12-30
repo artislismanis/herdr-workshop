@@ -15,7 +15,7 @@ import sys
 import tempfile
 import time
 import tomllib
-from collections import deque
+from collections import Counter, deque
 from collections.abc import Callable, Generator, Iterable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path, PurePosixPath
@@ -33,6 +33,7 @@ STOPPED = "the script stopped before it"
 RED = "its tests fail with nothing broken"
 MOST_FILES = 100  # test files recorded, as the whole suite can take longer than the limit
 SPARE = 10.0  # seconds a run on broken code has on top of three times its normal time, before it counts as hung
+SAVE_EVERY = 2.0  # seconds, as each save writes every break again
 MARK = "WORKSHOP_BREAKS"  # in the env of every test run, and so of all it starts
 RECORDER = Path(__file__).resolve().parent / "recorder"
 DATA = {".toml", ".json", ".yaml", ".yml", ".ini", ".cfg"}
@@ -351,6 +352,7 @@ class Call:
     command: str
     timeout: float
     addopts: str = ""
+    lines: bool = False  # whether to record which test runs which line
 
 
 Job = Callable[[Path], Generator[Call, tuple[int | None, list[list[Any]], float], None]]
@@ -361,12 +363,26 @@ class Runner:
 
     def __init__(self, work: Path, temp: Path, pool: Pool, limit: float, started: Path | None, files: list[str]) -> None:
         self.work, self.temp, self.pool, self.limit, self.started, self.files = work, temp, pool, limit, started, files
-        self.began = 0.0
+        self.began = self.paused = 0.0  # `began` moves on by each wait with no core at all
         self.free: list[Path] = []
         self.made = 0
 
     def left(self) -> float:
-        return self.limit - (time.monotonic() - self.began) if self.began else self.limit
+        return self.limit - ((self.paused or time.monotonic()) - self.began) if self.began else self.limit
+
+    def pause(self) -> None:
+        if self.began and not self.paused:
+            self.paused = time.monotonic()
+            if self.started:
+                self.started.unlink(missing_ok=True)
+
+    def resume(self) -> None:
+        if self.began and not self.paused:
+            return
+        now = time.monotonic()
+        self.began, self.paused = self.began + now - self.paused if self.began else now, 0.0
+        if self.started:
+            write_whole(self.started, str(time.time() - (now - self.began)))
 
     def copy(self) -> Path:
         if self.free:
@@ -393,12 +409,12 @@ class Runner:
         (home / ".gitconfig").write_text("[user]\nname = workshop\nemail = workshop@localhost\n[init]\ndefaultBranch = main\n", encoding="utf-8")
         env = {key: os.environ[key] for key in KEPT if key in os.environ}
         env |= {key: os.environ.get(key) or str(real / default) for key, default in CACHES.items()}
-        env |= {"HOME": str(home), "TMPDIR": str(self.temp), "GIT_CONFIG_NOSYSTEM": "1", "GIT_SSH_COMMAND": "false", "PYTHONDONTWRITEBYTECODE": "1"}
+        env |= {"HOME": str(home), "TMPDIR": str(self.temp), "GIT_CONFIG_NOSYSTEM": "1", "GIT_SSH_COMMAND": "false", "PYTHONPYCACHEPREFIX": str(self.work / "pyc")}
         env |= {f"XDG_{name}_HOME": str(home / f".{name.lower()}") for name in ("CONFIG", "DATA", "STATE", "CACHE")}
         env["PATH"] = f"{cores.CAPPED / 'bin'}{os.pathsep}{gh_login.past(env.get('PATH', os.defpath))}"
         env["PYTHONPATH"] = f"{RECORDER}{os.pathsep}{cores.CAPPED}"
         env |= {"WORKSHOP_CORES": "1", "PYTEST_XDIST_AUTO_NUM_WORKERS": "1", "PYTEST_ADDOPTS": f"-p workshop_lines {call.addopts}".strip()}
-        files = [os.path.realpath(copy / path) for path in self.files]
+        files = [os.path.realpath(copy / path) for path in self.files] if call.lines else []
         return env | {MARK: f"{self.work}/{copy.name}", "WORKSHOP_LINES": str(rows), "WORKSHOP_LINES_ROOT": os.path.realpath(copy), "WORKSHOP_LINES_FILES": json.dumps(files)}
 
     def launch(self, one: dict[str, Any]) -> None:
@@ -423,17 +439,17 @@ class Runner:
         one["process"].wait()
 
     def run(self, jobs: Iterable[Job]) -> bool:
-        """False where the limit came first. Time spent before the first core doesn't count toward it."""
+        """False where the limit came first. Time with no core doesn't count toward it."""
         waiting, active = deque(jobs), []
         try:
             while waiting or active:
                 if self.began and self.left() <= 0:
                     return False
-                if waiting and len(active) < self.pool.size and (got := self.pool.take()):
-                    if not self.began:
-                        self.began = time.monotonic()
-                        if self.started:
-                            write_whole(self.started, str(time.time()))
+                got = self.pool.take() if waiting and len(active) < self.pool.size else None
+                if not (got or active):
+                    self.pause()
+                if got:
+                    self.resume()
                     copy = self.copy()
                     job = waiting.popleft()(copy)
                     one = {"job": job, "call": next(job, None), "copy": copy, "locks": got[0], "cores": got[1]}
@@ -485,12 +501,18 @@ def _rows(folder: Path) -> list[list[Any]]:
 # Which tests run which line.
 
 
-def _loaders(copy: Path, path: str) -> list[str]:
-    """The Python files that name a data file, as its tests can name the loader alone."""
-    if PurePosixPath(path).suffix not in DATA:
-        return []
-    done = subprocess.run(["git", "grep", "-l", "-z", "-F", "-e", PurePosixPath(path).name, "--", "*.py"], cwd=copy, capture_output=True)
+def _naming(copy: Path, names: Iterable[str]) -> list[str]:
+    """The Python files with one of these names in them."""
+    done = subprocess.run(["git", "grep", "-l", "-z", "-F", *(part for name in names for part in ("-e", name)), "--", "*.py"], cwd=copy, capture_output=True)
     return [found for found in done.stdout.decode(errors="surrogateescape").split("\0") if found]
+
+
+def _near(copy: Path, tests: list[str], path: str) -> list[str]:
+    """The test files that cover a file by name, closest first. For a data file, those of the Python files that name it too, as a test can name the loader alone."""
+    code = [path, *(_naming(copy, [PurePosixPath(path).name]) if PurePosixPath(path).suffix in DATA else [])]
+    stems = [PurePosixPath(one).stem for one in code]
+    named = set(_naming(copy, stems))  # so the slow search reads a few files, not all
+    return covering._near(copy, [test for test in tests if test in named or any(stem.replace("-", "_") in test.replace("-", "_") for stem in stems)], code)
 
 
 class Tests:
@@ -501,23 +523,24 @@ class Tests:
         self.hits: dict[str, dict[int, set[str]]] = {}  # by file and line, the tests that ran it, `@<test file>` for a run outside any test
         self.startup: list[float] = []
         self.silent: list[str] = []  # the test files with no full record
+        self.breaks = 0  # how many times a file was broken
+        self.near: dict[str, list[str]] = {}  # by broken file, the test files that cover it by name, closest first
 
-    def pick(self, copy: Path, touched: list[str], broken: list[str]) -> list[str]:
-        """Each changed test file, then the ones that cover the changed files by name, in turns, so each file gets its closest."""
+    def pick(self, copy: Path, touched: list[str], broken: Counter[str]) -> list[str]:
+        """The closest test file of each broken file, then more for a file with more breaks. The changed test files fill what is left."""
         for pattern in self.commands:
             for path in _git(copy, "ls-files", "-z", "--", f":(glob){pattern}").split("\0"):
                 if path.endswith(".py"):
                     self.pattern.setdefault(path, pattern)
+        self.near = {path: _near(copy, sorted(self.pattern), path) for path in broken}
+        ranked = sorted((at > 0, (at + 1) / broken[path], path, test) for path, tests in self.near.items() for at, test in enumerate(tests))
         own = [path for path in self.pattern if path in touched]
-        others = sorted(set(self.pattern) - set(own))
-        turns = [covering._near(copy, others, [path, *_loaders(copy, path)]) for path in broken]
-        ranked = [turn[at] for at in range(max(map(len, turns), default=0)) for turn in turns if at < len(turn)]
-        return list(dict.fromkeys([*own, *ranked]))[:MOST_FILES]
+        return list(dict.fromkeys([*(test for *_, test in ranked), *own]))[:MOST_FILES]
 
     def command(self, tests: Iterable[str]) -> str:
         """The repo's commands for these tests, each test or whole file in place of `{files}`."""
         by_pattern: dict[str, list[str]] = {}
-        for test in sorted(tests):
+        for test in tests:
             by_pattern.setdefault(self.pattern[test.partition("::")[0]], []).append(test)
         parts = []
         for pattern, found in by_pattern.items():
@@ -532,7 +555,7 @@ class Tests:
             if (allowed := timeout()) <= 0:
                 self.silent.append(path)
                 return
-            code, rows, took = yield Call(self.command([path]), allowed)
+            code, rows, took = yield Call(self.command([path]), allowed, lines=True)
             root, ran = os.path.realpath(copy), []
             for row in rows:
                 if row[0] == "=":
@@ -571,15 +594,19 @@ class Tests:
 
     def trial(self, change: Change, tests: list[str], proven: set[tuple[str, ...]], tell: Callable[[Break, str, str], None]) -> Job:
         def job(copy: Path) -> Generator[Call, tuple[int | None, list[list[Any]], float], None]:
-            target, left = copy / change.found.path, list(tests)
-            original = target.read_bytes()
+            target, left = copy / change.found.path, sorted(tests, key=lambda test: self.results[test][1])
+            original, was = target.read_bytes(), target.stat().st_mtime_ns
             while left:
                 target.write_bytes(change.source)
+                self.breaks += 1
+                os.utime(target, (self.breaks, self.breaks))  # Python takes compiled code by time and size: breaks.md
                 try:
                     code, rows, _ = yield Call(self.command(left), 3 * self.normal(left) + SPARE, "-x -p no:cacheprovider")
                 finally:
                     target.write_bytes(original)
+                    os.utime(target, ns=(was, was))
                 if code == 0:
+                    change.found.tests = left
                     return tell(change.found, MISSED, "")
                 if code is None:
                     return tell(change.found, NOTICED, "its tests hung")
@@ -679,7 +706,7 @@ def breaks(job: dict[str, Any]) -> dict[str, Any]:
         if out:
             write_whole(out, saved(**last))
         return last
-    began = time.monotonic()
+    began = kept = time.monotonic()
 
     def save() -> None:
         result["minutes"] = round((time.monotonic() - began) / 60, 2)
@@ -687,8 +714,11 @@ def breaks(job: dict[str, Any]) -> dict[str, Any]:
             write_whole(out, saved(**result))
 
     def tell(one: Break, outcome: str, why: str) -> None:
+        nonlocal kept
         one.outcome, one.why = outcome, why
-        save()
+        if time.monotonic() - kept > SAVE_EVERY:
+            save()
+            kept = time.monotonic()
 
     try:
         work.mkdir(parents=True, exist_ok=True)
@@ -738,9 +768,9 @@ def _try(job: dict[str, Any], work: Path, commands: dict[str, str], touched: dic
     tests = Tests(commands)
     minutes = job["minutes"]
     late = f"the time limit of {minutes:g} minutes was reached"
-    wanted = sorted({change.found.path for change in found if change.source} | set(statements))
+    wanted = Counter([*(change.found.path for change in todo), *statements])
     listed = tests.pick(work / "tree", list(touched), wanted)
-    runner = Runner(work, _temp(work), Pool(job.get("run", "")), minutes * 60, Path(job["started"]) if job.get("started") else None, wanted)
+    runner = Runner(work, _temp(work), Pool(job.get("run", "")), minutes * 60, Path(job["started"]) if job.get("started") else None, sorted(wanted))
     # Half the limit at most, or one slow test file leaves no time to try anything.
     if listed and not runner.run(tests.record(path, lambda: runner.left() - runner.limit / 2) for path in listed):
         for change in todo:
@@ -758,12 +788,12 @@ def _try(job: dict[str, Any], work: Path, commands: dict[str, str], touched: dic
         for change in todo:
             change.found.why = "which tests run it isn't known"
         return
-    unknown = f"which tests run it isn't known, as {', '.join(tests.silent[:3])} didn't run to the end" if tests.silent else ""
+    unknown = {path: f"which tests run it isn't known, as {', '.join(cut[:3])} didn't run to the end" for path, near in tests.near.items() if (cut := [test for test in near if test in tests.silent])}
     proven: set[tuple[str, ...]] = set()
     queue = []
     for change in todo:
         covering_tests = tests.covering(change)
-        ran = change.found.tests = tests.passing(covering_tests)
+        ran = tests.passing(covering_tests)
         if ran:
             change.found.why = late  # until it is tried
             queue.append((len(ran), tests.normal(ran), change.found.path, change.found.line, change.found.key, change, ran))
@@ -771,12 +801,12 @@ def _try(job: dict[str, Any], work: Path, commands: dict[str, str], touched: dic
             change.found.why = RED
         elif change.lines.start == 0:
             change.found.why = "no Python test read this file"
-        elif unknown:
-            change.found.why = unknown
+        elif change.found.path in unknown:
+            change.found.why = unknown[change.found.path]
         else:
             change.found.outcome, change.found.why = MISSED, NO_TEST
-    if not unknown:
-        result["breaks"] += untested(work / "tree", tests, statements, touched, found)
+    known = {path: listed for path, listed in statements.items() if path not in unknown}
+    result["breaks"] += untested(work / "tree", tests, known, touched, found)
     queue.sort(key=lambda entry: entry[:5])  # the fewest tests first, so the limit cuts the slow ones
     if not runner.run(tests.trial(change, ran, proven, tell) for *_, change, ran in queue):
         result["notes"].append(f"The script stopped as {late}.")

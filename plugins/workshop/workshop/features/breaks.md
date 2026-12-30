@@ -15,7 +15,7 @@ It breaks Python code and data files. For other code, such as shell, the report 
 
 ## What it runs
 
-The script runs the changed test files. It adds those whose names or imports match the changed code, up to 100 in all. The report lists each one. Any other test file counts for nothing.
+The script runs the test files whose names or imports match the changed code. A file with more breaks gets more of them. Any other changed test file comes last. It runs up to 100 in all, and the report lists each one. Any other test file counts for nothing.
 
 First it records which tests run which lines, in child processes too. Then it runs those tests on each break. A test that fails with nothing broken never counts. If a break makes the tests hang, they noticed it.
 
@@ -30,7 +30,7 @@ The test runs take cores from the [pool of `workshop suite`](../../../../docs/re
 break_minutes = 15   # the default, and 0 turns it off
 ```
 
-The clock starts as the script gets its first core. Recording gets half the time at most. Where a test file is cut off, a line with no other test is not tried.
+The clock runs while the script has a core, and stops while it has none. Recording gets half the time at most. Where a test file is cut off, a line it matches with no other test is not tried.
 
 ## A break that no test notices
 
@@ -42,7 +42,7 @@ A later round makes the breaks again. It skips one that a test noticed, where it
 
 ## What can go wrong
 
-Each test run gets a copy of the files, with no remote. It gets an empty `HOME`, and no token in its environment. The copy holds no hidden acceptance test.
+Each test run gets a copy of the files, with no remote. Python keeps compiled code by the time and size of a file. The script gives each broken file a time of its own, so no run uses old code. It gets an empty `HOME`, and no token in its environment. The copy holds no hidden acceptance test.
 
 A broken check can still do harm, as the tests run as you. A test can then stop a process of yours. It can also read or write files outside the copy. An empty `HOME` stops neither.
 

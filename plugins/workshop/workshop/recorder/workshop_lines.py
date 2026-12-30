@@ -54,9 +54,9 @@ def record():
     if monitoring := getattr(sys, "monitoring", None):
 
         def line_run(code, line):
-            if not (path := file_of(code.co_filename)):
-                return monitoring.DISABLE
-            note(path, line)
+            if path := file_of(code.co_filename):
+                note(path, line)
+            return monitoring.DISABLE  # until the next test starts, so a line in a loop costs one call
 
         monitoring.use_tool_id(4, "workshop")
         monitoring.register_callback(4, monitoring.events.LINE, line_run)
@@ -92,6 +92,8 @@ def pytest_configure(config):
             name = f"{os.path.relpath(path, root)}::{item.nodeid.partition('::')[2]}"
             os.environ[TEST], began = name, time.monotonic()
             failed.clear()
+            if hasattr(sys, "monitoring"):
+                sys.monitoring.restart_events()
             try:
                 yield
             finally:

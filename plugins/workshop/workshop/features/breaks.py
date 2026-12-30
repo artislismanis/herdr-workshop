@@ -116,7 +116,7 @@ def _collect(engine: Engine, run: Run) -> bool:
     if not (records / "breaks.exit").exists() and not gone:
         try:
             began = float((records / "breaks.started").read_text(encoding="utf-8"))
-        except (FileNotFoundError, ValueError):  # still waiting for its first core
+        except (FileNotFoundError, ValueError):  # waiting for a core
             began = None
         late = began is not None and engine.clock() - began > state["minutes"] * 60 + GRACE
         if not (late or engine.clock() - state["at"] > STUCK):
