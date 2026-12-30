@@ -4,7 +4,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from .engine_base import CHECK_MODEL, CHECK_ROOM, CHECK_TIMEOUT, Stop, STOPS, own_tests
+from .engine_base import CHECK_MODEL, CHECK_ROOM, CHECK_TIMEOUT, Stop, STOPS, next_number, own_tests
 from .pipeline import contract_text
 from .store import Run
 
@@ -137,8 +137,8 @@ class Premise:
         path, key = self._premise_file(run), step["id"]
         run.premises.setdefault(key, []).append({"sender": " ".join(run.sent_by((run.prompted_with[1:2] or [""])[0])), "premise": self._stated(run)[0]})
         if path.exists():
-            earlier = len(list(path.parent.glob(f"premise-{key}-*.md")))
-            path.rename(path.with_name(f"premise-{key}-{earlier + 1}.md"))
+            kept = path.with_name(f"premise-{key}.md")
+            path.rename(kept.with_stem(f"{kept.stem}-{next_number(self._numbered(kept))}"))
 
     def _check_passed(self, run: Run, step_id: str) -> None:
         """The fixes this step sent back for worked, so they no longer count as failed."""
