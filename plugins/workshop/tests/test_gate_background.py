@@ -4,8 +4,10 @@ import isolation  # noqa: F401
 import random
 import re
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -14,8 +16,9 @@ import test_asks  # noqa: E402
 import test_principal_box  # noqa: E402
 from workshop import stopcards  # noqa: E402
 from workshop.engine import Engine  # noqa: E402
+from workshop.engine_after_merge import _steps_by_heading  # noqa: E402
 from workshop.features import asks  # noqa: E402
-from workshop.gate_background import grouped, step_text  # noqa: E402
+from workshop.gate_background import grouped, release_steps, step_text  # noqa: E402
 from workshop.merging import shared_hold  # noqa: E402
 
 RELEASE = [{"id": "build", "kind": "agent"}, {"id": "release", "kind": "gate", "report": "release", "go": "They're done"}]
@@ -329,6 +332,49 @@ class AnyReport(Background):
             with self.subTest(files):
                 self.gate(**files | {"pr_md": f"Title\n\nIt needs r/9 and {test_asks.PR}.\n"})
                 self.assertEqual(self.held(engine), "")
+
+
+class MarksBesideNone(unittest.TestCase):
+    MARKS = ["    ---", "    ...", "...", "    - - -", "    *"]
+    NONES = ["None.", "- None.", "1. None.", "n/a", "nothing", "no", "  none", "    none"]
+
+    def said(self, under):
+        with tempfile.TemporaryDirectory() as folder:
+            Path(folder, "build.md").write_text("## Release steps\n\n" + "\n".join(under) + "\n")
+            found = release_steps(SimpleNamespace(pr=""), Path(folder))
+        return [line for line in found if "can't read" not in line]
+
+    def test_a_line_of_marks_beside_none_is_a_step(self):
+        cases = [[mark, none] for mark in ("    ---", "    ...") for none in ("None.", "n/a")]
+        cases += [case[::-1] for case in cases] + [["- None.", "    ---"], ["### Data", "    ---", "None."]]
+        for under in cases:
+            with self.subTest(under):
+                mark = next(line.strip() for line in under if line.startswith("    "))
+                heading = "Data " if under[0].startswith("#") else ""
+                self.assertEqual(self.said(under), [f"Release step 1: {heading}{mark}"])
+        for rule in ("---", "- --", "<!-- later -->"):
+            with self.subTest(rule):
+                self.assertFalse([line for line in self.said([rule, "None."]) if line.startswith("Release step ")])
+
+    def test_a_step_with_words_keeps_the_lines_under_and_beside_it(self):
+        for under, wanted in (
+            (["Run it.", "    none"], "Run it. none"),
+            (["- Run it.", "    none"], "Run it. none"),
+            (["    ---", "None.", "Run it."], "--- None. Run it."),
+        ):
+            with self.subTest(under):
+                self.assertEqual(self.said(under), [f"Release step 1: {wanted}"])
+
+    def test_every_line_of_marks_that_lands_beside_none_is_in_the_brief(self):
+        seeded = random.Random(1450)
+        for _ in range(500):
+            under = [seeded.choice(self.MARKS), seeded.choice(self.NONES)]
+            under += seeded.choices([*self.MARKS, *self.NONES, "", "### Data"], k=seeded.randrange(5))
+            seeded.shuffle(under)
+            with self.subTest(under):
+                steps = [line.partition(": ")[2] for line in self.said(under) if line.startswith("Release step ")]
+                for line in set(_steps_by_heading([under])) & set(self.MARKS):
+                    self.assertTrue(any(step_text([line]) in step for step in steps), (line, steps))
 
 
 if __name__ == "__main__":
