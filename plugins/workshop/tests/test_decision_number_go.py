@@ -148,6 +148,26 @@ class Refused(Decisions):
         self.saves_nothing("approve 1", "given out just now")
         self.assertEqual(self.line(self.type("approve 1")), ["approve", "r/1"])
 
+    def test_decide_answers_nothing_where_the_list_it_was_read_from_is_lost(self):
+        """The next read gives the numbers out again, so 1 and 2 can change places."""
+        self.gate("2")
+        self.listed()
+        self.gate()
+        self.assertEqual((self.number("2"), self.number("1")), ("1", "2"))
+        good = self.state()
+        self.sit("script")
+        for text in ("{", '{"rows": {"a": {}}}'):
+            for number in "12":
+                with self.subTest(text=text, number=number):
+                    (self.store.root / asks.STATE).write_text(text, encoding="utf-8")
+                    code, _, err = self.run_main("decide", number, "yes")
+                    self.assertEqual([self.store.find(f"r/{key}").stands for key in "12"], ["wait", "wait"])
+                    self.assertEqual(code, 1)
+                    self.assertIn("the list of decisions can't be read", err)
+        self.store.write(asks.STATE, good)
+        self.assertEqual(self.run_main("decide", "2", "yes")[0], 0)
+        self.assertEqual([self.store.find(f"r/{key}").stands == "wait" for key in "12"], [False, True])
+
     def test_a_number_that_the_same_read_moves_to_another_gate(self):
         """The count has one number, so the read that closes it on `r/1` gives it to `r/2`."""
         def settled():

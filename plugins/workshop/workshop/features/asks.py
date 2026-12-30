@@ -922,6 +922,11 @@ def by_number(engine: Engine, cfg: dict[str, Any]) -> Callable[[str], Found]:
 
 
 def decide(engine: Engine, cfg: dict[str, Any], number: str, choice: str) -> int:
+    if engine.expected is None:  # else the caller says which decision it means
+        try:
+            check_idents(engine.store)
+        except UNREADABLE as failed:
+            raise ToolError(f"the list of decisions can't be read, so {number} can stand for another one by now: {failed}. `workshop needs-you` gives each its number again") from failed
     was = stood_for(mend(read_state(engine.store, STATE)), number)  # before the list, as the list can give the number to another
     found = listing(engine, cfg)
     one = next((one for one in found if str(one.number) == number), None)

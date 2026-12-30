@@ -97,9 +97,9 @@ A later line that is a go or a no alone is different, such as `approve 43`, `no 
 
 The reply says which of these happened:
 
-- One saved go can't be read. It can be the go you named. Any no takes it back.
-- The folder of saved goes can't be listed. Those goes stay, and each can still count.
-- The list of decisions, or one entry in it, can't be read. Workshop then can't match 42 to a go. `no 42` ends every unused go.
+- Workshop can't read a saved go. It can be the go you named. Any no takes it back. Where workshop can't delete it, it can still count.
+- Workshop can't list the saved goes. They stay, and each can still count.
+- Workshop can't read the list of decisions or an entry in it. It then can't match `42` to a go. `no 42` ends every unused go.
 
 ### A `#` number has to fit one repo
 
