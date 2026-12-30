@@ -310,6 +310,10 @@ class Keeping:
         self.tools.tip(work, run.base)
         return self.tools.fork_point(work, run.base)
 
+    def _stop_mid_merge(self, work: Path) -> None:
+        if self.tools.merging(work):  # committing now would stage the conflict markers
+            raise Stop(f"A merge is still in progress in {work}, so nothing was committed or pushed. Finish it or run git merge --abort there, then retry.", "conflict", word="merge-open")
+
     def _ci(self, run: Run, step: dict[str, Any]) -> None:
         """Pushes the fix and watches the PR's checks. A draft is yours alone, so its fix goes straight out. Once your team can see the PR, it waits for your go."""
         work = Path(run.worktree)
@@ -317,8 +321,7 @@ class Keeping:
             self._take_head(run)
             return
         if run.phase == "":
-            if self.tools.merging(work):  # committing now would stage the conflict markers
-                raise Stop(f"A merge is still in progress in {work}, so nothing was committed or pushed. Finish it or run git merge --abort there, then retry.", "conflict", word="merge-open")
+            self._stop_mid_merge(work)
             if run.base_tip and not self.tools.contains(work, run.base_tip):  # said FIXED or passed by hand, the PR would still conflict
                 again = ", or drop this run and run workshop fix-conflict again" if run.resolving else ""
                 raise Stop(f"origin/{run.base} isn't merged into this branch, so nothing was committed or pushed. Run git merge {shlex.quote(tracking_ref(run.base))} in {work} and commit it, then retry{again}.", "conflict", word="base-unmerged")
@@ -326,6 +329,9 @@ class Keeping:
                 raise Stop(f"A conflict needs your call: the fix rewrote the history of {run.branch}, so nothing was pushed. Check the branch still has all its work. Then run git merge -s ours {run.clash_head} in {work} and retry.", "conflict", word="conflict-call")
             what, message = ("conflict", f"Resolve conflicts on {run.key.removeprefix('conflict-')}") if run.base_tip else ("CI", f"Fix CI on {run.key.removeprefix('ci-')}")
             self._commit(run, work, message)
+            from .features import early_update  # here, as `workshop update` loads no feature file
+
+            early_update.before_push(self, run, work, "ci")
             shown = bool(self.tools.unpushed(work, run.branch)) and not self.tools.pr_state(run.pr)["isDraft"]
             alone = shown and run.resolving and "fix" in self.acts and not self._stacked(run)
             if shown and not alone:
@@ -506,12 +512,12 @@ class Keeping:
             self.store.write(MERGING, self.store.read(MERGING) | {run.pr: entry | {"from": head, "fixed": head, "ready": True, "since": run.started_at}})
 
     def _stacked(self, run: Run) -> bool:
-        """Whether the PR is a layer of a stack: a run on it sits on another, another sits on it, or GitHub lists it in a stack. A failed read counts as a stack."""
-        keys = {r.key for r in self.store.all() if r.pr == run.pr}
+        """Whether the PR is a layer of a stack: a run on it sits on another, another sits on it, or GitHub lists it in a stack. A failed read counts as a stack. With no PR yet, the run alone is looked at."""
+        keys = {r.key for r in self.store.all() if r.pr == run.pr} if run.pr else {run.key}
         if any(r.repo == run.repo and (r.key in keys and r.below or r.below in keys) for r in self.store.all()):
             return True
         try:
-            return self.tools.in_stack(run.pr)
+            return bool(run.pr) and self.tools.in_stack(run.pr)
         except Offline:
             raise
         except STOPS:

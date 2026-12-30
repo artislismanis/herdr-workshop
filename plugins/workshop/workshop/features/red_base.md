@@ -54,7 +54,7 @@ Each tick looks for a green base, where the required checks pass. With none requ
 - A newer commit on a red base can pass one of the failed tests. That ends the wait, and going back counts as a round. So can a cancelled check, where no other check there fails that test.
 - The wait has no time limit. `workshop drop` ends the run.
 
-Where [`ai-review` and `security` both read](../../../../docs/reference/pipelines.md#pipelines), a merge that changes files makes them read again. That happens before the push. A lone `ai-review` doesn't read again.
+A pass of a review [holds over the merge of a green base](early_update.md#what-still-holds). A `safe` second check holds too. Neither reads again for what the base alone changed.
 
 Workshop reads the PR again once the wait ends. A push by someone else stops the run then. Where the base is green, a closed PR stops it too.
 

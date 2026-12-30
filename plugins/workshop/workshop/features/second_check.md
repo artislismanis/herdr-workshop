@@ -64,6 +64,8 @@ Inside a live check, broad rules guard the state files of all live checks.
 
 ### What it writes
 
+The verdict is for the commit the check read. It holds after workshop [merges the base in before a push](early_update.md). No new check starts.
+
 Workshop writes `second-check.md` in the folder of the run that built the change:
 
 ```

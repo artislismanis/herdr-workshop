@@ -800,6 +800,27 @@ class BesideTheReviews(early.Early):
                 self.assertEqual((self.at_step(), self.builds), (("ci", 0, True), 1))
                 self.assertEqual(len(self.tools.logs_read), 4)
 
+    def test_after_the_wait_no_review_reads_again_for_what_main_alone_changed(self):
+        self.review(security=True)
+        self.says("ai-review", early.PASS)
+        self.says("security", early.PASS)
+        self.says("pr-text", early.READY)
+        self.later()
+        self.assertTrue(self.run_.waits_for_base, self.run_.reason)
+        started, seen, head = len(self.tools.started), self.tools.tree, self.tools.head(None)
+        self.base(check("workshop (2)", "SUCCESS", link(2, 22)), check("test", "SUCCESS", link(2, 29)), sha="m2")
+
+        def merged(work, commit):
+            FakeTools.merge_in(self.tools, work, commit)
+            self.tools.behind, self.tools.tree, self.tools.heads = 1, "with-main", ["merge"]
+            self.tools.parented = {"merge": [head, commit]}
+
+        self.tools.absent, self.tools.merge_in = frozenset({"m2"}), merged
+        self.tools.carried = lambda work, tree, fork, tip: "with-main" if tree == seen else tree
+        self.later()
+        self.assertEqual((self.at(), self.run_.phase, len(self.tools.started)), ("ci", "pushed", started), self.run_.reason)
+        self.assertEqual([(e["step"], e["base"]) for e in self.logged("updated_early")], [("ci", "m2")])
+
     def test_findings_go_back_alone(self):
         for security in (False, True):
             with self.subTest(security=security):

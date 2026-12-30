@@ -737,6 +737,18 @@ class FakeTools:
     def strict(self, url, branch):
         return False
 
+    def strict_rules(self, work, branch):
+        return False
+
+    def commit_parents(self, work, commit):
+        return self.parented.get(commit, [])
+
+    def clean_merge(self, work, ours, theirs, made):
+        return made not in self.forged
+
+    def carried(self, work, tree, fork, tip):
+        return tree
+
     def commit_checks(self, repo, sha):
         return []
 

@@ -12,6 +12,7 @@ from ..events import REASON, Event, Field
 from ..shell import Limited, Offline, ToolError, Unread
 from ..store import Run
 from ..tools import BASE_RED, RUN_ID, Conflict, owner_repo
+from . import early_update
 
 LOOK_BACK = 10  # commits of the base, to find one whose checks have all ended
 EVENTS = {
@@ -266,7 +267,7 @@ def _go_on(engine: Engine, run: Run, work: Path, tip: str, health: dict[str, Any
             run.end_base_wait()
             return
         try:
-            engine.tools.merge_in(work, tip)
+            early_update.merge(engine, run, work, tip, "ci")
         except Conflict:
             engine._clashes(run, work, engine.clock())
             return

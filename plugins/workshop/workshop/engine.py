@@ -146,7 +146,8 @@ class Engine(Steps, Rules, Interventions, AfterMerge, Keeping, Planning, Reviews
             self._end_github_wait(old)  # the new run starts with none of it
             # Same worktree, workspace and agent, so a redo leaves nothing behind.
             run.below_head = below_head
-            run.held_theirs = old.held_theirs
+            run.held_theirs, run.made_pr = old.held_theirs, old.made_pr
+            run.base_merges = [one for one in old.base_merges if one[2]]  # a second check of an older commit still holds over them
             if not (run.on_a_pr or run.preparing or run.sweeping):  # those restart themselves
                 self._cut_off_attempt(old, run)
                 run.guidance = [one | {"planned": False} for one in old.guidance if not one["read"]]
@@ -590,6 +591,7 @@ class Engine(Steps, Rules, Interventions, AfterMerge, Keeping, Planning, Reviews
                 report = self._fail_step(run, step, problem)
                 self._follow(run, step, {"goto": "pr-text", "max": 1, "prompt": "fix-pr-text.md"}, "FAILED", f"See {report}.")
                 return
+        self._stop_mid_merge(work)
         try:
             self._commit(run, work, title)
         except CommitRefused as refused:
@@ -606,6 +608,9 @@ class Engine(Steps, Rules, Interventions, AfterMerge, Keeping, Planning, Reviews
                 return
         if self.tools.ahead(work, run.base) == 0:
             raise Stop("The agents changed nothing, so there is no PR to open.", "failed", word="nothing-changed")
+        from .features import early_update  # here, as `workshop update` loads no feature file
+
+        early_update.before_push(self, run, work, "open-pr")
         self._push(run, work)
         if run.base_tip and not run.resolving:  # the builder has had the branch since, so `ci` looks afresh
             self._drop_clash_fix(run)
@@ -620,13 +625,15 @@ class Engine(Steps, Rules, Interventions, AfterMerge, Keeping, Planning, Reviews
         elif run.pr:
             protected_edit.list_files(self, run)
             if first and lost_first_text(self, run):  # a kill came as the PR opened
+                run.made_pr = run.pr
                 keep_sent(self, run, fold(second_check.with_notes(self, run, protected_edit.with_files(self, run, first))))
         else:
             sent = second_check.with_notes(self, run, protected_edit.with_files(self, run, body or opening))
             sent = fold(sent) if written else sent
-            run.pr = self.tools.create_pr(work, run.branch, run.base, title, sent)
+            run.pr = run.made_pr = self.tools.create_pr(work, run.branch, run.base, title, sent)
             if written:
                 keep_sent(self, run, sent)
+        early_update.settle(self, run, work, "open-pr")  # a first push had no PR to record it under
         if run.pr != run.counted_pr:  # a round of rework keeps its PR, a closed one is replaced by a new one
             self._count_outside_plan(run, work)
             for name, module in features.having("pr_opened").items():

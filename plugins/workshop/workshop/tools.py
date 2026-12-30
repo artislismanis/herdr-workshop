@@ -340,6 +340,21 @@ def _checks(pr: dict[str, Any]) -> list[dict[str, str]]:
     return [{"name": c.get("name") or c.get("context", ""), "state": (c.get("conclusion") or c.get("status") or "") if c.get("__typename") == "CheckRun" else c.get("state", ""), "link": c.get("detailsUrl") or c.get("targetUrl") or ""} for c in pr["statusCheckRollup"] or []]
 
 
+NO_RULES = "to enable this feature"  # how GitHub refuses the rules of a private repo on a plan with none
+
+
+def _strict(rules: list[dict[str, Any]]) -> bool:
+    return any(rule["type"] == "required_status_checks" and rule["parameters"].get("strict_required_status_checks_policy") for rule in rules)
+
+
+def _merge_tree(work: Path, ours: str, theirs: str) -> tuple[bool, str]:
+    """Whether a merge of the two conflicts, and the tree of it."""
+    done = subprocess.run(["git", "merge-tree", "--write-tree", ours, theirs], cwd=work, capture_output=True, text=True)
+    if done.returncode not in (0, 1):  # 1 is a conflict
+        raise ToolError(f"git merge-tree failed: {done.stderr.strip()}")
+    return done.returncode == 1, done.stdout.split()[0]
+
+
 def owner_repo(url: str) -> str:
     return "/".join(url.rstrip("/").split("/")[-4:-2])
 
@@ -1514,10 +1529,20 @@ class Tools:
         """The tree to diff HEAD against for the lines added since last: last with what has since come in from the base. Nothing where last has left the history."""
         if not self.contains(work, last):
             return ""
-        done = subprocess.run(["git", "merge-tree", "--write-tree", last, self.fork_point(work, base)], cwd=work, capture_output=True, text=True)
-        if done.returncode not in (0, 1):  # 1 is a conflict, whose resolution is then among the new lines
-            raise ToolError(f"git merge-tree failed: {done.stderr.strip()}")
-        return done.stdout.split()[0]
+        return _merge_tree(work, last, self.fork_point(work, base))[1]  # a conflict's resolution is then among the new lines
+
+    def carried(self, work: Path, tree: str, fork: str, tip: str) -> str:
+        """A tree with what the base added from fork to tip merged in. A file that conflicts holds the markers, so it reads as changed."""
+        return _merge_tree(work, self.commit_tree(work, self.tree_id(work, tree), fork), tip)[1]
+
+    def clean_merge(self, work: Path, ours: str, theirs: str, made: str) -> bool:
+        """Whether the commit made has the files of a merge of the two with no conflict."""
+        conflicts, tree = _merge_tree(work, ours, theirs)
+        return not conflicts and tree == self.tree_id(work, made)
+
+    def commit_parents(self, work: Path, commit: str) -> list[str]:
+        """As the clone has them, so it can answer for a commit that isn't pushed."""
+        return run("git", "rev-list", "--parents", "-n", "1", commit, cwd=work).split()[1:]
 
     def look_alikes(self, repo: Path, *branches: str) -> None:
         """Raises Shadowed where the clone has a tag or a local branch named `origin/<branch>`: docs/reference/safety.md."""
@@ -2071,14 +2096,17 @@ class Tools:
         """Whether the base asks for an up-to-date branch. Classic protection hides that from read access, so GitHub's state for the PR stands in."""
         owner, repo = url.rstrip("/").split("/")[-4:-2]
         path, name = f"repos/{owner}/{repo}", quote(branch, safe="")
-        rules = run_json("gh", "api", f"{path}/rules/branches/{name}?per_page=100")
-        if any(rule["type"] == "required_status_checks" and rule["parameters"].get("strict_required_status_checks_policy") for rule in rules):
+        if _strict(run_json("gh", "api", f"{path}/rules/branches/{name}?per_page=100")):
             return True
         state = run_json("gh", "pr", "view", url, "--json", "mergeStateStatus")["mergeStateStatus"]
         if state == "BEHIND":
             return True
         found = run_json("gh", "api", f"{path}/branches/{name}")
         return state in ("BLOCKED", "UNKNOWN") and found["protected"] and bool(found["protection"]["required_status_checks"]["contexts"])
+
+    def strict_rules(self, work: Path, branch: str) -> bool:
+        """strict() by the rulesets alone, for a branch with no PR yet, where classic protection can't be told."""
+        return _strict(run_json("gh", "api", f"repos/{{owner}}/{{repo}}/rules/branches/{quote(branch, safe='')}?per_page=100", cwd=work))
 
     def commit_sha(self, repo: str, ref: str) -> str:
         return run_json("gh", "api", f"repos/{repo}/commits/{quote(ref)}")["sha"]
@@ -2087,7 +2115,7 @@ class Tools:
         try:
             return run_json("gh", "api", f"{path}/rules/branches/{name}?per_page=100")
         except ToolError as refused:
-            if "to enable this feature" not in str(refused):  # a private repo on a plan with no rules has none to enforce
+            if NO_RULES not in str(refused):  # a private repo on a plan with no rules has none to enforce
                 raise
             return []
 
@@ -3443,18 +3471,16 @@ class Tools:
         try:
             run("git", "fetch", "-q", "--no-tags", "origin", tracking_refspec(base), f"refs/pull/{url.rstrip('/').rsplit('/', 1)[-1]}/head", cwd=work, timeout=COMPARE_TIMEOUT)
             # `^{tree}`, as a whole sha resolves even where the clone lacks the commit
-            *_, made = [run("git", "rev-parse", "--verify", f"{sha}^{{tree}}", cwd=work).strip() for sha in (was, taken, now)]
+            for sha in (was, taken, now):
+                self.tree_id(work, sha)
             on_base = subprocess.run(["git", "merge-base", "--is-ancestor", taken, tracking_ref(base)], cwd=work, capture_output=True, text=True)
             if on_base.returncode == 1:
                 return False
             if on_base.returncode != 0:
                 raise ToolError(on_base.stderr.strip())
-            merged = subprocess.run(["git", "merge-tree", "--write-tree", was, taken], cwd=work, capture_output=True, text=True)
-            if merged.returncode not in (0, 1):  # 1 is a conflict
-                raise ToolError(merged.stderr.strip())
+            return self.clean_merge(work, was, taken, now)
         except (ToolError, OSError) as failed:
             raise Uncompared(f"the files of {now[:7]} on {url} can't be compared: {failed}") from failed
-        return merged.returncode == 0 and merged.stdout.split()[0] == made
 
     def move_onto(self, work: Path, base: str, old: str) -> None:
         """The commits after old, replayed onto the base. A conflict leaves the branch as it was."""
