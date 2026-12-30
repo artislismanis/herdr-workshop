@@ -30,7 +30,7 @@ COUNT = re.compile(r"(?<![\w/#.:-])\d+(?:\.\d+)?(?!\.?\w|[-/])")  # never the nu
 NUMBERED = re.compile(r"(?<!\S)[^\s/]*\d[^\s/]*(?!\S)")  # any word with a digit, such as the id of a failed request, but no path or work item
 COUNTED = ("base_red", "write_gave_up")  # the events whose text is a fault. A number in what an agent or a person wrote makes it another thing
 # The checks that never name a work item, so a Lead isn't told that one can't be read.
-OVERALL = ("stale_tick", "red_base", "rework", "cap", "load_high", "not_installed", "old_plugins", "queue", "free_slot")
+OVERALL = ("stale_tick", "red_base", "rework", "cap", "load_high", "not_installed", "not_uploaded", "old_plugins", "queue", "free_slot")
 MORE_IS_WORSE = ("rework", "cap", "growing")  # a standing line of these wakes again as its count goes up
 SEND_BACKS = (3, 5)  # the counts of send-backs that wake again
 TIMED = ("top", "stopped", "lost", "quiet", "held", "slow_step")  # their minutes say when the thing began

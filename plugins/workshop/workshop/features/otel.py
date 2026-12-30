@@ -122,16 +122,23 @@ def _why(bad: Exception) -> str:
 
 
 def post(to: Target, body: bytes, wait: float) -> tuple[int, bytes]:
-    """In a thread, as a socket's timeout starts again with each byte and a name lookup has none."""
+    return call("POST", to.url, {**to.headers, "Content-Type": "application/json"}, body, to.ca, wait, 65536)
+
+
+def call(method: str, address: str, headers: dict[str, str], body: bytes | None, ca: str, wait: float, room: int | None) -> tuple[int, bytes]:
+    """The status and up to `room` bytes of the answer, all of it where None. Follows no redirect.
+
+    In a thread, as a socket's timeout starts again with each byte and a name lookup has none.
+    """
     try:
-        url = urlsplit(to.url)
+        url = urlsplit(address)
         if url.scheme not in ("http", "https") or not url.hostname:
             raise ValueError
         if url.scheme == "https":
             context = ssl.create_default_context()
             context.verify_flags &= ~ssl.VERIFY_X509_STRICT  # Claude Code accepts a private CA that this refuses
-            if to.ca:
-                context.load_verify_locations(to.ca)
+            if ca:
+                context.load_verify_locations(ca)
             connection: HTTPConnection = HTTPSConnection(url.hostname, url.port, timeout=wait, context=context)
         else:
             connection = HTTPConnection(url.hostname, url.port, timeout=wait)
@@ -145,9 +152,9 @@ def post(to: Target, body: bytes, wait: float) -> tuple[int, bytes]:
             connection.connect()
             if late.is_set():  # it would land after being counted as failed, and then be sent again
                 return
-            connection.request("POST", (url.path or "/") + (f"?{url.query}" if url.query else ""), body, {**to.headers, "Content-Type": "application/json"})
+            connection.request(method, (url.path or "/") + (f"?{url.query}" if url.query else ""), body, headers)
             response = connection.getresponse()
-            answer.append((response.status, response.read(65536)))
+            answer.append((response.status, response.read(room)))
         except (OSError, HTTPException, ValueError) as bad:
             answer.append(bad)
 
@@ -253,10 +260,10 @@ def send(engine: Engine, to: Target, state: dict[str, Any], cursor: str, end: in
 
 
 @contextlib.contextmanager
-def _alone(root: Path) -> Iterator[bool]:
+def alone(root: Path, name: str = "otel.lock") -> Iterator[bool]:
     """A lock of its own, as a send must not hold workshop's. False where another send has it."""
     root.mkdir(parents=True, exist_ok=True)
-    with (root / "otel.lock").open("w") as lock:
+    with (root / name).open("w") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
@@ -301,8 +308,8 @@ def consult(engine: Engine, cfg: dict[str, Any]) -> None:
     if (to := target()) is None or to.grpc:
         return
     log = engine.store.root / "events.jsonl"
-    with _alone(engine.store.root) as alone:
-        if not alone:
+    with alone(engine.store.root) as free:
+        if not free:
             return
         try:
             first = "start" not in _state(engine.store.root)
@@ -327,8 +334,8 @@ def send_past(engine: Engine, cfg: dict[str, Any], argv: list[str], locked: Call
     if (to := target()) is None or to.grpc:
         raise ToolError(GRPC if to else OFF)
     log = engine.store.root / "events.jsonl"
-    with _alone(engine.store.root) as alone:
-        if not alone:
+    with alone(engine.store.root) as free:
+        if not free:
             raise ToolError("Another send of events is running, so try again in a moment.")
         state = _started(engine, log)
         try:

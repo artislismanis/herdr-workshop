@@ -1057,8 +1057,20 @@ def read_rule(folder: Path) -> str:
 def token_file_rules() -> list[str]:
     """Every token file in the config. Few and broad, as auto mode limits the size of the rules. A path in another spelling gets past: docs/reference/safety.md."""
     github = config().get("github", {}) if config_path().is_file() else {}
-    files = dict.fromkeys(Path(github[key]).expanduser() for key in gh_login.FILE_KEYS if key in github)
+    files = dict.fromkeys([*(Path(github[key]).expanduser() for key in gh_login.FILE_KEYS if key in github), *_dashboard_tokens()])
     return [rule for path in files for rule in (f"Read(/{path})", *(f"Bash(*{spelled}*)" for spelled in _spellings(path)))]
+
+
+def _dashboard_tokens() -> list[Path]:
+    """The Grafana token file of the config, and of the one outside a live check, whose own has no `[dashboards]`."""
+    found = []
+    for path in filter(None, (config_path(), os.environ.get(livecheck.OUTER_CONFIG))):
+        table = tomllib.loads(Path(path).read_text(encoding="utf-8")).get("dashboards") if Path(path).is_file() else None
+        named = table.get("token_file") if isinstance(table, dict) else None
+        token = Path(os.path.expanduser(named)) if isinstance(named, str) else Path()  # Path raises on an unknown `~name`
+        if token.is_absolute() and not token.is_dir():  # a rule on a short path or a folder would deny far too much
+            found.append(token)
+    return found
 
 
 def hide_hooks() -> dict[str, Any]:
