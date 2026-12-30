@@ -23,7 +23,7 @@ The run keeps its step, state and next data check. A finished run with a closed 
 
 `workshop retry` on a run that ended this way changes nothing. Open the work item again and run `workshop start <repo> <key> --restart`. A review, reply, fix or prepare run starts again with its own command.
 
-The new run carries on from the commits on the branch. With no commits of its own, the branch is made afresh from the base. A branch made on top of another PR holds the commits of that PR too.
+The new run carries on from the commits on the branch. With no commits of its own, the branch is made afresh from the base. Workshop first [saves each commit](#commits-that-workshop-saves) that only the log of the old branch holds. A branch made on top of another PR holds the commits of that PR too.
 
 A restart stops where the PR below changes and the branch has its own commits. That means adding a PR below, swapping it or taking it away. Rename the branch to keep those commits or delete it, then start again.
 
@@ -84,9 +84,25 @@ These keep the worktree:
 
 ## Which commits are safe
 
-The worktree can go if each commit is kept somewhere else. A local branch or a branch on `origin` will do. So will the PR of the run. Git also logs each commit of the branch checked out, in its reflog. A commit you amended away stays in that log until git clears it out.
+The worktree can go if each commit is kept somewhere else. A local branch, a tag or a branch on `origin` will do. So will the PR of the run, or [a ref where workshop saved it](#commits-that-workshop-saves). Git also logs each commit of the branch checked out, in its reflog. A commit you amended away stays in that log until git clears it out.
 
 That log outlasts the worktree, but not the branch. Before the tick lets a merged branch go, it checks both. Where a commit is safe only there, the worktree goes and the branch stays. On a branch made after the merge, such a commit keeps the worktree too. Otherwise the next step uses that branch again, at its old commit.
+
+## Commits that workshop saves
+
+A merge, a closed PR or a drop can remove the last copy of a commit. So can a restart or `workshop tidy`. That can be a commit you amended or reset away, or made on no branch.
+
+Workshop saves each one first, under `refs/workshop/kept/<branch>/<short id>`. If the save fails, the worktree and the branch stay. `workshop tidy` prints each ref it saves, and the event log has a `kept_commit` line for each.
+
+These refs stay until you remove them. A plain `git push` leaves them out. If you amended a secret out, a saved commit can still hold it, so remove that ref.
+
+Run these in the main checkout:
+
+```bash
+git for-each-ref refs/workshop/kept       # list them
+git branch <new name> <ref>               # get one back, on a new branch
+git update-ref -d <ref>                   # remove one
+```
 
 ## Test copies
 

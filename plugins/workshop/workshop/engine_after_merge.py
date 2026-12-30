@@ -467,8 +467,8 @@ class AfterMerge:
         self._move(run, "merged")
         self.save(run)
 
-    def tidy(self, run: Run) -> str:
-        """Tries again to take away the checkout and workspace of a run that's over, and says why if they stay."""
+    def tidy(self, run: Run, saved: str = "") -> str:
+        """Tries again to take away the checkout and workspace of a run that's over, and says why if they stay. `saved` has a line for each commit saved so far."""
         over = run.over or run.merged_by
         dropped = self._dropped(run)
         refused = (
@@ -487,11 +487,14 @@ class AfterMerge:
         # As when it merged: only a delivery's checkout holds the PR's commits. One removed by hand needs no answer from GitHub.
         if Path(path).is_dir() and run.pr and not (dropped or run.on_a_pr or run.branch.endswith(AFTER_BRANCH)):
             head = self.tools.pr_state(run.pr)["headRefOid"]
-        if kept := self._tidy(run, head, dropped):
-            raise ToolError(f"Kept {path}: {kept}")
+        before = len(self.store.events(run))
+        kept = self._tidy(run, head, dropped)
+        saved += "".join(f"Saved commit {e['commit'][:12]} as {e['ref']}\n" for e in self.store.events(run)[before:] if e["type"] == "kept_commit")
+        if kept:
+            raise ToolError(f"{saved}Kept {path}: {kept}")
         if run.worktree:  # one set aside at the merge is back
-            return self.tidy(run)
-        return f"Tidied {run.key}: worktree removed and workspace closed."
+            return self.tidy(run, saved)
+        return f"{saved}Tidied {run.key}: worktree removed and workspace closed."
 
     def _sweep_scratchpads(self, run: Run) -> None:
         """The run's agents are done, so their scratchpads go: builds and downloaded libraries, up to 300,000 files each, which fill /tmp. Only sessions given this run's folder count, so a fix on the same checkout or a session of yours keeps its own, and a scratchpad that another running session holds stays even when a stray transcript names it. The run's own agents may still be open. Never stops the run ending."""
@@ -643,6 +646,16 @@ class AfterMerge:
             raise ToolError(f"it has {lone[:12]}, a commit found nowhere else")
         return bool(lone)
 
+    def _keep_lone(self, run: Run, work: Path, pr_head: str = "", only: str = "") -> None:
+        """Saves each commit that would go with the checkout and its branch, or with the branch `only`: features/leftovers.md, "Commits that workshop saves"."""
+        lone = self.tools.lone_commit(work, run.pr, pr_head, branch_goes=True, only=only)
+        if lone and run.pr and not pr_head:  # asked only here, as most runs have none
+            pr_head = self.tools.pr_state(run.pr)["headRefOid"]
+            lone = self.tools.lone_commit(work, run.pr, pr_head, branch_goes=True, only=only)
+        while lone:
+            self.store.event(run, "kept_commit", commit=lone, ref=self.tools.keep_lone(work, run.branch, lone))
+            lone = self.tools.lone_commit(work, run.pr, pr_head, branch_goes=True, only=only)
+
     def _dropped(self, run: Run) -> bool:
         """Whether you dropped it since it last started. One dropped after its merge never says so in `how`."""
         return run.how == "dropped" or next((e["type"] for e in reversed(self.store.events(run)) if e["type"] in ("dropped", "claimed")), "") == "dropped"
@@ -724,6 +737,7 @@ class AfterMerge:
                     raise ToolError("it has commits that aren't on the PR")
                 if over:
                     self._check_unseen(run)
+                self._keep_lone(run, Path(run.worktree), merged_head)
                 self._check_unused(run, Path(run.worktree))  # last, as a program can start during the other checks
                 self.tools.remove_worktree(Path(run.repo_path), Path(run.worktree))
                 if dropped:
