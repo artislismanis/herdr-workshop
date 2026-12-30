@@ -55,11 +55,11 @@ class Stops(Keys):
         self.board.press(ord("a"))
         self.assertEqual(self.labels(), ["Run it again", "Drop it", "Talk it through with Claude first"])
 
-    def test_run_it_again_sends_retry_and_logs_the_recommendation(self):
+    def test_run_it_again_sends_retry_and_logs_first(self):
         self.stopped_at()
         self.board.press(ord("a"))
         self.assertEqual(self.sent(), ("retry", "r/1"))
-        self.assertEqual(self.store.events(self.board.runs[0])[-1]["chose"], "recommended")
+        self.assertEqual(self.store.events(self.board.runs[0])[-1]["chose"], "first")
 
     def test_send_it_back_opens_the_steps_and_the_pick_sends_the_run_to_that_step(self):
         self.stopped_at()
