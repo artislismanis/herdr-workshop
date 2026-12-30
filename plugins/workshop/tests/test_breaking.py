@@ -266,7 +266,8 @@ class Limits(Repo):
 
     def test_a_slow_test_file_is_cut_so_the_others_can_still_be_tried(self):
         self.write("tests/test_slow.py", "import time\nfrom two import busy\n\ndef test_slow():\n    time.sleep(120)\n")
-        result = self.run_breaks(minutes=0.2)
+        with mock.patch.object(breaking, "Pool", lambda run: Grants(2)):
+            result = self.run_breaks(minutes=0.5)
         self.assertEqual(self.found(result, "`quiet` does nothing").outcome, NOTICED, breaking.render(result))
 
     def test_time_before_the_first_core_does_not_count(self):

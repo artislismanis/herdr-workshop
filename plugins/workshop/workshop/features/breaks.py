@@ -16,7 +16,6 @@ from ..shell import ToolError
 from ..store import Run, write_whole
 from . import ladder, note
 
-KEY = "break_minutes"
 MINUTES = 15
 REVIEWS = ("ai-review", "security")
 REPORT = "breaks.md"  # in the run folder, the rest in the records folder
@@ -28,15 +27,15 @@ FIX = "fix-breaks.md"
 
 def check_config(cfg: Mapping[str, Any]) -> str:
     for name, repo in cfg.get("repos", {}).items():
-        minutes = repo.get(KEY, MINUTES)
+        minutes = repo.get("break_minutes", MINUTES)
         if type(minutes) is not int or minutes < 0:
-            return f"repos.{name}.{KEY} must be a whole number of minutes, 0 or more, where 0 turns it off"
+            return f"repos.{name}.break_minutes must be a whole number of minutes, 0 or more, where 0 turns it off"
     return ""
 
 
 def _minutes(run: Run) -> int:
     try:
-        return config().get("repos", {}).get(run.repo, {}).get(KEY, MINUTES)
+        return config().get("repos", {}).get(run.repo, {}).get("break_minutes", MINUTES)
     except FileNotFoundError:
         return MINUTES
 
@@ -44,7 +43,9 @@ def _minutes(run: Run) -> int:
 def wanted(engine: Engine, run: Run) -> bool:
     if run.on_a_pr or run.base_tip or run.operating or not run.worktree or not _minutes(run):
         return False
-    return bool(engine.high_risk(run)[0])
+    if "high" not in run.breaks:
+        run.breaks["high"] = bool(engine.high_risk(run)[0])  # asked once, as it can read the work item
+    return run.breaks["high"]
 
 
 def stop(engine: Engine, run: Run) -> None:
