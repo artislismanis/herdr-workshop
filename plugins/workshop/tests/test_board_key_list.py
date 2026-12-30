@@ -10,7 +10,7 @@ from unittest import mock
 from board_acceptance_world import BACKLOG, CHANGES, DELIVERY, NOW, OPERATE, REVIEW, STEPS, TABS, WIDTH, World, url
 from test_board_keys import Screen
 from workshop import board as boards
-from workshop.board import ANSWER, DROP, ENTERS, ESCAPE, LINK_KEYS, REPORT, SHIPPED, TAB_KEY, TALK_FIRST, USAGE, WALK, Frame
+from workshop.board import ANSWER, DROP, ENTERS, ESCAPE, LINK_KEYS, PANEL_WIDTH, REPORT, SHIPPED, TAB_KEY, TALK_FIRST, USAGE, WALK, Frame
 from workshop.boardview import clean
 from workshop.settle import SNOOZED
 from workshop.updates import STATE as UPDATE
@@ -152,9 +152,9 @@ SILENT = (TALK_FIRST, REPORT, LINK_KEYS["diff"][0], curses.KEY_BTAB)  # these ha
 ON_ANY_ROW = tuple(dict.fromkeys(use.codes[0] for use in boards.KEYS if not use.anywhere))
 
 
-def buttons(board):
+def buttons(board, width=WIDTH):
     """The footer as the code and words of each key."""
-    return [(int(span.action.removeprefix("key:")), span.text.strip()) for span in board.buttons(WIDTH) if span.action]
+    return [(int(span.action.removeprefix("key:")), span.text.strip()) for span in board.buttons(width) if span.action]
 
 
 class Walk(Rows):
@@ -320,6 +320,23 @@ class Shuffled(Rows):
                 seen[want] += 1
         self.assertGreater(min(seen[True], seen[False]), 50)
 
+    def test_the_footer_says_what_q_does(self):
+        """The rule always holds: no `q quit` while `q` would close a report or a row."""
+        chance, seen = random.Random(1706), collections.Counter()
+        for turn in range(60):
+            self.shuffle(chance)
+            board = self.board()
+            board.tab, width = chance.randrange(len(TABS)), chance.choice((WIDTH, PANEL_WIDTH))
+            if rows := board.choices(board.lines(width)):
+                board.picked = chance.choice(rows)
+                board.open = board.picked if chance.random() < 0.3 and board.tab != OPERATE else None
+            board.viewing = str(self.tmp / "card.md") if chance.random() < 0.5 else ""
+            want = None if board.open else "q close" if board.viewing else "q quit"
+            with self.subTest(turn=turn, width=width):
+                self.assertEqual(dict(buttons(board, width)).get(ord("q")), want)
+            seen[want, board.panelled(width)] += 1
+        self.assertLessEqual({("q close", False), ("q close", True), ("q quit", False), ("q quit", True), (None, False)}, set(seen))
+
     def test_the_footer_and_each_key_do_what_the_code_before_the_list_did(self):
         """Old and new code agree, but for the second `a` and the `esc clear` under a report."""
         chance, drawn = random.Random(17020), collections.Counter()
@@ -381,7 +398,7 @@ def old_buttons(board):
     offers += [("D walk", WALK)] * (len(walk.questions(board, board.tab)) > 1)
     offers += [("u update", ord("u"))] * board.behind()
     offers += [(f"esc clear /{board.filter}", ESCAPE)] if board.filter and not board.open else [("/ filter", ord("/"))] * (board.tab != USAGE and not board.open)
-    common = [("g review" if run and board.engine.review_ready(run) else "g workspace", ord("g"))] * bool(run and run.pane) + [("o link", ord("o"))] * bool(board.link(lines)) + [("w wide" if board.phone else "w phone", ord("w")), ("L chat", ord("L")), ("r refresh", ord("r"))] + ([] if board.open else [("q quit", ord("q"))])
+    common = [("g review" if run and board.engine.review_ready(run) else "g workspace", ord("g"))] * bool(run and run.pane) + [("o link", ord("o"))] * bool(board.link(lines)) + [("w wide" if board.phone else "w phone", ord("w")), ("L chat", ord("L")), ("r refresh", ord("r"))] + ([] if board.open else [("q close" if board.viewing else "q quit", ord("q"))])
     return [(key, label) for label, key in sorted((stopped or moves) + offers + common, key=lambda offer: offer[1] == DROP)]
 
 

@@ -271,7 +271,7 @@ KEYS = (
     Key((PHONE,), lambda board, lines: True, lambda board, *_: board.turn_phone(), lambda board, *_: "w wide" if board.phone else "w phone", anywhere=True),
     Key((PRINCIPAL,), lambda board, lines: True, lambda board, *_: board.send("lead"), says("L chat"), anywhere=True),
     Key((ord("r"),), lambda board, lines: True, lambda board, *_: board.refresh(), says("r refresh"), anywhere=True),
-    Key((ord("q"),), lambda board, lines: True, lambda board, *_: board.quit(), lambda board, *_: "" if board.open else "q quit", anywhere=True),
+    Key((ord("q"),), lambda board, lines: True, lambda board, *_: board.quit(), lambda board, *_: "" if board.open else "q close" if board.viewing else "q quit", anywhere=True),
 )
 
 
