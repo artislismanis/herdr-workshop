@@ -4,6 +4,7 @@ import isolation  # noqa: F401
 import json
 import random
 import shlex
+import signal
 import subprocess
 import sys
 import tempfile
@@ -181,6 +182,28 @@ class Waiting(Breaks):
         self.engine.advance(run)
         self.assertEqual(len(self.scripts()), 2)
         self.assertTrue(self.prompts("ai-review"))
+
+    def test_a_script_killed_before_any_review_looked_starts_again_with_the_next_qa_on_the_same_files(self):
+        run = self.to_review()
+        saved = [breaking.Break("calc.py", 1, "break k1", "k1", breaking.NOTICED), breaking.Break("calc.py", 2, "break k2", "k2")]
+        (self.records() / "breaks-next.json").write_text(breaking.saved(saved, tree="tree1"), encoding="utf-8")
+        breaks.start(self.engine, run, "tree1", again=True)
+        self.assertEqual(len(self.scripts()), 1)  # it's still at work
+        self.tools.dead = {4242}
+        breaks.start(self.engine, run, "tree1", again=True)
+        self.assertEqual((len(self.scripts()), run.breaks["state"]), (2, "running"))
+        self.assertEqual(breaking.load(self.records() / "breaks.json")[0]["breaks"], saved)  # so it tries k2 alone
+
+    def test_the_next_start_ends_a_script_that_outlived_its_shell(self):
+        self.to_review()
+        ready = "import sys, time; print('ready', flush=True); time.sleep(300)"
+        words = shlex.split(self.scripts()[0])
+        script = subprocess.Popen([*words[: words.index("-c") + 1], ready], stdout=subprocess.PIPE)
+        self.addCleanup(script.stdout.close)
+        self.addCleanup(script.kill)
+        self.assertEqual(script.stdout.readline(), b"ready\n")
+        breaking.clean(Path(json.loads((self.records() / "breaks-job.json").read_text(encoding="utf-8"))["clean"]))
+        self.assertEqual(script.wait(10), -signal.SIGKILL)
 
     def test_results_of_another_tree_never_count(self):
         run = self.qa(self.to_review())

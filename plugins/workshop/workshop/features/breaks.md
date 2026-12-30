@@ -38,7 +38,7 @@ The run goes back to `build` before the reviews start. The builder adds a test, 
 
 After that, the break stays in the report and the run goes on. Such a send-back starts no [fresh read](fresh_read.md).
 
-A later round makes the breaks again. It skips one that a test noticed, where its lines stay the same.
+A later round makes the breaks again. It skips one that a test noticed, where its lines stay the same. A file can hold two breaks with the same text. After any change to that file, the script tries both again.
 
 ## What can go wrong
 
@@ -48,7 +48,7 @@ A broken check can still do harm, as the tests run as you. A test can then stop 
 
 Where the script fails, the run goes on. The report says why, and so does the `breaks` event. The output of the script is in `breaks.log`, with the [records](../../../../docs/reference/run-files.md#records).
 
-The next `qa` starts the script again after a kill or a failure. The files can be the same. It keeps the breaks that a test noticed. A script that reached its time limit gets no second start on the same files.
+The next `qa` starts the script again after a kill or a failure. The files can be the same. The new script first stops all that the old one left running. The new script also keeps the breaks that a test noticed. A script that reached its time limit gets no second start on the same files.
 
 ## By hand
 

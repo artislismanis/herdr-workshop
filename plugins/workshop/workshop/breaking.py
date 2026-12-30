@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import re
+import select
 import shlex
 import shutil
 import signal
@@ -50,7 +51,7 @@ class Break:
     path: str
     line: int
     what: str
-    key: str  # stays the same while the code it breaks does, wherever that moves to
+    key: str  # stays the same while the code it breaks does, wherever that moves to, then its number among breaks of the same text
     result: str = UNTRIED
     why: str = STOPPED
     tests: list[str] = field(default_factory=list)
@@ -242,7 +243,7 @@ def data_breaks(path: str, data: bytes, touched: set[int]) -> list[Change]:
 
 
 def _key(path: str, what: str, text: str, nth: int) -> str:
-    return hashlib.sha256(json.dumps([path, what, " ".join(text.split()), nth]).encode()).hexdigest()[:16]
+    return f"{hashlib.sha256(json.dumps([path, what, ' '.join(text.split())]).encode()).hexdigest()[:16]}-{nth}"
 
 
 def _ranges(lines: Iterable[int]) -> list[tuple[int, int]]:
@@ -308,16 +309,24 @@ def render(result: dict[str, Any]) -> str:
 
 
 def stop_marked(folder: Path) -> None:
-    """Stops what a run of this script on this folder started and left, wherever it went."""
+    """Stops what a run of this script on this folder started and left, wherever it went, and an earlier script itself. Returns once they have ended."""
     wanted = f"{MARK}={folder}/".encode()
-    for one in Path("/proc").glob("[0-9]*"):
-        with contextlib.suppress(OSError):  # it ended, or it's not ours to read
-            handle = os.pidfd_open(int(one.name))
-            try:
-                if any(entry.startswith(wanted) for entry in (one / "environ").read_bytes().split(b"\0")):
-                    signal.pidfd_send_signal(handle, signal.SIGKILL)
-            finally:
-                os.close(handle)
+    for _ in range(10):  # again, as one of them can start another during a look
+        found = False
+        for one in Path("/proc").glob("[0-9]*"):
+            if int(one.name) == os.getpid():
+                continue
+            with contextlib.suppress(OSError):  # it ended, or it's not ours to read
+                handle = os.pidfd_open(int(one.name))
+                try:
+                    if any(entry.startswith(wanted) for entry in (one / "environ").read_bytes().split(b"\0")):
+                        found = True
+                        signal.pidfd_send_signal(handle, signal.SIGKILL)
+                        select.select([handle], [], [], 5)
+                finally:
+                    os.close(handle)
+        if not found:
+            return
 
 
 class Pool:
@@ -751,16 +760,18 @@ def breaks(job: dict[str, Any]) -> dict[str, Any]:
 
 
 def _carry(repo: Path, tree: str, last: dict[str, Any], found: list[Change], notes: list[str]) -> None:
-    """Keeps a break as noticed where the last results say so and none of its lines has changed since."""
+    """Keeps a break as noticed where the last results say so of that very break and none of its lines has changed since."""
     try:
         since = changed(repo, last["tree"], tree)
     except OSError as failed:  # its tree can be gone by now
         notes.append(f"Every changed line is tried afresh: {failed}.")
         return
     noticed = {one.key for one in last["breaks"] if one.result == NOTICED}
+    texts = [Counter(one.key.partition("-")[0] for one in breaks) for breaks in (last["breaks"], [change.found for change in found])]
     for change in found:
         one = change.found
-        if one.key in noticed and not since.get(one.path, set()) & set(change.lines):
+        twins = max(count[one.key.partition("-")[0]] for count in texts) > 1  # an edit can change which of them is which
+        if one.key in noticed and not (one.path in since if twins else since.get(one.path, set()) & set(change.lines)):
             one.result, one.why = NOTICED, "noticed in an earlier round, and not changed since"
 
 
@@ -795,7 +806,6 @@ def _try(job: dict[str, Any], work: Path, commands: dict[str, str], touched: dic
         covering_tests = tests.covering(change)
         ran = tests.passing(covering_tests)
         if ran:
-            change.found.why = late  # until it is tried
             queue.append((len(ran), tests.normal(ran), change.found.path, change.found.line, change.found.key, change, ran))
         elif covering_tests:
             change.found.why = RED
@@ -809,6 +819,9 @@ def _try(job: dict[str, Any], work: Path, commands: dict[str, str], touched: dic
     result["breaks"] += untested(work / "tree", tests, known, touched, found)
     queue.sort(key=lambda entry: entry[:5])  # the fewest tests first, so the limit cuts the slow ones
     if not runner.run(tests.trial(change, ran, proven, tell) for *_, change, ran in queue):
+        for *_, change, _ in queue:
+            if change.found.result == UNTRIED and change.found.why == STOPPED:
+                change.found.why = late
         result["notes"].append(f"The script stopped as {late}.")
 
 

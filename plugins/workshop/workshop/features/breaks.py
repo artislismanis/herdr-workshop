@@ -55,17 +55,19 @@ def stop(engine: Engine, run: Run) -> None:
 
 
 def start(engine: Engine, run: Run, tree: str = "", again: bool = False) -> None:
-    """Starts the script on the files as they are, once for each tree of them. With `again`, a script that was cut off on this tree starts once more."""
+    """Starts the script on the files as they are, once for each tree of them. With `again`, a script that was cut off on this tree starts once more, also where nothing has seen that yet."""
     if not wanted(engine, run):
         return
     work = Path(run.worktree)
     tree = tree or engine.tools.snapshot(work)
+    if again and run.breaks.get("tree") == tree:
+        _collect(engine, run)
     if run.breaks.get("tree") == tree and run.breaks["state"] != "stopped" and not (again and run.breaks.get("cut")):
         return
     stop(engine, run)
     records = engine.store.records(run)
     records.mkdir(parents=True, exist_ok=True)
-    for path in (records / "breaks-next.json", records / "breaks.exit", records / "breaks.started", engine.store.files(run) / REPORT):
+    for path in (records / "breaks-next.json", engine.store.record(run, "breaks.exit"), records / "breaks.started", engine.store.files(run) / REPORT):
         path.unlink(missing_ok=True)
     minutes = _minutes(run)
     scratch = state_root() / "breaks" / f"{run.repo}--{run.key}"
@@ -85,10 +87,10 @@ def start(engine: Engine, run: Run, tree: str = "", again: bool = False) -> None
     }
     write_whole(records / "breaks-job.json", json.dumps(job))
     python = "import sys; sys.path.insert(0, sys.argv.pop(1)); from workshop.breaking import main; sys.exit(main(sys.argv[1:]))"
-    command = shlex.join([sys.executable, "-P", "-c", python, str(Path(__file__).resolve().parents[2]), "--job", str(records / "breaks-job.json")])
+    command = shlex.join(["env", f"{breaking.MARK}={scratch}/script", sys.executable, "-P", "-c", python, str(Path(__file__).resolve().parents[2]), "--job", str(records / "breaks-job.json")])
     state = {"tree": tree, "state": "running", "minutes": minutes, "at": engine.clock(), "unnoticed": [], "cut": False}
     try:
-        pid, started = engine.tools.start_command(command, work, records / "breaks.log", records / "breaks.exit", "workshop advance")
+        pid, started = engine.tools.start_command(command, work, records / "breaks.log", engine.store.record(run, "breaks.exit"), "workshop advance")
     except (OSError, ToolError) as failed:
         run.breaks |= state
         _report(engine, run, _nothing(tree, f"The script didn't start: {failed}."))
@@ -113,7 +115,7 @@ def _collect(engine: Engine, run: Run) -> bool:
     if state.get("state") != "running":
         return True
     gone = not engine.tools.running(state["pid"], state["started"])  # asked before the file, as it can end in between
-    if not (records / "breaks.exit").exists() and not gone:
+    if not engine.store.record(run, "breaks.exit").exists() and not gone:
         try:
             began = float((records / "breaks.started").read_text(encoding="utf-8"))
         except (FileNotFoundError, ValueError):  # waiting for a core

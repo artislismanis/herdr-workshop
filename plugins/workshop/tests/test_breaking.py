@@ -388,6 +388,21 @@ class Rounds(Repo):
             self.later()
         self.assertIn("`allowed` does nothing", tried)
 
+    def test_an_untried_break_never_takes_the_result_of_one_with_the_same_text(self):
+        one = "def {0}(x):\n    if x < 0:\n        return 0\n    return x\n"
+        self.write("twins.py", one.format("second") + one.format("third"))
+        first = self.job()
+        found, _ = breaking.changes(self.repo, breaking.changed(self.repo, self.base, first["tree"]), COMMANDS)
+        kept = [change.found for change in found if change.found.path == "twins.py"]
+        for change in kept:
+            change.result = NOTICED if change.line > 4 else UNTRIED  # killed between the two
+        self.write("twins.py", one.format("first") + one.format("second") + one.format("third"))
+        tree = self.job()["tree"]
+        found, _ = breaking.changes(self.repo, breaking.changed(self.repo, self.base, tree), COMMANDS)
+        breaking._carry(self.repo, tree, {"tree": first["tree"], "breaks": kept}, found, [])
+        carried = {(change.found.line, change.found.what) for change in found if change.found.result == NOTICED}
+        self.assertEqual(carried, {(9, "`third` does nothing")})
+
     def test_saved_results_that_cannot_be_read_try_everything_afresh_and_say_why(self):
         for text in ("{", '{"version": 0}', '{"version": 1, "breaks": [{"other": 1}]}'):
             (self.root / "last.json").write_text(text, encoding="utf-8")
@@ -436,6 +451,20 @@ class Failing(Repo):
         self.assertEqual(self.marked(), [])
         self.assertFalse((self.root / "work" / "one").exists())
         self.assertEqual({one.result for one in breaking.load(self.root / "out.json")[0]["breaks"]}, {UNTRIED})
+
+    def test_a_script_stopped_between_two_breaks_never_says_that_the_limit_was_reached(self):
+        self.write("calc.py", CALC)
+        self.write("tests/test_calc.py", GOOD)
+        launch = breaking.Runner.launch
+
+        def killed(runner, one):
+            if not one["call"].lines:
+                raise SystemExit(143)
+            launch(runner, one)
+
+        with mock.patch.object(breaking.Runner, "launch", killed), self.assertRaises(SystemExit):
+            self.run_breaks()
+        self.assertEqual({(one.result, one.why) for one in breaking.load(self.root / "out.json")[0]["breaks"]}, {(UNTRIED, breaking.STOPPED)})
 
     def marked(self):
         wanted = f"{breaking.MARK}={self.root}/".encode()
