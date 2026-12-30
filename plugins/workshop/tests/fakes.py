@@ -442,7 +442,7 @@ class FakeTools:
     def merged_reads(self, cwd, wanted, found):
         merged_reads(self, cwd, wanted, found)
 
-    def lone_commit(self, work, url="", pr_head=""):
+    def lone_commit(self, work, url="", pr_head="", branch_goes=False):
         return ""
 
     def submodule_repo(self, work):

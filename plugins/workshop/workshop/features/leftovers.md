@@ -12,7 +12,7 @@ For such a run the branch stays, and so do the scratchpads of the agents. While 
 
 Workshop tries to remove a worktree at a merge and at each wait after it. Where that fails, the tick tries to remove it each hour. The work item can be open or closed, and [each check](#what-keeps-a-worktree) must pass.
 
-The run keeps its step, state and next data check. The merged branch goes with the worktree. A finished run with a closed work item keeps its branch.
+The run keeps its step, state and next data check. A finished run with a closed work item keeps its branch. For any other run the merged branch goes with the worktree. The branch stays if it has [the last copy of a commit](#which-commits-are-safe).
 
 - An open talk keeps the worktree, even with its agent idle.
 - A dropped run waits for its work item to close.
@@ -39,6 +39,7 @@ A stopped, finished or merged run keeps its worktree for one of these:
 - It has another branch checked out, or none.
 - The PR is still open. Or it has merged, and the run has yet to follow it through.
 - It holds [work `git status` can't see](../../../../docs/reference/workflow.md#answering), or a commit found nowhere else.
+- It has commits that aren't on the merged PR. This holds until the run has finished and its work item is closed. A branch made after the merge is left out of this.
 - A process of yours runs in it. One of yours that hides its folder counts wherever it runs. `ssh-agent` does that, and keeps every worktree while it runs.
 
 A check that can't run keeps the worktree, as does a refusal from `wt`. Workshop reads the work item again right before it ends a run. If you have opened it again, the run stays.
@@ -83,7 +84,9 @@ These keep the worktree:
 
 ## Which commits are safe
 
-The worktree can go if each commit is kept somewhere else. A local branch or a branch on `origin` will do. So will the PR of the run. Git also logs each commit of the branch checked out, in its reflog. That log outlasts the worktree. A commit you amended away stays in it until git clears it out.
+The worktree can go if each commit is kept somewhere else. A local branch or a branch on `origin` will do. So will the PR of the run. Git also logs each commit of the branch checked out, in its reflog. A commit you amended away stays in that log until git clears it out.
+
+That log outlasts the worktree, but not the branch. Before the tick lets a merged branch go, it checks both. Where a commit is safe only there, the worktree goes and the branch stays. On a branch made after the merge, such a commit keeps the worktree too. Otherwise the next step uses that branch again, at its old commit.
 
 ## Test copies
 

@@ -1554,16 +1554,19 @@ class Tools:
             run("git", "fetch", "-q", "origin", f"refs/pull/{url.rstrip('/').rsplit('/', 1)[-1]}/head", cwd=work)
         return subprocess.run(["git", "merge-base", "--is-ancestor", "HEAD", pr_head], cwd=work, capture_output=True).returncode == 0
 
-    def lone_commit(self, work: Path, url: str = "", pr_head: str = "") -> str:
-        """A commit this worktree has been on that would go with it, or "". One is safe on a local branch, on origin, in the PR, or in the log of the branch checked out, which outlasts the worktree."""
+    def lone_commit(self, work: Path, url: str = "", pr_head: str = "", branch_goes: bool = False) -> str:
+        """A commit this worktree has been on that would go with it, or "". One is safe on a local branch, on origin, in the PR, or in the log of the branch checked out, which outlasts the worktree. Where `branch_goes` too, that branch and its log keep nothing safe."""
         been = self._been_on(work, "HEAD")
         if not been:
             raise ToolError("git kept no log of its HEAD, so a commit it moved away from can't be seen")
         branch = self.current_branch(work)
         safe = self._been_on(work, f"refs/heads/{branch}") if branch else []
+        but: list[str] = []
+        if branch and branch_goes:
+            been, safe, but = [*been, *safe], [], [f"--exclude={branch}"]
 
         def lone() -> str:
-            return run("git", "rev-list", "--max-count=1", *been, "--not", "--branches", "--remotes=origin", *safe, cwd=work).strip()
+            return run("git", "rev-list", "--max-count=1", *been, "--not", *but, "--branches", "--remotes=origin", *safe, cwd=work).strip()
 
         if (found := lone()) and pr_head:
             self.on_pr(work, url, pr_head)  # fetches the head where it isn't here

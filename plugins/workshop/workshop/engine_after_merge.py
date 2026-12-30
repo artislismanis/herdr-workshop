@@ -586,7 +586,7 @@ class AfterMerge:
         return bool(run.merged_by and run.unremoved) and not (run.stands == "finished" and run.deployed == "preprod") and not self._dropped(run)
 
     def tidy_closed(self, run: Run) -> None:
-        """Clears a checkout for the hourly look: features/leftovers.md. A closed work item ends a stopped run, and the branch stays. A merged run that is owed a removal keeps its step, and its merged branch goes as at the merge."""
+        """Clears a checkout for the hourly look: features/leftovers.md. A closed work item ends a stopped run, and the branch stays. A merged run that is owed a removal keeps its step, and its merged branch goes where no commit goes with it."""
         owed = self.removal_owed(run)
         stopped = run.stands in ("stop", "wait") and not run.merged_by
         done = run.stands == "finished" and (run.over or run.merged_by)
@@ -622,7 +622,8 @@ class AfterMerge:
             closed = (stopped or done) and self.source_for(run).closed(run.key)  # read before the lock, and opened again since
             if not (closed or owed):
                 return
-            self.tools.remove_worktree(Path(run.repo_path), work, keep_branch=closed)  # before the run ends, so a refusal leaves it as it is
+            keep = closed or self._branch_holds(run, pr.get("headRefOid", ""))
+            self.tools.remove_worktree(Path(run.repo_path), work, keep_branch=keep)  # before the run ends, so a refusal leaves it as it is
         except STOPS as kept:
             self._say_kept(run, str(kept))
             return
@@ -631,6 +632,16 @@ class AfterMerge:
             run.checking = tree  # the drop files the findings by it, and has no worktree to take it from
             self._drop(run, WORK_ITEM_CLOSED, person=False, clear=False)
         self._forget_checkout(run, beside, reviews)
+
+    def _branch_holds(self, run: Run, pr_head: str) -> bool:
+        """Whether a merged run's branch, or its log, has the last copy of a commit. Raises where the checkout has to stay for one: features/leftovers.md, "Merged worktrees that stayed"."""
+        work, after = Path(run.worktree), run.branch.endswith(AFTER_BRANCH)
+        if pr_head and not after and not self.tools.on_pr(work, run.pr, pr_head):
+            raise ToolError("it has commits that aren't on the PR")
+        lone = self.tools.lone_commit(work, run.pr, pr_head, branch_goes=True)
+        if lone and after:  # the next step would take a kept branch of this name, at its old commit
+            raise ToolError(f"it has {lone[:12]}, a commit found nowhere else")
+        return bool(lone)
 
     def _dropped(self, run: Run) -> bool:
         """Whether you dropped it since it last started. One dropped after its merge never says so in `how`."""
