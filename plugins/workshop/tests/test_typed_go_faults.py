@@ -355,6 +355,74 @@ class AtOnce(Prompts):
                 self.assertFalse(used.exists())
                 self.assertNotEqual(self.queue(), QUEUED)
 
+    def during(self, act):
+        """`workshop queue` on the saved go, with `act` while it is at work. Gives the reply, then makes 7 ready again."""
+        with mock.patch.object(self.source, "move", side_effect=lambda *_: act()) as moved:
+            said = self.queue()
+        self.assertEqual(moved.call_count, 1)
+        self.source.held = ["size-l", "risk-high"]
+        return said
+
+    def test_a_go_used_from_under_one_of_a_schedule_stays_used(self):
+        self.type("queue #7")
+        self.hears("yes queue #7")
+        self.write(scheduled("yes queue #7"))
+
+        def act():
+            self.hears("wait with #7")
+            self.write(scheduled("wait with #7"))
+
+        self.assertEqual(self.during(act), QUEUED)
+        self.assertNotEqual(self.queue(), QUEUED)
+
+    def test_a_no_in_a_command_that_fails_holds_its_go_under_a_newer_one(self):
+        def act():
+            self.hears("stop", "yes queue #7")
+            raise typed.ToolError("no such move")
+
+        for no, back in ((typed.user, False), (scheduled, True)):
+            with self.subTest(back=back):
+                self.type("queue #7")
+                self.during(act)
+                self.write(typed.in_turn(f"p{self.turn - 1}", no("stop")), typed.in_turn(f"p{self.turn}", scheduled("yes queue #7")))
+                self.assertEqual(self.queue() == QUEUED, back)
+
+    def test_a_no_of_the_person_ends_the_newer_go_and_the_log_has_it(self):
+        def act():
+            self.now += 1
+            self.type("yes queue #7")
+            self.type("stop")
+
+        self.type("queue #7")
+        self.assertEqual(self.during(act), QUEUED)
+        self.assertNotEqual(self.queue(), QUEUED)
+        self.assertEqual([event["words"] for event in self.ended("taken back")], ["yes queue #7"])
+
+    def test_a_go_that_cannot_go_back_under_a_newer_one_ends(self):
+        file = self.store.root / question_guard.file_of("work_item", "r/7")
+        for what, said in (("a full disk", "has ended, as workshop can't put it back"), ("a newer go that can't be read", "")):
+            with self.subTest(what):
+                disk = full_disk()
+
+                def act():
+                    self.hears("yes queue #7")
+                    self.write(scheduled("yes queue #7"))
+                    if said:
+                        disk.start()
+                    else:
+                        file.write_text("{")
+                    raise typed.ToolError("no such move")
+
+                self.type("queue #7")
+                try:
+                    reply = self.during(act)
+                finally:
+                    if said:
+                        disk.stop()
+                self.assertIn("no such move", reply)
+                self.assertIn(said, reply)
+                self.assertNotEqual(self.queue(), QUEUED)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import math
 import os
 import re
 import sys
@@ -551,7 +552,7 @@ def end_named(now: Now, backs: list[Go], every: bool, name: str, no: dict[str, A
             question_guard.save_aside(now.engine, question_guard.aside(now.engine) | {name: no | {"goes": ours}})
     ends = [Ended(click, True) if click in before and not unsaved else end(now.engine, click) for click in ours]
     if unsaved:  # so they end now, whoever typed it
-        faults = question_guard.drop_aside(now.engine, [(click["kind"], click["ref"]) for click in ours if click in before])
+        faults = question_guard.drop_aside(now.engine, {(click["kind"], click["ref"]): math.inf for click in ours if click in before})
         left = question_guard.all_aside(question_guard.aside(now.engine))
         ends = [one._replace(back=one.click not in left, fault=" ".join(faults) if one.click in left else "") if one.click in before and not one.fault else one for one in ends]
         said += [] if any(one.fault for one in ends) else faults

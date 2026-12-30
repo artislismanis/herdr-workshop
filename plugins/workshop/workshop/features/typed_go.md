@@ -135,10 +135,11 @@ A number such as `#12` fits a repo with an open work item, an open PR or a live 
 
 ### How long a typed go lasts
 
-- It counts once, within 24 hours. It counts again only where its command failed.
+- It counts once, within 24 hours.
 - A new question, option, title, size or risk ends it. That holds for a merge that waits for its checks too. Type the go again, in the same turn if you like.
-- A command that dies halfway has used its go. Type it again.
+- A command that works ends its go and each older one on that item. One that fails puts its go back. One that dies halfway has used it, so type it again.
 - A command uses the go it started with and no other. You can give a newer go on the same item before the command marks its own as used. The command then does nothing, and your newer go stays. After that mark, a newer go stops nothing.
+- A newer click ends a go that a failed command put back. So does a newer go that another command used. Under a newer typed go, yours counts if no person sent that one.
 - It counts for what it says alone. Changed hooks, a committed secret and an edit to a protected file still wait for the board or your terminal.
 
 ### A merge you type

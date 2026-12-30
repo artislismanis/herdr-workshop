@@ -3,6 +3,7 @@
 import fcntl
 import hashlib
 import json
+import math
 import os
 import re
 import shlex
@@ -579,7 +580,7 @@ def end_go(engine: Engine, kind: str, ref: str) -> list[str]:
         except OSError as failed:
             click = {}
             faults.append(f"The go on {ref} can still count, as it can't be taken back: {failed!r}. Don't run its command, and tell the person.")
-        faults += drop_aside(engine, [(kind, ref)])
+        faults += drop_aside(engine, {(kind, ref): math.inf})
     return [*filter(None, [*faults, log_end(engine, click) if click else ""])]
 
 
@@ -637,10 +638,10 @@ def save_aside(engine: Engine, nos: dict[str, dict[str, Any]]) -> None:
         (Path(engine.store.root) / ASIDE).unlink(missing_ok=True)
 
 
-def drop_aside(engine: Engine, items: list[tuple[str, str]]) -> list[str]:
-    """Ends each go set aside on these items. Where the list can't be saved it is deleted, as a go left on it can come back. Returns what to say then."""
+def drop_aside(engine: Engine, items: dict[tuple[str, str], float]) -> list[str]:
+    """Ends each go set aside on these items that was given by the time beside it. Where the list can't be saved it is deleted, as a go left on it can come back. Returns what to say then."""
     nos = aside(engine)
-    left = {name: no | {"goes": [go for go in no["goes"] if (go["kind"], go["ref"]) not in items]} for name, no in nos.items()}
+    left = {name: no | {"goes": [go for go in no["goes"] if go["at"] > items.get((go["kind"], go["ref"]), -1)]} for name, no in nos.items()}
     if left == nos:
         return []
     try:
@@ -746,6 +747,16 @@ def bring_back(engine: Engine, click: dict[str, Any]) -> None:
     engine.store.write(file, top | ({"was": older} if older and top.get("source", "click") != "click" else {}))
 
 
+def put_under(engine: Engine, click: dict[str, Any]) -> None:
+    """bring_back() for the go of a failed command, where a newer one came in. A go that a no set aside stays aside. One under a go that can't be read ends, as that can be a change of mind."""
+    if click in all_aside(aside(engine)) or not read_state(engine.store, file_of(click["kind"], click["ref"])):
+        return
+    try:
+        bring_back(engine, click)
+    except OSError as failed:  # the error of the command is the one to raise
+        print(f"workshop: The go for `{hide(line_of(click))}` has ended, as workshop can't put it back: {failed!r}. Tell the person.", file=sys.stderr)
+
+
 def versions(click: dict[str, Any]) -> list[dict[str, Any]]:
     """A saved go, then each older one it took the place of."""
     older = click.get("was")
@@ -818,12 +829,17 @@ def using(engine: Engine, clicks: list[dict[str, Any]]) -> Iterator[None]:
                 if not ours(used, there):  # the person took it back meanwhile, or another command has a newer one
                     continue
                 with suppress(FileNotFoundError):
-                    used.unlink() if unlocked or path.exists() else os.rename(used, path)
+                    if not (unlocked or path.exists()):
+                        os.rename(used, path)
+                        continue
+                    if not unlocked:
+                        put_under(engine, there)
+                    used.unlink()
         for fault in settled(engine):  # a no that came during the act holds it again
             print(f"workshop: {fault}", file=sys.stderr)
         raise
     with tried_lock(engine):
-        for fault in drop_aside(engine, [(click["kind"], click["ref"]) for click in clicks]):  # this go is the newer one, so no older one on the item comes back
+        for fault in drop_aside(engine, {(there["kind"], there["ref"]): there["at"] for _, _, there in moved}):  # an older go never comes back, and a newer one still can
             print(f"workshop: {fault}", file=sys.stderr)
     for click, (_, used, there) in zip(clicks, moved):
         log_go(engine, "used", click)
