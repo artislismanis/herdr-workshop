@@ -43,6 +43,7 @@ A number stands for a decision as it read when it got that number. A new stop ge
 These change no number: the age, the owner, what waits on it or a clash with another PR. A decision with a new number keeps its age, its place and its snooze. `events.jsonl` gets a `renumbered` line with the old number, the new one and what changed.
 
 A number closes when its decision changes or leaves the list. Until another decision gets it, `workshop decide` with a closed number sends nothing. The refusal says what the number stood for.
+
 Where the decision still waits, the refusal gives its new number and title. A number can also move to another decision while `workshop decide` reads the list. The command sends nothing then too.
 
 `workshop decide` also sends nothing where workshop can't read the list or an entry in it. The next read can give the numbers out in another order. `workshop needs-you` has the new ones.
