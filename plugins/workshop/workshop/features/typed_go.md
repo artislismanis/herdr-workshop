@@ -93,6 +93,14 @@ A line of a change after `send back` can hold a word such as `not`, as in `port:
 
 A later line that is a go or a no alone is different, such as `approve 43`, `no 42` or `stop`. Workshop then saves nothing and ends no go. Send that line in a message of its own.
 
+### A no where workshop can't read its own files
+
+The reply says which of these happened:
+
+- One saved go can't be read. It can be the go you named. Any no takes it back.
+- The folder of saved goes can't be listed. Those goes stay, and each can still count.
+- The list of decisions, or one entry in it, can't be read. Workshop then can't match 42 to a go. `no 42` ends every unused go.
+
 ### A `#` number has to fit one repo
 
 A number such as `#12` fits a repo with an open work item, an open PR or a live run of that number. Where it fits two repos, workshop saves nothing and the reply gives their names. Type `queue my-app#12` or `queue my-app/12` then. It also saves nothing where it can't read one of your repos.

@@ -408,6 +408,64 @@ class TakenBack(Decisions):
                     self.assertIn(why, said)
                     self.assertRegex(said, "Taken back: the go for .*`workshop approve r/1`")
 
+    def told(self, text):
+        """The reply alone, as a file that can't be read can also be named on stderr."""
+        with mock.patch.object(self, "run_main", side_effect=lambda *argv: (*type(self).run_main(self, *argv)[:2], "")):
+            return self.type(text)
+
+    def test_any_no_ends_a_go_that_cannot_be_read_and_says_so(self):
+        """The go on r/1 is unreadable. A clear no on another decision still leaves the ones that can be read."""
+        for text in ("{", "[]", "{}", '{"kind": "gate"}'):
+            for no, left in (("stop", []), ("no #1", ["r/2", "r/3"]), ("no {1}", ["r/1", "r/3"])):
+                with self.subTest(text=text, no=no):
+                    self.three()
+                    broken = self.store.root / question_guard.file_of("gate", "r/1")
+                    broken.write_text(text, encoding="utf-8")
+                    said = self.told(no.format("", self.number("2")))
+                    self.assertFalse(broken.exists())
+                    self.assertEqual(said.count("Taken back: a go that can't be read"), 1, said)
+                    self.assertEqual(sorted(json.loads(path.read_text())["ref"] for path in self.files()), [ref for ref in left if ref != "r/1"])
+                    self.type("stop")
+
+    def test_a_no_never_says_there_is_no_go_while_one_can_still_count_unseen(self):
+        """The goes can't be listed. A go that was used is still told of."""
+        real = typed_go.os.listdir
+
+        def listdir(path="."):
+            if str(path).endswith(question_guard.GOES):
+                raise PermissionError(13, "Permission denied")
+            return real(path)
+
+        self.gate()
+        self.run_main(*self.line(self.type("approve #1")))
+        self.gate()
+        self.type("approve #1")
+        for no in ("stop", "no #1", f"no {self.number('1')}"):
+            with self.subTest(no):
+                with mock.patch.object(typed_go.os, "listdir", listdir):
+                    said = self.told(no)
+                self.assertEqual(len(self.files()), 1)
+                self.assertIn("Each saved go can still count, as workshop can't list them: PermissionError", said)
+                self.assertNotIn("There is no unused go", said)
+                self.assertEqual("was used at" in said, no != "stop")
+
+    def test_a_clear_no_ends_every_go_where_the_list_of_decisions_cannot_be_read(self):
+        """`no 42` after `approve #1` needs the list, to tell that both are the same gate."""
+        for text in ("{", "[]", '{"rows": [1]}', '{"rows": {"a": {}}}', '{"rows": {}, "closed": {"5": {}}}'):
+            with self.subTest(text):
+                self.gate()
+                number = self.number("1")
+                self.type("approve #1")
+                state = (self.store.root / asks.STATE).read_text(encoding="utf-8")
+                (self.store.root / asks.STATE).write_text(text, encoding="utf-8")
+                said = self.told(f"no {number}")
+                self.assertEqual(self.files(), [])
+                self.assertIn("the list of decisions can't be read", said)
+                self.assertIn("Taken back: the go for `workshop approve r/1`.", said)
+                self.type("approve #1")
+                self.assertNotIn("the list of decisions", self.told("no #1"))
+                (self.store.root / asks.STATE).write_text(state, encoding="utf-8")
+
     def test_any_other_no_ends_each_go_before_anything_else_is_read(self):
         """A hook that runs out of time on a slow read has ended them by then."""
         left = []

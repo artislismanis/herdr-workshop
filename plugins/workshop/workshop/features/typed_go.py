@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 import re
 import sys
 from collections.abc import Callable
@@ -457,22 +458,59 @@ def end(engine: Engine, click: dict[str, Any]) -> Ended:
         return Ended(click, True, f"The log can't say that the go for {commands_of([click])} was taken back: {failed!r}. Tell the person.")
 
 
+class Saved(NamedTuple):
+    clicks: list[dict[str, Any]]  # each go that can be read
+    faults: list[str]  # what to say of the others
+    hidden: bool  # whether one of those can still count
+
+
+def saved_goes(engine: Engine) -> Saved:
+    """Every saved go, for a no. One that can't be read can be the one the person named, so it ends here: typed_go.md."""
+    folder = Path(engine.store.root) / question_guard.GOES
+    try:
+        files = [folder / name for name in os.listdir(folder) if name.endswith(".json") and not name.startswith("asked-")]
+    except FileNotFoundError:
+        return Saved([], [], False)
+    except OSError as failed:
+        return Saved([], [f"Each saved go can still count, as workshop can't list them: {failed!r}. Don't run the command of any, and tell the person."], True)
+    clicks, faults, hidden = [], [], False
+    for file in files:
+        if asks.sound(click := read_state(engine.store, f"{question_guard.GOES}/{file.name}"), question_guard.CLICK):
+            clicks.append(click)
+            continue
+        try:
+            file.unlink()
+        except FileNotFoundError:  # used or taken back meanwhile
+            continue
+        except OSError as failed:
+            hidden = True
+            faults.append(f"A go that can't be read can still count, as it can't be taken back: {failed!r}. Don't run the command of any earlier go, and tell the person.")
+        else:
+            faults.append("Taken back: a go that can't be read, so workshop can't say what it was for. Tell the person.")
+    return Saved(clicks, [*dict.fromkeys(faults)], hidden)
+
+
 def taken_back(now: Now, backs: list[Go], every: bool) -> list[str]:
     """Ends each go that a no reaches, and only then reads anything for the reply, as an error there must leave no go in place: typed_go.md."""
     if not (backs or every):
         return []
-    with suppress(OSError):  # it also clears out old goes, and each one below says for itself where it can't go
+    with suppress(OSError):  # it clears out old goes alone, and saved_goes() has each error that hides one
         question_guard.goes_folder(now.engine)
-    files = [path for path in (Path(now.engine.store.root) / question_guard.GOES).glob("*.json") if not path.name.startswith("asked-")]
-    clicks = [click for path in files if asks.sound(click := read_state(now.engine.store, f"{question_guard.GOES}/{path.name}"), question_guard.CLICK)]
+    clicks, said, hidden = saved_goes(now.engine)
+    if not every and any(one.decision for one in backs):
+        try:
+            asks.check_idents(now.engine.store)
+        except asks.UNREADABLE as failed:
+            every = True
+            said.append(f"Workshop can't tell which goes the message names, as the list of decisions can't be read: {failed!r}. It takes back every unused go.")
     each = [] if every else named_by(now, clicks, backs)
     ends = [end(now.engine, click) for click in clicks if every or any(its_go(now, one, click) for one in each)]
-    said = [one.fault for one in ends if one.fault]
+    said += [one.fault for one in ends if one.fault]
     try:
         for one in each or named_by(now, clicks, backs):
             ours = [other for other in ends if its_go(now, one, other.click)]
             ends = [other for other in ends if other not in ours]
-            said.append(said_no(now, ours, one))
+            said.append(said_no(now, ours, one, hidden))
     except asks.UNREADABLE as failed:
         said.append(f"Workshop can't tell whether a go for what the message names was used before: {failed!r}. Tell the person.")
     if back := [one.click for one in ends if one.back]:
@@ -502,8 +540,9 @@ def its_go(now: Now, one: Go, click: dict[str, Any]) -> bool:
     return click.get("decision") == one.key or bool(ident) and (click["ref"] == ident or any(name in about for name in (click.get("url"), *(names if isinstance(names, list) else []))))
 
 
-def said_no(now: Now, ours: list[Ended], one: Go) -> str:
+def said_no(now: Now, ours: list[Ended], one: Go, hidden: bool) -> str:
     """What a no did to an item it names. The number of a decision can be a count in plain talk, so it says nothing where it waits at no gate and its run or PR had no go."""
+    none = f"Workshop can't tell whether {one.item} has an unused go." if hidden else f"There is no unused go for {one.item}."
     if back := [other.click for other in ours if other.back]:
         return f"Taken back: the go for {commands_of(back)}."
     if ours:  # a command has it now, or died with it
@@ -514,8 +553,8 @@ def said_no(now: Now, ours: list[Ended], one: Go) -> str:
     else:
         used, last = next((e for e in reversed(now.used) if fits_one(one, e.get("items"))), None), "The last one"
     if used:
-        return f"There is no unused go for {one.item}. {last}, `{used['act']}`, was used at {used['at']}. If they meant to take it back, tell them so. `workshop merge-cancel <url>` ends a merge that waits for its checks."
-    return "" if one.decision and not now.at_gate(one) else f"There is no unused go for {one.item}."
+        return f"{none} {last}, `{used['act']}`, was used at {used['at']}. If they meant to take it back, tell them so. `workshop merge-cancel <url>` ends a merge that waits for its checks."
+    return "" if one.decision and not now.at_gate(one) else none
 
 
 def command(engine: Engine, cfg: dict[str, Any], argv: list[str], locked: Callable) -> None:

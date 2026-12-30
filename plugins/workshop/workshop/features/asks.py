@@ -403,6 +403,13 @@ def ident_of(store: Store, number: str) -> str:
     return idents(store).get(number, "")
 
 
+def check_idents(store: Store) -> None:
+    """Raises where `idents` can lack a number, as the file or an entry of it can't be read."""
+    state = store.read(STATE)
+    if not (all(map(sound_row, state.get("rows", {}).values())) and all(sound(entry, CLOSED) for entry in state.get("closed", {}).values())):
+        raise ValueError(f"{STATE} has an entry of the wrong shape")
+
+
 def held_up(store: Store) -> set[str]:
     """The runs that an open question from the Principal names. Read with no lock, so a tick never waits or writes."""
     rows = read_state(store, STATE).get("rows")
