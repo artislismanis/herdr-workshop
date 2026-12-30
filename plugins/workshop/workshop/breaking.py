@@ -745,8 +745,8 @@ def breaks(job: dict[str, Any]) -> dict[str, Any]:
     finally:
         save()
         stop_marked(work)
-        shutil.rmtree(work, ignore_errors=True)
         shutil.rmtree(_temp(work), ignore_errors=True)
+        shutil.rmtree(work, ignore_errors=True)  # last, as `clean` finds the other folder by it
     return result
 
 

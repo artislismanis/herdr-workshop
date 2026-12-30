@@ -54,13 +54,13 @@ def stop(engine: Engine, run: Run) -> None:
         run.breaks["state"] = "stopped"  # the same tree starts again
 
 
-def start(engine: Engine, run: Run, tree: str = "") -> None:
-    """Starts the script on the files as they are, once for each tree of them."""
+def start(engine: Engine, run: Run, tree: str = "", again: bool = False) -> None:
+    """Starts the script on the files as they are, once for each tree of them. With `again`, a script that was cut off on this tree starts once more."""
     if not wanted(engine, run):
         return
     work = Path(run.worktree)
     tree = tree or engine.tools.snapshot(work)
-    if run.breaks.get("tree") == tree and run.breaks["state"] != "stopped":
+    if run.breaks.get("tree") == tree and run.breaks["state"] != "stopped" and not (again and run.breaks.get("cut")):
         return
     stop(engine, run)
     records = engine.store.records(run)
@@ -86,7 +86,7 @@ def start(engine: Engine, run: Run, tree: str = "") -> None:
     write_whole(records / "breaks-job.json", json.dumps(job))
     python = "import sys; sys.path.insert(0, sys.argv.pop(1)); from workshop.breaking import main; sys.exit(main(sys.argv[1:]))"
     command = shlex.join([sys.executable, "-P", "-c", python, str(Path(__file__).resolve().parents[2]), "--job", str(records / "breaks-job.json")])
-    state = {"tree": tree, "state": "running", "minutes": minutes, "at": engine.clock(), "unnoticed": []}
+    state = {"tree": tree, "state": "running", "minutes": minutes, "at": engine.clock(), "unnoticed": [], "cut": False}
     try:
         pid, started = engine.tools.start_command(command, work, records / "breaks.log", records / "breaks.exit", "workshop advance")
     except (OSError, ToolError) as failed:
@@ -103,7 +103,7 @@ def _nothing(tree: str, why: str) -> dict[str, Any]:
 def _report(engine: Engine, run: Run, result: dict[str, Any]) -> None:
     write_whole(engine.store.files(run) / REPORT, breaking.render(result))
     count = Counter(one.result for one in result["breaks"])
-    run.breaks |= {"state": "done", "unnoticed": [one.key for one in result["breaks"] if one.result == breaking.MISSED]}
+    run.breaks |= {"state": "done", "cut": not result["finished"], "unnoticed": [one.key for one in result["breaks"] if one.result == breaking.MISSED]}
     engine.store.event(run, "breaks", noticed=count[breaking.NOTICED], missed=count[breaking.MISSED], untried=count[breaking.UNTRIED], minutes=result["minutes"], reason=" ".join(result["notes"]))
 
 

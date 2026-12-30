@@ -163,6 +163,25 @@ class Waiting(Breaks):
         event = [one for one in self.engine.store.history() if one["type"] == "breaks"][-1]
         self.assertIn("The script saved no result. breaks-next.json can't be read", event["reason"])
 
+    def test_a_script_killed_halfway_starts_again_with_the_next_qa_on_the_same_files(self):
+        run = self.qa(self.to_review())
+        cut = [breaking.Break("calc.py", 1, "break k1", "k1", breaking.MISSED), breaking.Break("calc.py", 2, "break k2", "k2")]
+        (self.records() / "breaks-next.json").write_text(breaking.saved(cut, tree="tree1"), encoding="utf-8")
+        self.tools.dead = {4242}
+        run = self.engine.advance(run)
+        self.assertEqual((run.current["id"], len(self.scripts())), ("build", 1))
+        self.assertIn("break k2. The script stopped before it.", self.report())
+        self.tools.dead = set()  # qa has the same number here
+        run = self.finish_agent(run, run.step_agent, "build")
+        self.assertEqual((run.current["id"], len(self.scripts())), ("qa", 2))
+        last = json.loads((self.records() / "breaks-job.json").read_text(encoding="utf-8"))["last"]
+        self.assertEqual(breaking.load(Path(last))[0]["breaks"], cut)  # so it tries k2, and keeps what was noticed
+        run = self.qa(run)
+        self.tools.dead = {4242}  # killed again, and the review goes on without it
+        self.engine.advance(run)
+        self.assertEqual(len(self.scripts()), 2)
+        self.assertTrue(self.prompts("ai-review"))
+
     def test_results_of_another_tree_never_count(self):
         run = self.qa(self.to_review())
         (self.records() / "breaks-next.json").write_text(breaking.saved([breaking.Break("calc.py", 1, "old", "k", breaking.MISSED)], tree="other"), encoding="utf-8")

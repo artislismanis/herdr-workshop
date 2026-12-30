@@ -48,6 +48,8 @@ A broken check can still do harm, as the tests run as you. A test can then stop 
 
 Where the script fails, the run goes on. The report says why, and so does the `breaks` event. The output of the script is in `breaks.log`, with the [records](../../../../docs/reference/run-files.md#records).
 
+The next `qa` starts the script again after a kill or a failure. The files can be the same. It keeps the breaks that a test noticed. A script that reached its time limit gets no second start on the same files.
+
 ## By hand
 
 Run this from `plugins/workshop` in a checkout of workshop:

@@ -933,7 +933,7 @@ class Steps:
         if step["id"] == "qa" and not run.reviewing:  # after qa, so it stands ahead in the pool of cores
             from .features import breaks  # here, as `workshop update` loads no feature file
 
-            self._feature_hook(run, "breaks", "start", partial(breaks.start, self, run, run.qa_tree))
+            self._feature_hook(run, "breaks", "start", partial(breaks.start, self, run, run.qa_tree, again=True))
 
     def _step_commands(self, run: Run, step: dict[str, Any]) -> str | list[str]:
         """What the step runs. qa's own commands come first, then `whole_repo`, then the tests `touched` picks for this change."""

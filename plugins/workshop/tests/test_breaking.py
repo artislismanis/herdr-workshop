@@ -456,6 +456,23 @@ class Failing(Repo):
         self.assertEqual(child.wait(10), -signal.SIGKILL)
         self.assertFalse(left.exists())
 
+    def test_the_next_start_clears_both_folders_of_a_script_killed_as_it_cleaned_up(self):
+        self.write("lone.py", "def lone():\n    return 1\n")
+        job, removed = self.job(), []
+
+        def killed(path, **how):
+            if removed:
+                raise KeyboardInterrupt
+            removed.append(path)
+            remove(path, **how)
+
+        remove = breaking.shutil.rmtree
+        with mock.patch.object(breaking.shutil, "rmtree", killed), self.assertRaises(KeyboardInterrupt):
+            breaking.breaks(job | {"clean": ""})
+        result = breaking.breaks(job)
+        self.assertTrue(result["finished"], result["notes"])
+        self.assertFalse(Path(job["work"]).exists() or breaking._temp(Path(job["work"])).exists())
+
 
 def made(random_):
     """Results with made-up breaks, each with its own place."""
