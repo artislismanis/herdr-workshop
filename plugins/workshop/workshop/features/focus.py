@@ -30,7 +30,7 @@ from ..settle import SETTLED, SNOOZED, asleep
 from ..shell import ToolError, run as sh
 from ..sources import failures, make_source, needs_labels, together
 from ..store import SNAPSHOT, TICK_HEALTH, TOP, Run, item_runs, read_jsonl, stamp, utc
-from ..tools import owner_repo
+from ..tools import owner_repo, tracking_ref
 from ..without_me import UNREVIEWED
 from . import Command, install
 from .asks import held_up
@@ -576,8 +576,8 @@ def old_plugins(look: Look) -> Iterator[str]:
         sh("git", "fetch", "--quiet", "origin", base, cwd=path, timeout=60)
 
         def read(file: str) -> dict[str, Any]:
-            there = sh("git", "ls-tree", "--name-only", f"origin/{base}", file, cwd=path).strip()
-            return json.loads(sh("git", "show", f"origin/{base}:{file}", cwd=path)) if there else {}
+            there = sh("git", "ls-tree", "--name-only", tracking_ref(base), file, cwd=path).strip()
+            return json.loads(sh("git", "show", f"{tracking_ref(base)}:{file}", cwd=path)) if there else {}
 
         for plugin in sound(f"{path}: origin/{base}", lambda: read(".claude-plugin/marketplace.json")["plugins"]):
             source = plugin.get("source")

@@ -16,7 +16,7 @@ from .review import opens, stat_of
 from .shadow import claims
 from .shell import ToolError
 from .store import Run, stamp
-from .tools import UsageLimit
+from .tools import UsageLimit, tracking_ref
 from .usage import spent_at
 
 SCORES = "scores.json"  # when each scorer was first seen, and what was decided for each delivery
@@ -162,7 +162,7 @@ def grade(engine: Engine, cfg: dict[str, Any], scorer: Scorer, delivery: Deliver
     repo, finished = cfg["repos"][delivery.repo], delivery.finished
     run = engine.store.load(delivery.repo, delivery.key)
     files, checkout = engine.store.files(run), Path(repo["path"]).expanduser()  # the worktree may be gone, and its commits are here too
-    rubric = scorer.rubric.read_text(encoding="utf-8") if scorer.rubric else standards(delivery.repo, checkout, f"origin/{repo.get('base', 'main')}", engine.tools.file_at)[1]
+    rubric = scorer.rubric.read_text(encoding="utf-8") if scorer.rubric else standards(delivery.repo, checkout, tracking_ref(repo.get('base', 'main')), engine.tools.file_at)[1]
     prompt = contract_text("score.md").format(
         labels="\n".join(f"- {label}" for label in scorer.labels),
         rubric=_cut(rubric, RUBRIC_ROOM),

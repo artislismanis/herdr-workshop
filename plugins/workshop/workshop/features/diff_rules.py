@@ -17,6 +17,7 @@ from ..shadow import only_globs, path_glob
 from ..shell import ToolError
 from ..spacing import forms, glob, patterns
 from ..store import Run
+from ..tools import tracking_ref
 
 if TYPE_CHECKING:
     from ..engine import Engine
@@ -87,7 +88,7 @@ def load(tools: Any, repo: str, path: Path | None, ref: str) -> list[Rule]:
 
 
 def _load(engine: Engine, run: Run) -> list[Rule]:
-    return load(engine.tools, run.repo, Path(run.repo_path) if run.repo_path else None, f"origin/{engine._root_base(run)}")
+    return load(engine.tools, run.repo, Path(run.repo_path) if run.repo_path else None, tracking_ref(engine._root_base(run)))
 
 
 def begin(engine: Engine, run: Run, step: dict[str, Any]) -> list[Any]:
@@ -201,7 +202,7 @@ def doctor(cfg: dict[str, Any]) -> list[Any]:
     for name, repo in cfg["repos"].items():
         path = Path(repo["path"]).expanduser() if "path" in repo else None
         try:
-            if rules := load(Tools(), name, path if path and (path / ".git").exists() else None, f"origin/{repo.get('base', 'main')}"):
+            if rules := load(Tools(), name, path if path and (path / ".git").exists() else None, tracking_ref(repo.get('base', 'main'))):
                 results.append(Result(f"diff rules {name}", True, note=f"{len(rules)} on"))
         except (ToolError, OSError, ValueError) as bad:
             results.append(Result(f"diff rules {name}", False, str(bad)))

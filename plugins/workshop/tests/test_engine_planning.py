@@ -2020,7 +2020,7 @@ class RestartOnAStack(Case):
     def test_a_branch_with_nothing_of_its_own_moves_onto_the_pr_below(self):
         self.start()
         run = self.restart()
-        self.assertEqual((self.tools.counted_since, self.tools.reset, run.base, run.below_head), ("origin/main", ["workshop/de-0"], "workshop/de-0", "abc123"))
+        self.assertEqual((self.tools.counted_since, self.tools.reset, run.base, run.below_head), ("refs/remotes/origin/main", ["workshop/de-0"], "workshop/de-0", "abc123"))
         self.assertIn("the branch of DE-0", (self.kept() / "work-item.md").read_text(encoding="utf-8"))
 
     def test_a_branch_with_commits_of_its_own_stays_where_it_is(self):

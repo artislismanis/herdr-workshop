@@ -15,7 +15,7 @@ from .review import decisions
 from .shell import ToolError
 from .sources import MultiSource, Source, filing
 from .store import SNAPSHOT, Run
-from .tools import slug
+from .tools import slug, tracking_ref
 
 AGREED_RATING = re.compile(r"\b(size|risk)\s*[=:]\s*([^,]*?)\s*(?=,|$|\s(?:size|risk)\s*[=:])", re.IGNORECASE)  # on a `HANDOFF: new` line
 
@@ -181,7 +181,7 @@ class Planning:
         reviewing = step.get("prompt") == "ai-review.md"
         if not reviewing and prompt not in ("tasks.md", "revise.md"):
             return ""
-        work, ref = Path(run.worktree), f"origin/{self._root_base(run)}"
+        work, ref = Path(run.worktree), tracking_ref(self._root_base(run))
         files = {path: self.tools.file_at(work, ref, path) or "" for folder in adr.FOLDERS for path in self.tools.listed_at(work, ref, folder) if path.endswith(".md")}
         glossary = self.tools.file_at(work, ref, adr.GLOSSARY)
         copy = self.store.files(run) / "glossary.md"
@@ -589,9 +589,9 @@ class Planning:
         repo = Path(old.repo_path)
         if old.how != "dropped" or old.worktree or old.on_a_pr or not old.branch or not self.tools.has_branch(repo, old.branch):
             return
-        self.tools.look_alikes(repo, old.base)  # a tag counts 0 commits here
+        self.tools.look_alikes(repo, old.base)
         at = self.tools.head(repo, f"refs/heads/{old.branch}")
-        if not self.tools.own_commits(repo, old.below_head or f"origin/{old.base}", at):
+        if not self.tools.own_commits(repo, old.below_head or tracking_ref(old.base), at):
             try:
                 self.tools.delete_branch(repo, old.branch, at)
             except ToolError as failed:
@@ -605,9 +605,9 @@ class Planning:
         if below == old.below or not old.worktree or not Path(old.worktree).is_dir():
             return old.below_head if below == old.below else ""
         work = Path(old.worktree)
-        self.tools.look_alikes(Path(old.repo_path), old.base, base)  # a tag counts 0 commits here, and the reset drops them
+        self.tools.look_alikes(Path(old.repo_path), old.base, base)
         if not self.tools.contains(work, self.tools.tip(work, base)):  # moved by hand already, or by a restart that stopped part way
-            if self.tools.own_commits(work, old.below_head or f"origin/{old.base}"):
+            if self.tools.own_commits(work, old.below_head or tracking_ref(old.base)):
                 raise Stop(f"{old.branch} has commits of its own on {old.base}, so it can't move onto {base} for {below}. Move it by hand, or drop the run and start it again.")
             self.tools.reset_onto(work, base)
         return self.tools.fork_point(work, base)
