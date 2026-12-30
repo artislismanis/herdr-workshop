@@ -42,7 +42,11 @@ Your yes keeps PR 1 on this work item. It files a work item for each of the rest
 
 A talk queues a new split whole or not at all. [Your queue setting](prepare-a-work-item.md#how-to-do-it) must allow the size and risk of each part.
 
-A later design can have fewer PRs. Your yes then lists each filed part with no PR in a sign-off comment. Workshop leaves those work items as they are, so choose what to do with each. If you queue the first work item, they can be queued too.
+A later design can have fewer PRs and so drop filed parts. Your yes then lists each dropped part in a sign-off comment. Workshop doesn't queue a dropped part with the first work item.
+
+A queued part comes out of the queue when a design first drops it. Workshop leaves alone a closed part or one in delivery. You can still queue a dropped part with `workshop queue my-app/<key>`.
+
+Close its work item if you don't want it. A later design with more PRs can take it back. Parts match PRs in the order workshop filed them.
 
 ## Fix a refused split
 

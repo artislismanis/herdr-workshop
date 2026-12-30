@@ -188,10 +188,13 @@ def unfinished(text: str, width: int) -> str:
     return cell(f"{text.removesuffix('…')}…", width).rstrip()
 
 
+def marked(asking: Ask) -> bool:
+    return asking.short.picked is not None if asking.short else asking.recommended  # as `note` draws the mark, which a stop of workshop's own lacks
+
+
 def opens_unpicked(asking: Ask) -> bool:
     """Whether `enter` alone must send nothing: docs/reference/board.md."""
-    marked = asking.short.picked is not None if asking.short else asking.recommended  # as `note` draws the mark, which a stop of workshop's own lacks
-    return asking.command == "drop" or not marked and sum(command != TALK for _, command, _ in asking.options) > 1
+    return asking.command == "drop" or not marked(asking) and sum(command != TALK for _, command, _ in asking.options) > 1
 
 
 def picks(lines: list[Line]) -> list[tuple[str, str]]:
@@ -271,7 +274,7 @@ KEYS = (
     Key((PHONE,), lambda board, lines: True, lambda board, *_: board.turn_phone(), lambda board, *_: "w wide" if board.phone else "w phone", anywhere=True),
     Key((PRINCIPAL,), lambda board, lines: True, lambda board, *_: board.send("lead"), says("L chat"), anywhere=True),
     Key((ord("r"),), lambda board, lines: True, lambda board, *_: board.refresh(), says("r refresh"), anywhere=True),
-    Key((ord("q"),), lambda board, lines: True, lambda board, *_: board.quit(), lambda board, *_: "" if board.open else "q quit", anywhere=True),
+    Key((ord("q"),), lambda board, lines: True, lambda board, *_: board.quit(), lambda board, *_: "" if board.open else "q close" if board.viewing else "q quit", anywhere=True),
 )
 
 
@@ -1359,8 +1362,7 @@ class Board:
         """Whether the PR has merged or closed, as far as the files say. A closed PR drops out of the list of PRs."""
         from .features import asks  # here, as `workshop update` loads no feature file
 
-        gone = bool(self.snapshot.get("prs", {}).get("polled_at")) and not self.saved_pr(url)
-        return gone or url in asks.ended_prs(self.store) or any(run.pr == url and not run.on_a_pr and (run.how in ("merged", "closed") or run.merged_by) for run in self.runs)
+        return url in asks.gone_prs(self.store, {url}) or any(run.pr == url and not run.on_a_pr and (run.how in ("merged", "closed") or run.merged_by) for run in self.runs)
 
     def follow_up(self) -> None:
         """Carries on with the runs whose answers were sent, one at a time and never over an open card."""
@@ -1673,7 +1675,7 @@ class Board:
         return lambda: None
 
     def pick(self, asking: Ask, typing: bool, command: str) -> tuple[str, int]:
-        chose = "talk" if command == TALK else "own" if typing else ("recommended" if asking.recommended else "first") if self.choice == 0 else "other"
+        chose = "talk" if command == TALK else "own" if typing else ("recommended" if marked(asking) else "first") if self.choice == 0 else "other"
         return chose, sum(found != TALK for _, found, _ in asking.options)
 
     def paste(self, screen: Keys) -> int:

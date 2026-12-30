@@ -198,6 +198,7 @@ class Figures(base.State):
                 fewer += self.expect_design_note(then)
                 self.expect_waits_left_out(name, then)
                 now["stats --json"] = {key: now["stats --json"].get(key) for key in then["stats --json"]}  # a later version can have more
+                now["stats --json"]["week_figures"].remove({"question": "late", "row": 1, "figure": "Late faults for each merge", "now": None, "before": None, "state": "not judged"})  # the older version had no such row
                 for title, key in (("needs you", "needs_you"), ("with the Principal", "with_principal")):  # the older version had no counts
                     now["status"].remove(f"{title}: {now['status --json'].pop(key)}, see workshop needs-you")
                 self.assertEqual(in_order(now), in_order(then))

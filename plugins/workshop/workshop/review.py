@@ -543,7 +543,7 @@ def parse_replies(text: str | None) -> list[dict[str, Any]]:
         return []
     if not isinstance(replies, list):
         return []
-    return [r for r in replies if isinstance(r, dict) and r.get("reply") and (r.get("comment") is None or isinstance(r.get("comment"), int))]
+    return [{**r, "comment": r.get("comment")} for r in replies if isinstance(r, dict) and isinstance(r.get("reply"), str) and r["reply"] and type(r.get("comment")) in (int, type(None))]
 
 
 def needs_you(path: Path) -> list[int | None]:

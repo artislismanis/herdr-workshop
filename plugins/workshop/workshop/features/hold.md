@@ -35,6 +35,6 @@ The log gets `hold_began` as a hold starts and `hold_over` as it ends. A hold sa
 
 ## An open question holds too
 
-An open question from the Principal can name a run on its [`Holds up:` line](asks.md#a-question-from-the-principal). Write the name as `<repo>/<key>`. The tick then makes no look, retry or resume for that run. It leaves a conflict with the PR below too. A bare `#12` holds nothing. Unlike a hold, a question still lets the tick carry on from the pane. It holds no check or review. It is also a [shared hold](merge_by_tick.md#shared-holds) on a merge. It counts where it names the work item or the PR, even as `#12`. `workshop focus` prints no `stopped` line for a named run.
+An open question from the Principal can name a run on its [`Holds up:` line](asks.md#a-question-from-the-principal). Write the name as `<repo>/<key>`. The tick then makes no look, retry or resume for that run. It leaves a conflict with the PR below too, unless the run is at work. An agent then solves that conflict. A bare `#12` holds nothing. Unlike a hold, a question still lets the tick carry on from the pane. It holds no check or review. It is also a [shared hold](merge_by_tick.md#shared-holds) on a merge. It counts where it names the work item or the PR, even as `#12`. `workshop focus` prints no `stopped` line for a named run.
 
 Once you answer or drop the question, the next tick looks again. Sometimes the Principal must act on your answer. It holds the run before you answer.
