@@ -30,7 +30,7 @@ The test runs take cores from the [pool of `workshop suite`](../../../../docs/re
 break_minutes = 15   # the default, and 0 turns it off
 ```
 
-The clock runs while the script has a core, and stops while it has none. Recording gets half the time at most. Where a test file is cut off, a line it matches with no other test is not tried.
+The clock runs while the script has a core, and stops while it has none. Recording gets half the time at most. The limit can stop a test file halfway. The report then lists its lines as not tried, unless another test runs them.
 
 ## A break that no test notices
 
@@ -42,7 +42,7 @@ A later round makes the breaks again. It skips one that a test noticed, where it
 
 ## What can go wrong
 
-Each test run gets a copy of the files, with no remote. Python keeps compiled code by the time and size of a file. The script gives each broken file a time of its own, so no run uses old code. It gets an empty `HOME`, and no token in its environment. The copy holds no hidden acceptance test.
+Each test run gets a copy of the files, with no remote. Python reuses compiled code while a file has the same time and size. The script gives each broken file its own time. It gets an empty `HOME`, and no token in its environment. The copy holds no hidden acceptance test.
 
 A broken check can still do harm, as the tests run as you. A test can then stop a process of yours. It can also read or write files outside the copy. An empty `HOME` stops neither.
 
