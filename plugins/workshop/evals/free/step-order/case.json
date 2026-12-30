@@ -16,7 +16,7 @@
         ],
         "ai-review": [
           {
-            "ai-review.md": "Nothing to fix.\n\nVERDICT: PASS\n"
+            "ai-review.md": "Nothing to fix.\n\n## Findings\n\nVERDICT: PASS\n"
           }
         ],
         "pr-text": [
