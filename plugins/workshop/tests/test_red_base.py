@@ -813,11 +813,11 @@ class BesideTheReviews(early.Early):
         def merged(work, commit):
             FakeTools.merge_in(self.tools, work, commit)
             self.tools.behind, self.tools.tree, self.tools.heads = 1, "with-main", ["merge"]
-            self.tools.parented = {"merge": [head, commit]}
 
         self.tools.absent, self.tools.merge_in = frozenset({"m2"}), merged
-        self.tools.carried = lambda work, tree, fork, tip: "with-main" if tree == seen else tree
-        self.later()
+        clone = {"commit_parents": lambda work, commit: {"merge": [head, "m2"]}[commit], "clean_merge": lambda *_: True, "carried": lambda work, tree, fork, tip: "with-main" if tree == seen else tree}
+        with mock.patch.multiple("workshop.features.early_update", **clone):
+            self.later()
         self.assertEqual((self.at(), self.run_.phase, len(self.tools.started)), ("ci", "pushed", started), self.run_.reason)
         self.assertEqual([(e["step"], e["base"]) for e in self.logged("updated_early")], [("ci", "m2")])
 

@@ -3,6 +3,7 @@
 import isolation  # noqa: F401
 import contextlib
 import io
+import json
 import random
 import subprocess
 import unittest
@@ -17,12 +18,13 @@ from workshop.features import early_update, merge_by_tick, second_check
 from workshop.shell import Limited, ToolError
 from workshop.sources import PrepareSource
 from workshop.store import Run
-from workshop.tools import NO_RULES, Tools
+from workshop.tools import NO_RULES, Tools, clean_merge, commit_parents, strict_rules
 from workshop.without_me import NONE_PASSED, review_hold
 
 BRANCH = "workshop/de-1"
 MARKER = "<<<<<<< "
 URL = "https://github.com/o/r/pull/1"  # a link whose PR workshop can key
+RULE = {"type": "required_status_checks", "parameters": {"strict_required_status_checks_policy": True}}
 
 
 def git(folder, *args):
@@ -39,7 +41,7 @@ def commit(folder, path, text, message="change"):
 class GitTools(FakeTools):
     """The stand-in for GitHub and the agents, over a real origin, checkout and merges."""
 
-    REAL = ("head", "contains", "merge_in", "merging", "fork_point", "unpushed", "push", "snapshot", "commit_parents", "clean_merge", "carried", "commit_tree", "tree_id", "touched", "remote_tip", "ahead", "current_branch", "checked_out", "made_here")
+    REAL = ("head", "contains", "merge_in", "merging", "fork_point", "unpushed", "push", "snapshot", "commit_tree", "tree_id", "touched", "remote_tip", "ahead", "current_branch", "checked_out", "made_here")
 
     def __init__(self, root):
         super().__init__(root)
@@ -76,13 +78,25 @@ class GitTools(FakeTools):
         self.fetched += branch == "main"
         return self.git.tip(work, branch)
 
-    def strict(self, url, branch):
-        if self.rule_fails:
-            raise self.rule_fails
-        return self.up_to_date
+    strict = Tools.strict
 
-    def strict_rules(self, work, branch):
-        return self.strict("", branch)
+    def answers(self, test):
+        """GitHub answers what the real reads of the rule ask, until the test ends."""
+        patch = mock.patch("workshop.tools.run_json", self.gh)
+        patch.start()
+        test.addCleanup(patch.stop)
+
+    def gh(self, *argv, **_):
+        asked = " ".join(argv)
+        if "/rules/branches/main?" in asked:
+            if self.rule_fails:
+                raise self.rule_fails
+            return [RULE] if self.up_to_date else []
+        if asked.endswith("--json mergeStateStatus"):
+            return {"mergeStateStatus": "CLEAN"}
+        if asked.endswith("/branches/main"):
+            return {"protected": False}
+        raise AssertionError(f"no answer for {asked}")
 
     def commit_all(self, work, message):
         git(work, "add", "-A")
@@ -91,12 +105,12 @@ class GitTools(FakeTools):
         return []
 
     def parents(self, url, sha):
-        return self.git.commit_parents(self.work, sha)
+        return commit_parents(self.work, sha)
 
     def took_base(self, work, url, was, taken, now, base):
         git(self.work, "fetch", "-q", "origin", base)
         on_base = subprocess.run(["git", "-C", str(self.work), "merge-base", "--is-ancestor", taken, f"origin/{base}"], capture_output=True)
-        return on_base.returncode == 0 and self.git.clean_merge(self.work, was, taken, now)
+        return on_base.returncode == 0 and clean_merge(self.work, was, taken, now)
 
     def checks(self, url):
         return self.ci_head or self.git.head(self.work), list(self.ci)
@@ -113,6 +127,7 @@ class Update(Early):
     def setUp(self):
         Case.setUp(self)
         self.tools = GitTools(self.root)
+        self.tools.answers(self)
         self.engine = self.fresh_engine()
         self.engine._same_premise = lambda *_: False
         self.builds = 0
@@ -154,7 +169,7 @@ class BeforeThePush(Update):
     def test_the_first_push_holds_the_newest_commit_of_the_base_and_is_noted_once(self):
         tip = self.opened()
         head = self.tools.pushed_head()
-        before, taken = self.tools.commit_parents(self.tools.work, head)
+        before, taken = commit_parents(self.tools.work, head)
         self.assertEqual(taken, tip)
         self.assertEqual(self.entries(), [[before, tip]])
         self.assertEqual(self.updates(), [("open-pr", tip, head)])
@@ -188,7 +203,7 @@ class BeforeThePush(Update):
 
         self.to_ci(leftover)
         head = self.tools.pushed_head()
-        self.assertEqual(self.tools.commit_parents(self.tools.work, head)[1:], tips)
+        self.assertEqual(commit_parents(self.tools.work, head)[1:], tips)
         self.assertEqual(self.updates(), [("ci", tips[0], head)])
 
     def test_out_of_draft_the_base_comes_in_before_your_go_and_nothing_is_added_after(self):
@@ -261,6 +276,29 @@ class BeforeThePush(Update):
                 self.assertEqual((self.updates(), self.entries(), self.tools.fetched), ([], [], fetched), self.run_.reason)
                 self.assertEqual(self.logged("check_failed"), [])
                 self.assertFalse((self.tools.work / "other.py").exists())
+
+    def test_a_persons_draft_gets_none_in_a_later_round_either(self):
+        self.begin()
+        self.tools.pr = URL
+        self.says("build")
+        self.now += CI_SETTLE + 1
+        self.says("ai-review", BLOCKS)
+        self.tools.move_base()
+        self.says("build")
+        self.assertEqual((self.at(), self.updates(), (self.tools.work / "other.py").exists()), ("ai-review", [], False), self.run_.reason)
+
+    def test_a_run_saved_by_an_older_workshop_gets_it_at_its_next_push(self):
+        self.opened(moved=False)
+        self.says("ai-review", BLOCKS)
+        path = self.engine.store.path("repo", "DE-1")
+        saved = json.loads(path.read_text(encoding="utf-8"))
+        path.write_text(json.dumps({name: held for name, held in saved.items() if name not in ("their_pr", "base_merges")}), encoding="utf-8")
+        self.engine = self.fresh_engine()
+        self.engine._same_premise = lambda *_: False
+        self.run_ = self.engine.store.load("repo", "DE-1")
+        tip = self.tools.move_base()
+        self.says("build")
+        self.assertEqual(self.updates(), [("open-pr", tip, self.tools.pushed_head())], self.run_.reason)
 
     def test_a_run_on_hold_gets_none(self):
         self.begin()
@@ -351,7 +389,7 @@ class TheReviewsHold(Update):
         self.says("ai-review", PASS)
         self.says("pr-text", READY)
         head = self.tools.pushed_head()
-        self.assertEqual(self.tools.commit_parents(self.tools.work, head)[0], read, self.run_.reason)
+        self.assertEqual(commit_parents(self.tools.work, head)[0], read, self.run_.reason)
         return read, head
 
     def hold(self, head):
@@ -419,11 +457,12 @@ class Invariants(Case):
     def fresh(self, seed):
         Case.setUp(self)
         self.tools = GitTools(self.root)
+        self.tools.answers(self)
         self.engine = self.fresh_engine()
         self.tools.worktree(None, BRANCH, "main")
         commit(self.tools.work, "shared.py", "".join(f"line {n}\n" for n in range(9)))
         git(self.tools.work, "push", "-q", "-u", "origin", BRANCH)
-        run = Run(repo="repo", key="DE-1", repo_path=str(self.root), base="main", pipeline={"steps": []}, branch=BRANCH, worktree=str(self.tools.work), pr=URL, made_pr=URL)
+        run = Run(repo="repo", key="DE-1", repo_path=str(self.root), base="main", pipeline={"steps": []}, branch=BRANCH, worktree=str(self.tools.work), pr=URL)
         self.engine.save(run)
         return random.Random(seed)
 
@@ -467,7 +506,7 @@ class Invariants(Case):
                     self.assertFalse(self.tools.merging(self.tools.work))
 
     def test_a_second_try_of_a_push_adds_no_second_merge_event_or_record(self):
-        points = [(where, name, when) for where, name in (("tools", "merge_in"), ("tools", "push"), ("tools", "carried"), ("store", "write"), ("store", "event"), ("store", "save")) for when in ("before", "after")]
+        points = [(where, name, when) for where, name in (("tools", "merge_in"), ("tools", "push"), ("store", "write"), ("store", "event"), ("store", "save")) for when in ("before", "after")]
         for seed in range(30):
             with self.subTest(seed=seed):
                 rng = self.fresh(seed)
@@ -512,10 +551,9 @@ class Invariants(Case):
 
 class ThePieces(unittest.TestCase):
     def test_the_rules_read_says_whether_an_up_to_date_branch_is_asked_for(self):
-        rule = {"type": "required_status_checks", "parameters": {"strict_required_status_checks_policy": True}}
-        for rules, asked in (([rule], True), ([{"type": "pull_request", "parameters": {}}], False), ([], False)):
+        for rules, asked in (([RULE], True), ([{"type": "pull_request", "parameters": {}}], False), ([], False)):
             with mock.patch("workshop.tools.run_json", return_value=rules) as read:
-                self.assertEqual(Tools().strict_rules(Path("/w"), "main"), asked)
+                self.assertEqual(strict_rules(Path("/w"), "main"), asked)
             self.assertEqual((read.call_count, read.call_args.kwargs["cwd"]), (1, Path("/w")))
 
 

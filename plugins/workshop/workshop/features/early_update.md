@@ -19,8 +19,10 @@ A [wait for a red base](red_base.md) is apart from this. Its green base comes in
 - A run on a PR that exists, such as a CI fix or a reply.
 - A sweep.
 - A PR in a stack, or a run on hold.
-- A PR that workshop didn't open, such as a draft of yours. A PR opened by an older workshop counts as one.
+- A PR that a person opened before the first push, such as a draft of yours.
 - A clash fix at `ci`, which has [its own rounds](../../../../docs/reference/pipelines.md#a-clash-at-ci).
+
+A run saved by an older workshop has no note of who opened its PR. Workshop then treats that PR as its own.
 
 A merge with a conflict is undone. The run pushes its own work, and `ci` handles the clash. A merge left open in the checkout stops `open-pr`, as it stops `ci`.
 

@@ -146,7 +146,7 @@ class Engine(Steps, Rules, Interventions, AfterMerge, Keeping, Planning, Reviews
             self._end_github_wait(old)  # the new run starts with none of it
             # Same worktree, workspace and agent, so a redo leaves nothing behind.
             run.below_head = below_head
-            run.held_theirs, run.made_pr = old.held_theirs, old.made_pr
+            run.held_theirs, run.their_pr = old.held_theirs, old.their_pr
             run.base_merges = [one for one in old.base_merges if one[2]]  # a second check of an older commit still holds over them
             if not (run.on_a_pr or run.preparing or run.sweeping):  # those restart themselves
                 self._cut_off_attempt(old, run)
@@ -615,7 +615,10 @@ class Engine(Steps, Rules, Interventions, AfterMerge, Keeping, Planning, Reviews
         if run.base_tip and not run.resolving:  # the builder has had the branch since, so `ci` looks afresh
             self._drop_clash_fix(run)
             run.clash_head = ""
-        run.pr = self.tools.find_pr(work, run.branch)
+        found = self.tools.find_pr(work, run.branch)
+        theirs, run.pr = early_update.theirs(self, run, found), found
+        if theirs and not lost_first_text(self, run):
+            run.their_pr = found
         from .features import protected_edit, second_check  # here, as `workshop update` loads no feature file
 
         reports = [self._report(run, s) for s in run.pipeline["steps"] if s.get("publish") == "pr"]
@@ -625,12 +628,11 @@ class Engine(Steps, Rules, Interventions, AfterMerge, Keeping, Planning, Reviews
         elif run.pr:
             protected_edit.list_files(self, run)
             if first and lost_first_text(self, run):  # a kill came as the PR opened
-                run.made_pr = run.pr
                 keep_sent(self, run, fold(second_check.with_notes(self, run, protected_edit.with_files(self, run, first))))
         else:
             sent = second_check.with_notes(self, run, protected_edit.with_files(self, run, body or opening))
             sent = fold(sent) if written else sent
-            run.pr = run.made_pr = self.tools.create_pr(work, run.branch, run.base, title, sent)
+            run.pr = self.tools.create_pr(work, run.branch, run.base, title, sent)
             if written:
                 keep_sent(self, run, sent)
         early_update.settle(self, run, work, "open-pr")  # a first push had no PR to record it under

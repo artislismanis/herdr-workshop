@@ -9,7 +9,7 @@ from ..engine_base import UPDATES
 from ..events import ID, NAME, Event, Field
 from ..shell import Limited, ToolError
 from ..store import Run
-from ..tools import NO_RULES, Conflict
+from ..tools import NO_RULES, Conflict, carried, clean_merge, commit_parents, strict_rules
 
 EVENTS = {
     "updated_early": Event("2026-12-30", "Workshop merged the base into a run's branch before a push that CI tests, so the merge of its PR needs no update for it.", {"step": Field("`open-pr` or `ci`", mark=NAME), "base": Field("the base's commit merged in", mark=ID), "head": Field("the merge commit", mark=ID)}),
@@ -21,10 +21,10 @@ def before_push(engine: Engine, run: Run, work: Path, at: str) -> None:
     settle(engine, run, work, at)  # first, as a dead tick can have left one
     if run.on_a_pr or run.preparing or run.sweeping or run.analysing or run.hold_reason or run.on_hold or at == "ci" and run.base_tip:
         return
-    if run.pr and (run.pr != run.made_pr or not engine.tools.unpushed(work, run.branch)):
+    if run.pr and (theirs(engine, run, run.pr) or not engine.tools.unpushed(work, run.branch)):
         return
     try:
-        if not _asked(engine, run, work) or engine._stacked(run) or not run.pr and engine.tools.find_pr(work, run.branch) not in ("", run.made_pr):
+        if not _asked(engine, run, work) or engine._stacked(run) or not run.pr and theirs(engine, run, engine.tools.find_pr(work, run.branch)):
             return
         tip = engine.tools.tip(work, run.base)
     except Limited:
@@ -42,9 +42,14 @@ def before_push(engine: Engine, run: Run, work: Path, at: str) -> None:
         engine.store.event(run, "check_failed", reason=f"merging {run.base} before the push: {failed}")
 
 
+def theirs(engine: Engine, run: Run, pr: str) -> bool:
+    """Whether a person opened this PR. The log has each PR that `open-pr` was done with, so one found and not in it was there first."""
+    return bool(pr) and (pr == run.their_pr or pr != run.pr and not any(e["type"] == "step" and e.get("pr") == pr for e in engine.store.events(run)))
+
+
 def _asked(engine: Engine, run: Run, work: Path) -> bool:
     try:
-        return engine.tools.strict(run.pr, run.base) if run.pr else engine.tools.strict_rules(work, run.base)
+        return engine.tools.strict(run.pr, run.base) if run.pr else strict_rules(work, run.base)
     except ToolError as failed:
         if NO_RULES not in str(failed):
             raise
@@ -69,7 +74,7 @@ def settle(engine: Engine, run: Run, work: Path, at: str) -> None:
     if run.base_merges and not run.base_merges[-1][2]:
         before, tip, _ = run.base_merges[-1]
         head = engine.tools.head(work)
-        if engine.tools.commit_parents(work, head) != [before, tip] or not engine.tools.clean_merge(work, before, tip, head):
+        if head == before or commit_parents(work, head) != [before, tip] or not clean_merge(work, before, tip, head):
             run.base_merges.pop()  # no merge, or one that holds more than the two sides, which a review has to read
         else:
             _carry(engine, run, work, before, tip)
@@ -90,21 +95,21 @@ def _carry(engine: Engine, run: Run, work: Path, before: str, tip: str) -> None:
     fork = engine.tools.fork_point(work, run.base, before)
 
     @cache
-    def carried(tree: str) -> str:
+    def brought(tree: str) -> str:
         if not tree:
             return tree
         try:
-            return engine.tools.carried(work, tree, fork, tip)
+            return carried(work, tree, fork, tip)
         except ToolError as failed:  # the next review then reads the base's lines too, which costs time and no safety
             engine.store.event(run, "check_failed", reason=f"bringing {run.base} into what a review saw: {failed}")
             return tree
 
-    run.reviewed = carried(run.reviewed)
-    run.seen_by = {step: carried(tree) for step, tree in run.seen_by.items()}
-    run.reads = {step: [carried(tree), verdict] for step, (tree, verdict) in run.reads.items()}
-    run.passed = {step: [carried(tree), head] for step, (tree, head) in run.passed.items()}
+    run.reviewed = brought(run.reviewed)
+    run.seen_by = {step: brought(tree) for step, tree in run.seen_by.items()}
+    run.reads = {step: [brought(tree), verdict] for step, (tree, verdict) in run.reads.items()}
+    run.passed = {step: [brought(tree), head] for step, (tree, head) in run.passed.items()}
     path = engine.store.record(run, ledger.FILE)
     if known := ledger.load(path):
         for entry in known.values():
-            entry["tree"] = carried(entry["tree"])
+            entry["tree"] = brought(entry["tree"])
         ledger.save(path, known)
