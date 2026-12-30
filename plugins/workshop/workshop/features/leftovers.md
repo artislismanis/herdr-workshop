@@ -1,12 +1,23 @@
 # Leftovers
 
-Once an hour, the tick clears what agents left behind. It looks for runs whose work item is closed. It also checks each test copy that agents made. The event log has a line for each folder that goes, with its path. Where a check keeps one, `workshop status` has a `kept` line with the reason.
+Once an hour, the tick clears what agents left behind. It looks for runs whose work item is closed, and for merged worktrees that stayed. It also checks each test copy that agents made. The event log has a line for each folder that goes, with its path. Where a check keeps one, `workshop status` has a `kept` line with the reason.
 
 ## Runs with a closed work item
 
 Where nothing keeps the worktree, the tick removes it. A run that is stopped or waits for you also ends, as a drop does. The log gives `The work item was closed.` as the reason. A finished run that kept its worktree can lose it too.
 
-The branch stays, and so do the scratchpads of the agents. While the branch has commits that aren't merged, `workshop status` has a line for it. The panes of the run close. The workspace stays where another pane is in it.
+For such a run the branch stays, and so do the scratchpads of the agents. While the branch has commits that aren't merged, `workshop status` has a line for it. The panes of the run close. The workspace stays where another pane is in it.
+
+## Merged worktrees that stayed
+
+Workshop tries to remove a worktree at a merge and at each wait after it. Where that fails, the tick tries to remove it each hour. The work item can be open or closed, and [each check](#what-keeps-a-worktree) must pass.
+
+The run keeps its step, state and next data check. The merged branch goes with the worktree. A finished run with a closed work item keeps its branch.
+
+- An open talk keeps the worktree, even with its agent idle.
+- A dropped run waits for its work item to close.
+- The tick tries a finished run that waits for prod every 30 minutes instead.
+- Each hour the tick removes one checkout of a run, newest first.
 
 ## Starting again
 
@@ -18,9 +29,11 @@ A restart stops where the PR below changes and the branch has its own commits. T
 
 ## What keeps a worktree
 
-The tick leaves a run at work alone, and a worktree that two runs share. A finished run keeps its worktree until its PR merges or closes. A merge closes the work item too. A run stopped after its merge stays stopped, as it can still have release steps to do.
+The tick leaves alone a step at work and a worktree that two runs share. A finished run keeps its worktree until its PR merges or closes.
 
-Any other stopped or finished run keeps its worktree for one of these:
+A run stopped after its merge does not end. It can have release steps to do. Its [worktree can go](#merged-worktrees-that-stayed).
+
+A stopped, finished or merged run keeps its worktree for one of these:
 
 - The worktree has edits, or files from the base that the `proof` step left.
 - It has another branch checked out, or none.
@@ -34,11 +47,11 @@ Markdown work items and those of a `command` source always read as open. Their w
 
 ## Processes in a worktree
 
-The tick is one way a worktree goes. A merge, a close, a drop and `workshop tidy` look for processes too. They give the same reason as the tick. Once the process ends, run `workshop tidy <key>`. The tick also removes the worktree once the work item closes. A [second check](second_check.md) uses a checkout it throws away. Workshop removes that one without looking.
+The tick is one way a worktree goes. A merge, a close, a drop and `workshop tidy` look for processes too. They give the same reason as the tick.
 
-A process can hold the worktree at a merge. The [steps after the merge](../../../../docs/how-to/deploy.md#deploy) then run in a new checkout of the base. Once all processes end, `workshop tidy <key>` removes every checkout of the run.
+After a drop or a closed PR, run `workshop tidy <key>` once the process ends. The tick also removes that worktree once the work item closes. A [second check](second_check.md) throws its checkout away without looking.
 
-A process can hold the new checkout too. The next time a step runs, workshop makes another. The hourly check removes one checkout each time, newest first.
+A process can hold the worktree at a merge. The [steps after the merge](../../../../docs/how-to/deploy.md#deploy) then run in a new checkout. A process can hold that one too, and the next step makes another. Once all processes end, `workshop tidy <key>` removes each checkout of a finished run.
 
 These don't count:
 
