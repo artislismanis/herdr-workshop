@@ -691,6 +691,7 @@ def shared_hold(engine: Engine, cfg: dict[str, Any], url: str, listed: str = "",
     """Why a merge that no person's go covers waits on this PR, or a blank. The tick and the Principal share these holds: features/merge_by_tick.md. It writes nothing.
 
     listed is the run that lists the PR, whose own gate doesn't hold it. With tick, a broken list of questions counts as empty.
+    Where engine.typed has the PR, the work items that a stranger says it closes are left out: features/typed_go.md, "A merge you type".
     """
     from .features import asks  # here, as features load this module
 
@@ -701,7 +702,11 @@ def shared_hold(engine: Engine, cfg: dict[str, Any], url: str, listed: str = "",
         return ""
     keys = [run.key for run in opened_by(engine.store.all(), url)]
     if not keys:
-        keys = list(engine.tools.closes(url))
+        try:
+            keys = list(engine.tools.closes(url))
+        except tools.Stranger:
+            if tick or pr_key(url) not in engine.typed:
+                raise
     named = naming(name, keys, url)
     return next((why for one in found if (why := names_it(one, named))), "")
 
@@ -1667,7 +1672,8 @@ def finish_merge(engine: Engine, cfg: dict[str, Any], url: str, pending: dict[st
         red = basewatch.refusal(engine, url, pr, head, usual, checks if done else None) if weigh else ""
         kind, why = hold_stack(engine, cfg, stack or {url: head}, reviewed) if ours else ("", "")
         theirs = not pending.get("tick") and state == "OPEN" and alone(engine, pending)  # its own checks can still run, and a held one gives up its turn now
-        aside = principal_hold(engine, cfg, url, pending["run"]) if theirs else ""
+        with typed(engine, pending.get("typed", {})):
+            aside = principal_hold(engine, cfg, url, pending["run"]) if theirs else ""
         if blamed := base_to_blame(engine, cfg, url, pending, head, branch, (kind, why)) if ours and updated and ci_state(checks) == "failed" else None:
             kind, why, broke = blamed
         named = [read_by_name(engine, cfg, layer, pr if layer == url else engine.tools.pr_state(layer)) for layer in seen] if state == "OPEN" else []  # its GitHub reads wait out a fault as these do

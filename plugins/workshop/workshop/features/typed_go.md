@@ -116,7 +116,11 @@ A number such as `#12` fits a repo with an open work item, an open PR or a live 
 
 `merge #12` stands in for the `merge` list of [the table](without_me.md) and for `merge` in `[operator] act`. It merges a high-risk PR, one with no rating and one that changes a [key file](key_files.md) or CI.
 
-The number of a work item needs exactly one open PR. A run must have opened that PR. If not, its author must have a part in the repo, as anyone can write "closes #12". Where one of these fails, workshop saves nothing and says why. Type the number of the PR then, which works for any open PR.
+The number of a work item needs exactly one open PR. A run must have opened that PR. If not, its author must have a part in the repo, as anyone can write "closes #12". Where one of these fails, workshop saves nothing and says why. Type the number of the PR then. That works for any open PR, one from Dependabot too.
+
+Take a PR that no run opened, whose author has no part in the repo. The work items it says it closes count for nothing. Your go merges it even with an open decision about one of them. A decision that names the PR still stops it.
+
+Where that author has a part, those work items count. With any decision open, workshop has to read them all. It can't read one in another repo, or more than 50. The merge then waits for `M`.
 
 The go lifts the rating and the key files alone. It can tighten a merge that already waits. The holds below then apply, even if you started that merge with `M`. Each of these stops it. Workshop looks when the command runs and again after the checks:
 

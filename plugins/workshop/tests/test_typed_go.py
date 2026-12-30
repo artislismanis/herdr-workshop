@@ -25,11 +25,11 @@ from test_own_folders import refused  # noqa: E402
 from test_principal_work_items import opened  # noqa: E402
 from test_session_clicks import Sessions  # noqa: E402
 from test_without_me import URL  # noqa: E402
-from workshop import acting, answers, shell, transcripts  # noqa: E402
+from workshop import acting, answers, merging, shell, transcripts  # noqa: E402
 from workshop.engine_base import BASES, CANCELLED, MERGING, UPDATES  # noqa: E402
 from workshop.features import asks, key_files, question_guard, second_check, typed_go  # noqa: E402
 from workshop.merging import cancel, finish_merges, merge  # noqa: E402
-from workshop.pipeline import state_root  # noqa: E402
+from workshop.pipeline import config, state_root  # noqa: E402
 from workshop.shell import ToolError  # noqa: E402
 from workshop.tools import Tools, own_folder_rules  # noqa: E402
 
@@ -632,21 +632,26 @@ class Merged(test_without_me.TickMerges):
 
 
 class Hub(test_tick_merge_calls.GitHub):
-    """GitHub as `gh` answers for it, with two repos. PRs 9 and 10 are in o/r, and `issues` has the open issues of each repo. A repo in `shut` can't be read."""
+    """GitHub as `gh` answers for it, with two repos. PRs 9 and 10 are in o/r, and `issues` has the open issues of each repo. A repo in `shut` can't be read. `authors` has what part the author of a PR has where it isn't `author`, and `closed` the work items a PR says it closes."""
 
     def __init__(self):
         super().__init__()
         self.open, self.linked, self.shut, self.author = {("o/r", "7"), ("o/s", "8"), ("o/r", "30"), ("o/s", "30")}, {}, (), "OWNER"
+        self.authors, self.closed = {}, {}
         for pr in self.prs.values():
             pr["draft"] = False
 
     def graphql(self, argv):
         if "closingIssuesReferences" in " ".join(argv):
-            return {"resource": {"authorAssociation": self.author, "baseRepository": {"nameWithOwner": "o/r"}, "closingIssuesReferences": {"totalCount": 0, "nodes": []}}}
+            number = next(pair for pair in argv if pair.startswith("url=")).rsplit("/", 1)[-1]
+            nodes = [{"number": int(key), "repository": {"nameWithOwner": slug}, "labels": {"nodes": []}} for slug, key in self.closed.get(number, ())]
+            return {"resource": {"authorAssociation": self.authors.get(number, self.author), "baseRepository": {"nameWithOwner": "o/r"}, "closingIssuesReferences": {"totalCount": len(nodes), "nodes": nodes}}}
         return super().graphql(argv)
 
     def api(self, path):
         found = super().api(path)
+        if path.endswith("/stacks/1"):
+            return {"pull_requests": [layer | {"head": {"sha": self.prs[str(layer["number"])]["head"]}} for layer in found["pull_requests"]]}
         return found | {"parents": [{"sha": "h0"}]} if re.search(r"/commits/\w+$", path) else found
 
     def answer(self, argv):
@@ -675,7 +680,7 @@ class Hub(test_tick_merge_calls.GitHub):
         return subprocess.CompletedProcess(argv, 0, said if isinstance(said, str) else json.dumps(said), "")
 
 
-class Whole(Typed):
+class CommandLine(Typed):
     """From the words to the merge through the command line, with a stand-in for `gh`. No repo has a checkout, so the fetch of its branches is left out."""
 
     def setUp(self):
@@ -687,6 +692,8 @@ class Whole(Typed):
             self.addCleanup(patch.stop)
         self.repos("r", "s")
 
+
+class Whole(CommandLine):
     def test_a_typed_go_merges_through_the_command_line(self):
         self.hub.linked = {"7": ["9"]}
         for text in ("merge #9", "Yes, merge r/9", "merge #7"):
@@ -735,6 +742,216 @@ class Whole(Typed):
         self.hub.shut = ("o/s",)
         self.assertIn("s can't be read", self.type("queue #7"))
         self.assertEqual(self.line(self.type("queue r#7")), ["queue", "r/7"])
+
+
+class Stranger(CommandLine):
+    """PR 9 is from an author with no part in the repo and says it closes 7. An open decision is what makes the holds ask what it closes."""
+
+    def setUp(self):
+        super().setUp()
+        self.hub.authors, self.hub.closed = {"9": "NONE"}, {"9": [("o/r", "7")]}
+        self.hub.prs["9"]["author"] = "app/dependabot"
+
+    def decision(self, names="r/1"):
+        card = {"ask": "Is it safe?", "why_now": ["It is new."], "options": [[1, "Yes"], [2, "No"]], "picked": 1, "why": "", "holds_up": names}
+        self.store.write(asks.STATE, self.store.read(asks.STATE) | {"rows": {"lead|1|now": {"number": 900, "since": "2026-11-01T10:00:00Z", "card": card}} if names else {}})
+
+    def run_merge(self, url=URL):
+        code, out, err = self.run_main("merge", url)
+        return code, " ".join(f"{out} {err}".split())
+
+    def merges(self):
+        code, said = self.run_merge()
+        self.assertEqual((code, self.hub.merged), (0, [URL]), said)
+        self.clear()
+
+    def refuses(self, why):
+        code, said = self.run_merge()
+        self.assertEqual((code, self.hub.merged), (1, []), said)
+        self.assertRegex(said, why)
+
+    def clear(self):
+        self.hub.merged.clear()
+        for pr in self.hub.prs.values():
+            pr |= {"state": "OPEN", "draft": False}
+        for name in (MERGING, BASES):
+            self.store.write(name, {})
+        for path in self.files():
+            path.unlink()
+
+    def waits(self):
+        """A merge on the go that waits for the checks that leaving draft starts."""
+        self.hub.prs["9"]["draft"] = True
+        self.type("merge #9")
+        code, said = self.run_merge()
+        self.assertEqual((code, self.hub.merged, [*self.store.read(MERGING)]), (0, [], [URL]), said)
+
+    def ticks(self):
+        engine = self.engine()
+        engine.tools = Tools()
+        self.store.write(MERGING, {url: entry | {"since": engine.clock() - 1e3} for url, entry in self.store.read(MERGING).items()})
+        with contextlib.redirect_stdout(io.StringIO()):
+            finish_merges(engine, config())
+
+    def test_a_decision_about_something_else_stops_no_typed_go(self):
+        self.decision()
+        for part in ("NONE", "CONTRIBUTOR"):
+            for author in ("app/dependabot", "them"):
+                with self.subTest(part=part, author=author):
+                    self.hub.authors["9"], self.hub.prs["9"]["author"] = part, author
+                    self.type("merge #9")
+                    self.merges()
+
+    def test_a_gate_about_something_else_stops_no_typed_go(self):
+        self.gate()
+        self.type("merge #9")
+        self.merges()
+
+    def test_the_work_items_it_says_it_closes_count_for_nothing(self):
+        for closed, names in (([("o/r", "7")], "r/7"), ([("o/r", "7")], "#7"), ([("o/s", "8")], "s/8"), ([("o/s", "8")], "#8")):
+            with self.subTest(names):
+                self.hub.closed["9"] = closed
+                self.decision(names)
+                self.type("merge #9")
+                self.merges()
+
+    def test_a_decision_that_names_the_pr_stops_it_with_its_own_reason(self):
+        for names in ("#9", URL):
+            with self.subTest(names):
+                self.decision(names)
+                self.type("merge #9")
+                self.refuses("an open decision names it: Is it safe")
+        self.decision()
+        self.merges()
+
+    def test_checks_and_threads_still_stop_it(self):
+        self.decision()
+        for field, bad, good, why in (("checks", {"ci": "FAILURE"}, {"ci": "SUCCESS"}, "failed"), ("checks", {}, {"ci": "SUCCESS"}, "pending|not started"), ("threads", 1, 0, "open thread")):
+            with self.subTest(why):
+                self.type("merge #9")
+                self.hub.prs["9"][field] = bad
+                self.refuses(why)
+                self.hub.prs["9"][field] = good
+        self.merges()
+
+    def test_with_no_go_that_a_person_typed_it_is_refused_as_before(self):
+        self.decision()
+        self.refuses("waits for you: repos.r.without_me allows no merge")
+        self.heard("merge #9")
+        self.write(user("merge #9", None))
+        self.refuses("waits for you: repos.r.without_me allows no merge.*does not count")
+        self.repos("r", more="without_me = {merge = ['S-low']}\n")
+        self.refuses("waits for you")
+
+    def test_a_go_on_a_work_item_still_needs_a_part_in_the_repo(self):
+        self.decision()
+        self.hub.linked, self.hub.authors["9"] = {"7": ["9"]}, "OWNER"
+        self.type("merge #7")
+        self.assertEqual(len(self.files()), 1)
+        self.hub.authors["9"] = "NONE"
+        self.refuses("its title, size or risk has changed since")
+        self.clear()
+        self.assertRegex(self.type("merge #7"), "no part in the repo.*types its own number")
+        self.assertEqual(self.files(), [])
+
+    def test_the_work_items_of_an_author_with_a_part_still_count(self):
+        self.hub.authors["9"] = "MEMBER"
+        self.decision("r/7")
+        self.type("merge #9")
+        self.refuses("an open decision names it")
+        self.hub.closed["9"] = [("o/s", "8")]
+        self.clear()
+        self.decision()
+        self.type("merge #9")
+        self.refuses("can't read every work item it closes")
+
+    def test_a_read_that_fails_still_stops_it(self):
+        self.decision()
+        self.hub.authors["9"] = None
+        self.type("merge #9")
+        self.refuses("GitHub doesn't say whether its author has a part in the repo")
+        self.hub.authors["9"] = "NONE"
+        self.type("merge #9")
+        real = Tools.closes
+        for failed in (ToolError("gh: Forbidden (HTTP 403)"), shell.Offline("no network")):
+            with self.subTest(str(failed)), mock.patch.object(merging, "shared_hold", wraps=merging.shared_hold) as hold:
+                def closes(tools, url):
+                    if hold.called:  # so the rating reads as it did when the go was saved
+                        raise failed
+                    return real(tools, url)
+                with mock.patch.object(Tools, "closes", closes):
+                    self.refuses(re.escape(str(failed)))
+        self.merges()
+
+    def test_a_decision_that_opens_while_the_merge_waits(self):
+        for names, held in (("r/1", False), ("r/7", False), ("#9", True)):
+            with self.subTest(names):
+                self.decision("")
+                self.waits()
+                self.decision(names)
+                self.ticks()
+                self.assertEqual(self.hub.merged, [] if held else [URL])
+                self.assertEqual([e for e in self.store.history() if e["type"] == "check_failed" and "finishing" in e["reason"]], [])
+                if held:
+                    self.assertIn(URL, self.store.read(MERGING))
+                    self.decision("")
+                    self.ticks()
+                    self.assertEqual(self.hub.merged, [URL])
+                self.clear()
+
+    def test_a_merge_an_older_version_saved_on_a_typed_go_still_goes_in(self):
+        self.decision()
+        go = {"o/r#9": {"head": "h9", "title": "A change", "cell": "unread"}}
+        self.store.write(MERGING, {URL: {"approved": "h9", "from": "h9", "base": "b1", "branch": "main", "checks": ["ci"], "since": 0, "rounds": 0, "run": "", "ready": True, "target": {"base": "main", "onto": "main", "below": []}, "no_go": True, "typed": go}})
+        self.ticks()
+        self.assertEqual(self.hub.merged, [URL])
+
+    def test_each_layer_of_a_stack_needs_its_own_go(self):
+        self.decision()
+        self.hub.authors["10"], self.hub.stack = "NONE", [10, 9]
+        self.type("merge #9")
+        self.refuses("waits for you")
+        self.type("merge #10")
+        self.merges()
+
+    def test_the_number_of_its_decision_works_as_its_own_does(self):
+        test_asks.Listed.pr(self, head="h9")
+        self.decision()
+        number = next(one["number"] for one in self.listed() if one["kind"] == "merge")
+        self.assertEqual(self.line(self.type(f"merge {number}")), ["merge", URL])
+        self.merges()
+
+    def test_the_tick_takes_no_typed_go_for_its_own_merge(self):
+        self.decision()
+        engine = self.engine()
+        engine.tools, engine.typed = Tools(), {"o/r#9": {}}
+        self.assertEqual(merging.shared_hold(engine, config(), URL), "")
+        with self.assertRaisesRegex(ToolError, "no part in the repo"):
+            merging.shared_hold(engine, config(), URL, tick=True)
+
+    def test_no_pr_of_a_stranger_merges_without_a_typed_go_for_it(self):
+        """A rule that always holds, on states made from a fixed seed. A go with no hold in its way merges it, at once or in the tick."""
+        made, merged = random.Random(1755), 0
+        for turn in range(60):
+            part, go, names, draft, table = made.choice(("NONE", "CONTRIBUTOR", "FIRST_TIME_CONTRIBUTOR", None)), made.choice(("typed", "typed", "none", "unproven", "other")), made.choice(("", "r/1", "r/7", "#9", URL)), made.random() < 0.5, made.random() < 0.5
+            with self.subTest(turn=turn, part=part, go=go, names=names, draft=draft, table=table):
+                self.repos("r", "s", more="without_me = {merge = ['S-low']}\n" if table else "")
+                self.hub.authors["9"], self.hub.prs["9"]["draft"] = part, draft
+                self.decision(names)
+                if go == "unproven":
+                    self.heard("merge #9")
+                    self.write(user("merge #9", None))
+                elif go != "none":
+                    self.type("merge #9" if go == "typed" else "merge #10")
+                self.run_merge()
+                if go != "typed" and made.random() < 0.5:  # one that an earlier version saved with no go
+                    self.store.write(MERGING, {URL: {"approved": "h9", "from": "h9", "base": "b1", "branch": "main", "checks": ["ci"], "since": 0, "rounds": 0, "run": "", "ready": True, "no_go": True}})
+                self.ticks()
+                clear = go == "typed" and names not in ("#9", URL) and (part or not names)
+                self.assertEqual(self.hub.merged, [URL] if clear else [])
+                merged += bool(clear)
+            self.clear()
+        self.assertGreater(merged, 5)
 
 
 class Record(Typed):

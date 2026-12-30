@@ -434,6 +434,10 @@ class CommitRefused(ToolError):
     reason_code = "failed"
 
 
+class Stranger(ToolError):
+    """GitHub says the author of the PR has no part in the repo, so what it says it closes proves nothing."""
+
+
 class HeadMoved(ToolError):
     """The PR has commits you weren't shown when you approved its merge."""
 
@@ -2121,8 +2125,10 @@ class Tools:
         """The work items GitHub says the PR closes, by number, with the labels of each. Raises where one is in another repo, there are more than it lists, or the PR comes from someone with no part in the repo, as anyone can write "closes" on theirs."""
         query = "query($url:URI!){resource(url:$url){...on PullRequest{authorAssociation baseRepository{nameWithOwner} closingIssuesReferences(first:50){totalCount nodes{number repository{nameWithOwner} labels(first:100){nodes{name}}}}}}}"
         pr = run_json("gh", "api", "graphql", "-f", f"url={url}", "-f", f"query={query}")["data"]["resource"]
+        if not pr["authorAssociation"]:
+            raise ToolError(f"{url} waits for you: GitHub doesn't say whether its author has a part in the repo.")
         if pr["authorAssociation"] not in WRITERS:
-            raise ToolError(f"{url} waits for you: its author has no part in the repo.")
+            raise Stranger(f"{url} waits for you: its author has no part in the repo.")
         issues = pr["closingIssuesReferences"]
         if issues["totalCount"] > len(issues["nodes"]) or any(issue["repository"] != pr["baseRepository"] for issue in issues["nodes"]):
             raise ToolError(f"{url} waits for you: workshop can't read every work item it closes.")
