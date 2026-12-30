@@ -15,6 +15,7 @@ from ..pipeline import RISKS, PipelineError
 from ..reason_codes import code_of, word_of
 from ..pr_folds import fold_new, keep_edit
 from ..review import with_gaps
+from ..shell import limited_by
 from ..store import Run, read_state
 from ..without_me import merged_together, risk_now
 
@@ -379,8 +380,14 @@ def _start(engine: Engine, cfg: dict[str, Any], run: Run) -> None:
     try:
         begin_check(engine, cfg, run, head)
     except (Stop, PipelineError, *STOPS) as failed:
-        engine.store.event(run, "check_failed", reason=f"The second check didn't start: {failed}")
-        engine.tools.notify(f"Workshop: the second check of {run.key} didn't start", f"{failed} {run.pr}")
+        refused = limited_by(failed)
+        if not (refused and run.check_refused == head):  # each tick tries a refused commit again
+            engine.store.event(run, "check_failed", reason=f"The second check didn't start: {failed}")
+            engine.tools.notify(f"Workshop: the second check of {run.key} didn't start", f"{failed} {run.pr}")
+        if refused:  # left untried: second_check.md
+            run.check_refused = head
+            engine.save(run)
+            return
     run.check_tried = head  # after the start, so a tick killed during it leaves the commit to the next
     engine.save(run)
 
