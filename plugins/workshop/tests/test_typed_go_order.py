@@ -10,7 +10,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import test_typed_go as typed  # noqa: E402
-from test_typed_go_faults import QUEUED, Prompts, no_lock, scheduled  # noqa: E402
+from test_typed_go_faults import QUEUED, Prompts, full_disk, no_lock, scheduled  # noqa: E402
 from workshop.features import question_guard, typed_go  # noqa: E402
 
 GATE, ITEM = question_guard.file_of("gate", "r/1"), question_guard.file_of("work_item", "r/7")
@@ -205,6 +205,19 @@ class NoProof(Order):
                         self.refused()
                     self.type("approve #1")
                     self.assertTrue(self.approves()[0])
+
+    def test_a_broken_go_deleted_without_the_lock_or_a_write_ends_the_older_one(self):
+        """The no is about another item, so it ends no go on this one."""
+        for what, fails in (("no lock", no_lock), ("a full disk", full_disk)):
+            with self.subTest(what):
+                self.fresh()
+                line = self.under("approve #1", "wait with #1", "send back #1: split it")
+                self.spoil(GATE, BROKEN["half a file"])
+                self.turn += 1
+                with fails(), mock.patch("sys.stderr"):
+                    self.assertIn(TOLD, self.quiet("wait with #7"))
+                self.write(line)
+                self.refused()
 
     def test_a_no_on_a_broken_go_leaves_the_go_on_another_item(self):
         for what, how in BROKEN.items():

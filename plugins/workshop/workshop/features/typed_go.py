@@ -496,6 +496,8 @@ def saved_goes(engine: Engine) -> Saved:
         if question_guard.whole(click := read_state(engine.store, f"{question_guard.GOES}/{file.name}")):
             clicks.append(click)
             continue
+        under = [go for go in question_guard.all_aside(question_guard.aside(engine)) if Path(question_guard.file_of(go["kind"], go["ref"])).name == file.name.removeprefix("used-")]
+        faults += [*map(question_guard.lost, under), *question_guard.drop_aside(engine, {(go["kind"], go["ref"]): question_guard.EACH for go in under})]
         try:
             file.unlink()
         except FileNotFoundError:  # used or taken back meanwhile
