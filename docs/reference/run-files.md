@@ -62,6 +62,9 @@ The records of a run are the files workshop decides from. They are in `~/.local/
 - `findings.json`, what became of each finding
 - The `.exit` and `.preflight` files, with the exit code of each test or check command that workshop ran
 - Each numbered `-<n>` and `stale-<n>.` copy of these
+- `waiting-faults.json`, each fault that a run on an old fault [holds back for a follow-up](../../plugins/workshop/workshop/features/pre_existing.md#old-faults-that-wait-for-a-follow-up). It gets no numbered or `stale-<n>.` copy
+
+Workshop never copies `waiting-faults.json` from the folder of a run, as agents can write there.
 
 A run from before this folder gets its records copied at its first load. The old files stay in the run folder, and workshop reads none of them. A record that is a link is not copied. For a command still running, workshop puts a link at the old path of its exit code. The code then reaches the records folder.
 

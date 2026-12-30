@@ -14,12 +14,14 @@ from .engine import STOPS, Engine
 from .engine_base import RETRY_AFTER, delivers
 from .pipeline import RISKS, SIZES, role_settings
 from .shell import ToolError, run_json
-from .sources import GitHubSource, PrepareSource, _backlog, failures, make_source, needs_labels, owner, together
+from .sources import GitHubSource, PrepareSource, WorkItem, _backlog, failures, make_source, needs_labels, owner, together
 from .store import Run, now
 from .tools import UsageLimit
 
 STATE = "follow-ups.json"  # when the feature first ran, the runs looked at, and each follow-up work item with its state
 SOURCES = ("ai-review", "security")
+MARK = "Workshop's mark for this fault: "  # never change it, as open work items hold it: features/pre_existing.md
+MARKED = re.compile(rf"^{re.escape(MARK)}[0-9a-f]{{12}}[ \t]*\r?$", re.MULTILINE)
 REPORT, WORK_ITEMS = 12_000, 200  # characters of a review report, and open work items listed to the model
 EMAIL = re.compile(r"(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 HOME = re.compile(
@@ -59,11 +61,32 @@ def follow_ups_of(state: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def due(engine: Engine, run: Run, state: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    """The findings of a run that nobody settled for good and no follow-up work item covers yet: a `note` of `security` accepted, or a `pre-existing` one still open."""
+    """The findings of a run that nobody settled for good and no follow-up work item covers yet: a `note` of `security` accepted, or a `pre-existing` one still open. Each fault held back for this run counts whatever a later round says of it."""
     held = {d["finding"] for d in follow_ups_of(state) if (d["repo"], d["key"]) == (run.repo, run.key)}
     held |= {d["finding"] for d in old_faults(engine, run)}
-    found = ledger.load(engine.store.record(run, ledger.FILE))
-    return {k: e for k, e in found.items() if k not in held and e.get("step") in SOURCES and ((e["kind"], e["outcome"]) == ("pre-existing", "open") or (e["step"], e["kind"], e["outcome"]) == ("security", "note", "accepted"))}
+    found, kept = ledger.load(engine.store.record(run, ledger.FILE)), _waiting_faults(engine, run)
+    told = {(d["step"], d["summary"]) for d in kept}
+    left = {k: e for k, e in found.items() if e.get("step") in SOURCES and ((e["kind"], e["outcome"]) == ("pre-existing", "open") or (e["step"], e["kind"], e["outcome"]) == ("security", "note", "accepted")) and (e["step"], e["summary"]) not in told}
+    left |= {f"held:{at}": d | {"kind": "pre-existing", "files": []} for at, d in enumerate(kept, 1)}  # no id in the ledger has such a name
+    return {k: e for k, e in left.items() if k not in held}
+
+
+def _waiting_faults(engine: Engine, run: Run) -> list[dict[str, Any]]:
+    """The old faults that wait for the merge of a delivery run, each as it was saved. A damaged record raises, so nothing writes over it and a later look reads it again."""
+    try:
+        kept = _saved(engine.store.record(run, ledger.WAITING_FAULTS))
+    except ValueError as damaged:
+        raise ToolError(f"{ledger.WAITING_FAULTS} can't be read: {damaged}") from damaged
+    if not isinstance(kept, list):
+        raise ToolError(f"{ledger.WAITING_FAULTS} holds no list")
+    return kept
+
+
+def _hold(engine: Engine, run: Run, fault: dict[str, Any]) -> None:
+    """Saves a fault for the look after the merge, once. A reviewer can give it a new id after a restart, or new text in a later round."""
+    kept = _waiting_faults(engine, run)
+    if not any(all(d[name] == fault[name] for name in ("step", "summary", "place")) and (d["id"] == fault["id"] or d["said"] == fault["said"]) for d in kept):
+        ledger.save(engine.store.record(run, ledger.WAITING_FAULTS), [*kept, fault])
 
 
 def open_work_items(cfg: dict[str, Any], repo: str) -> dict[str, str]:
@@ -84,7 +107,9 @@ def ask(engine: Engine, cfg: dict[str, Any], run: Run, found: dict[str, dict[str
         return {"id": ref, "unread": str(unread)}
     folder = engine.store.files(run)
     listed = "\n".join(f"- {k} ({e['kind']}, {e['step']}): {e['summary']}" + (f" Files: {', '.join(e['files'])}." if e["files"] else "") for k, e in found.items())
-    reports = "\n\n".join(f"## {step}\n\n{operator.read(folder / f'{step}.md', REPORT)}" for step in SOURCES if (folder / f"{step}.md").is_file())
+    texts = [f"## {step}\n\n{operator.read(folder / f'{step}.md', REPORT)}" for step in SOURCES if (folder / f"{step}.md").is_file()]
+    texts += [f"## {k}\n\n" + f"Where: {e['place']}\n\nTest: {e['test']}\n\n{e['said']}"[:REPORT] for k, e in found.items() if "said" in e]  # a restart puts the report aside
+    reports = "\n\n".join(texts)
     shown = "\n".join(f"- {k}: {title}" for k, title in list(work_items.items())[:WORK_ITEMS])
     settings, reply, failed = role_settings(cfg, "operator"), {"result": ""}, ""
     try:
@@ -115,7 +140,12 @@ def consult(engine: Engine, cfg: dict[str, Any], saved: Sequence[dict[str, Any]]
         ref = f"{event['repo']}/{event['key']}"
         if event["type"] != "merged" or event["at"] <= state["since"] or ref in looked or any(f.get("id") == ref for f in found) or event["repo"] not in cfg.get("repos", {}) or not (run := engine.store.peek(event["repo"], event["key"])):
             continue
-        if not (new := due(engine, run, state)):
+        try:
+            new = due(engine, run, state)
+        except (*STOPS, TypeError, AttributeError) as unread:
+            found.append({"id": ref, "unread": f"follow-ups: {unread}"})
+            continue
+        if not new:
             found.append({"id": ref, "none": True})
             continue
         if operator.spent_today(engine, "follow-ups") >= settings.get("follow_ups_usd", operator.FOLLOW_UPS_USD):
@@ -230,7 +260,10 @@ def old_faults(engine: Engine, run: Run) -> list[dict[str, Any]]:
 
 
 def _filings(engine: Engine, run: Run) -> list[dict[str, Any]]:
-    path = engine.store.files(run) / ledger.OLD_FAULTS
+    return _saved(engine.store.files(run) / ledger.OLD_FAULTS)
+
+
+def _saved(path: Path) -> Any:
     return json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
 
 
@@ -238,14 +271,17 @@ def _save_filings(engine: Engine, run: Run, filings: list[dict[str, Any]]) -> No
     ledger.save(engine.store.files(run) / ledger.OLD_FAULTS, filings)
 
 
-def file_old(engine: Engine, run: Run, step: dict[str, Any], finding: dict[str, str], place: str, said: str, test: str, files: dict[str, str]) -> dict[str, Any]:
-    """The work item for a fault its test shows on both sides: an open one that holds it, or a new one. Raises where it gets none. The filing is saved before the tracker is asked, so the next try finds a work item that a killed tick left."""
+def file_old(engine: Engine, run: Run, step: dict[str, Any], finding: dict[str, str], place: str, said: str, test: str, files: dict[str, str]) -> dict[str, Any] | None:
+    """The work item for a fault its test shows on both sides: an open one that holds it, or a new one. None where the run works on such a work item itself, as a follow-up waits after the merge. Raises where it gets none. The filing is saved before the tracker is asked, so the next try finds a work item that a killed tick left."""
     from .features.own_rework import _deliveries  # here, as `workshop update` loads no feature file
 
     key, filings = ledger.key(step["id"], finding["id"]), _filings(engine, run)
     origins = [run] if delivers(run) else _deliveries(engine, run)
     if len(origins) != 1:
         raise ToolError("no single delivery run is behind this PR, so there is no work item to file it from")
+    if marked(engine._work_item(origins[0])[0]):
+        _hold(engine, origins[0], {"step": step["id"], "id": finding["id"], "summary": finding["summary"], "place": place, "said": said, "test": test, "files": files, "origin": origins[0].key})
+        return None
     shown = public(run)
     if shown and (kind := private_in([said, finding["summary"], place, test, *files, *files.values()])):
         raise ToolError(f"the finding or its test holds {kind}, and {run.repo} is public")
@@ -284,12 +320,17 @@ def file_old(engine: Engine, run: Run, step: dict[str, Any], finding: dict[str, 
     return entry
 
 
+def marked(work_item: WorkItem) -> bool:
+    """Whether workshop filed this work item for an old fault."""
+    return bool(MARKED.search(work_item.body if work_item.description is None else work_item.description))
+
+
 def _old_body(follow_up: dict[str, Any], finding: dict[str, str], place: str, said: str, test: str, files: dict[str, str], mark: str) -> str:
     fence = "~" * max([4, *(len(run) + 1 for text in files.values() for run in re.findall(r"~+", text))])
     copies = "\n\n".join(f"`{path}`:\n\n{fence}\n{text.rstrip()}\n{fence}" for path, text in files.items())
     return (
         f"{follow_up['problem']}\n\nThe finding: {finding['summary']}\n\n{said}\n\nWhere: {place or follow_up['where'] or 'see the finding'}\n\nFix: {follow_up['fix']}\n\nSize: {follow_up['size']}\n\nRisk: {follow_up['risk']}"
-        f"\n\n## Done when\n\n- The test `{test}` passes, with its file as it is below.\n\n## The test\n\n{copies}\n\nWorkshop's mark for this fault: {mark}"
+        f"\n\n## Done when\n\n- The test `{test}` passes, with its file as it is below.\n\n## The test\n\n{copies}\n\n{MARK}{mark}"
     )
 
 

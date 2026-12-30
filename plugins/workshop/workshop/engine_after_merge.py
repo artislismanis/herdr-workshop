@@ -15,6 +15,7 @@ from .engine_base import AFTER_BRANCH, AFTER_MERGE, AFTER_MERGE_STEP, DAILY, ENV
 from .review import HEADING, fenced, section, sections
 from .shell import ToolError
 from .store import Run, stamp
+from .tools import tracking_ref
 
 
 def _commits(count: int) -> str:
@@ -651,7 +652,7 @@ class AfterMerge:
         """Why a finished run still has its checkout or a dropped one its branch, or nothing where it has neither or isn't finished with them."""
         if run.kept_branch and not run.worktree:
             try:
-                gone = not self.tools.has_branch(Path(run.repo_path), run.branch) or run.kept_branch == UNMERGED and not self.tools.own_commits(Path(run.repo_path), f"origin/{run.base}", run.branch)
+                gone = not self.tools.has_branch(Path(run.repo_path), run.branch) or run.kept_branch == UNMERGED and not self.tools.own_commits(Path(run.repo_path), tracking_ref(run.base), run.branch)
                 return "" if gone else run.kept_branch
             except STOPS:
                 return run.kept_branch

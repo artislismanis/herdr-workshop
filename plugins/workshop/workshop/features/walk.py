@@ -88,7 +88,7 @@ class Walk:
     def heading(self, place: str, question: str) -> tuple[str, str]:
         """The title and the question of a card in the walk. `place` is its place in a set, such as `2 of 3`."""
         title = f"Decision {self.at + 1} of {len(self.places)}"
-        return f"{title}, question {place}" if place else title, f"{self.place.number}  {question}"
+        return f"{title}, question {place}" if place else title, f"{self.board.asking and self.board.asking.decision or self.place.key}  {question}"
 
 
 def key_lines(asking: Ask, choice: int | None, snoozing: bool) -> list[str]:

@@ -20,7 +20,7 @@ from .review import proposed_places, verdicts
 from .said import PERSON, PICK, PRINCIPAL, marked
 from .shell import AUTO_MODE, AUTO_MODE_OFFER, ToolError, Unanswered, limited_by, on_screen
 from .store import Run, run_fields
-from .tools import without_skips
+from .tools import tracking_ref, without_skips
 
 NOTES_CLOSED = "Closed, so no builder gets these."
 PASSABLE = ("agent", "command", "proof")  # the kinds of step a pass by hand can take
@@ -472,10 +472,19 @@ class Interventions:
         taken = [step, *(past or [])]
         from .features import fresh_read  # here, as `workshop update` loads no feature file
 
-        self._log_answer(run, "overridden")
+        on_files = _on_files(run)
+        at_spend = not on_files and run.over_budget and run.stands == "wait" and not to  # a step that ended badly has no verdict to carry on from
+        stop = None
+        if not (on_files or at_spend):
+            try:  # ahead of the log, which must not call a refused pass `overridden`
+                for one in taken:
+                    self._may_pass(run, one)
+            except (Stop, *STOPS) as failed:
+                stop = failed
+        self._log_answer(run, "files_wait_ended" if on_files else "spend_allowed" if at_spend else "override_refused" if stop else "overridden")
         self._intervened(run, "override", said=note or "override")
         fresh_read.chose(self, run, "override")
-        if _on_files(run):  # the pass ends the wait on shared files, not the step after it
+        if on_files:  # the pass ends the wait on shared files, not the step after it
             others = holding(self.store, run.repo, self.overlap_waits_for(run), self.tools)
             ours, skip = counted(self.store, self.tools, run)[0], {run.key, *run.waived}
             now, never = self.clock(), self.never_holds_for(run)
@@ -486,17 +495,14 @@ class Interventions:
             run.files_due, run.reason, run.wake_at = False, "", 0.0
             run.end_hold()
             return self.advance(run)
-        if run.over_budget and run.stands == "wait" and not to:  # a step that ended badly has no verdict to carry on from
+        if at_spend:
             return self._carry_on(run, step, note)
         self._rearm(run)
         for one in taken:
             self._note_plan(run, one)  # a tasks step passed by hand says it too
             if run.diagnosis.get(one["id"]) == "asked":
                 run.diagnosis.pop(one["id"])  # the round it was asked in is passed, so nothing waits on it
-        try:
-            for one in taken:
-                self._may_pass(run, one)
-        except (Stop, *STOPS) as stop:
+        if stop:
             self._stop_run(run, str(stop), code_of(stop), word=word_of(stop))
             self.save(run)
             return run
@@ -1279,8 +1285,8 @@ class Interventions:
         tasks = next((s for s in steps if s["id"] == "tasks"), None)
         if run.stands == "finished" or run.on_a_pr or run.merged_by or not tasks or not (run.worktree and Path(run.worktree).is_dir() and self._report(run, tasks).exists()):
             raise KeyError(f"{run.key} didn't stop at a review's round cap, and has no plan to make again")
-        self._look_alikes(run)  # a tag makes the count below 0
-        if self.tools.own_commits(Path(run.worktree), run.below_head or f"origin/{run.base}"):
+        self._look_alikes(run)
+        if self.tools.own_commits(Path(run.worktree), run.below_head or tracking_ref(run.base)):
             raise KeyError(f"{run.key} has commits and didn't stop at a review's round cap, so it can't be planned again")
         return self._send_back(run, note, "tasks", stopped=True, prompt=tasks["prompt"], what="rethink")
 

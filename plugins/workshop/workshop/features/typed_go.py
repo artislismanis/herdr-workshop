@@ -1,11 +1,15 @@
-"""A go the person types in the Principal chat, such as `queue #12`. A hook matches fixed words before the model reads them, and the transcript proves who typed them: typed_go.md."""
+"""A go the person types in the Principal chat, such as `approve 42` for a decision or `queue #12` for a work item. A hook matches fixed words before the model reads them, and the transcript proves who typed them: typed_go.md."""
 
 import hashlib
 import json
+import os
 import re
 import sys
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import suppress
+from dataclasses import replace
+from functools import cache, cached_property, partial
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -17,6 +21,7 @@ from ..engine_base import CANCELLED, MERGING, at_gate, pr_key, typed_on
 from ..events import ID, NAME, Event, Field
 from ..launch import repo_of
 from ..merging import key_of, own_link, target_of, typed
+from ..pipeline import RISKS
 from ..shell import ToolError
 from ..sources import CommandSource, MarkdownSource, owner
 from ..store import Run, read_state
@@ -27,12 +32,21 @@ from .hide_tokens import hide
 TYPED = "typed"
 PASTED = "<pasted_content"  # how Claude Code opens a paste that it marks
 EASY = r"(?:yes|ok|okay|please|thanks)"  # what can stand beside a go
-ITEM = r"(?:(?P<repo>[\w.-]+)?#(?P<number>[1-9]\d*)|(?P<named>[\w.-]+)/(?P<key>[\w-]+(?:[.:][\w-]+)*))"
+ITEM = r"(?:(?P<repo>[\w.-]+)?#(?P<number>[1-9]\d*)|(?P<named>[\w.-]+)/(?P<key>[\w-]+(?:[.:][\w-]+)*)|(?<![\w.#/:-])(?P<decision>[1-9]\d*)(?![\w#/-]|[.:]\d))"
 GO = re.compile(rf"(?:{EASY},?\s+)*(?P<act>queue|approve|merge)\s+{ITEM}(?:,?\s+{EASY})*[.!]*", re.I)
 BACK = re.compile(rf"(?:{EASY},?\s+)*send\s+back\s+{ITEM}\s*:(?P<words>.*)", re.I)
 OPTION = re.compile(rf"(?:{EASY},?\s+)*{ITEM}\s+(?P<words>[^?]+)", re.I)
 ONLY_EASY = re.compile(rf"{EASY}(?:\s+{EASY})*[.!]*", re.I)
 CLAUSE = re.compile(r"[,;]|\band\b", re.I)
+KINDS = {  # what a decision is, and the typed words that fit its number
+    "gate": ("a gate", "`approve {0}`, `send back {0}: <change>` and `{0} <option>`"),
+    "merge": ("a merge", "`merge {0}`"),
+    "queue": ("a question on the queue", "`queue {0}`"),
+    "stop": ("a stopped run", ""),
+    "lead": ("a question from the Principal", ""),
+    "suggestion": ("a suggestion from a comment", ""),
+}
+BY_NAME = {"queue": "queue {0}", "approve": "approve {0}", "send back": "send back {0}: <change>", "option": "{0} <option>"}  # the same go by `<repo>/<key>`, which goes by no list
 
 # A no, which is looked for in the whole of what was typed
 PASTE = re.compile(r"<pasted_content\b.*?(?:</pasted_content[^>]*>|\Z)", re.S)
@@ -40,7 +54,10 @@ LINK = re.compile(r"https?://\S+?/(?:pull|issues)/(\d+)")
 NAMED = re.compile(ITEM)
 REFUSAL = r"\b(?:no|nope|not|never|dont|stop|wait|hold|cancel|pause|delay|later|until|skip|undo)\b|n['\u2019]t\b"
 REFUSED = re.compile(REFUSAL, re.I)
-BARE = re.compile(rf"{ITEM}|{REFUSAL}|\b(?:{EASY}|queue|approve|merge|send|back|and|or|do|now|yet)\b|\bdo(?=n)|[\s,.!;]", re.I)  # what a line holds that is a go or a no alone
+SPAN = r"[1-9]\d*(?:-[1-9]\d*)?"  # `42` or `41-43`
+SPANS = rf"{SPAN}(?:(?:\s*,\s*|\s+)(?:(?:and|or)\s+)?{SPAN})*"
+CLEAR = re.compile(rf"\w*(?:{REFUSAL})(?:\s*[,:]\s*|\s+){SPANS}[.!]*|{SPANS}(?:\s*,\s*|\s+)\w*(?:{REFUSAL})[.!]*", re.I)  # a line such as `no 42`, the one no that ends the goes on its numbers alone
+BARE = re.compile(rf"(?<![\w.#/:-]){SPAN}(?![\w#/-]|[.:]\d)|{ITEM}|{REFUSAL}|\b(?:{EASY}|queue|approve|merge|send|back|and|or|do|now|yet)\b|\bdo(?=n)|[\s,.!;]", re.I)  # what a line holds that is a go or a no alone
 
 
 class Go(NamedTuple):
@@ -49,13 +66,18 @@ class Go(NamedTuple):
     key: str
     said: str
     words: str = ""
+    decision: bool = False  # whether `key` is the number of a decision, typed with no `#`. In a no it can be a range, such as `41-43`
 
     @property
     def item(self) -> str:
-        return f"{self.repo}#{self.key}"
+        return f"decision {self.key}" if self.decision else f"{self.repo}#{self.key}"
 
     def fits(self, repo: str, key: str) -> bool:
-        return self.key == key and self.repo.casefold() in ("", repo.casefold())
+        return not self.decision and self.key == key and self.repo.casefold() in ("", repo.casefold())
+
+    def spans(self, number: str) -> bool:
+        low, _, high = self.key.partition("-")
+        return size(low) <= size(number) <= size(high or low)
 
 
 class Message(NamedTuple):
@@ -63,13 +85,19 @@ class Message(NamedTuple):
     backs: list[Go]  # each item whose unused go it takes back
     lost: str  # why none of them is saved, or empty where each line is one
     order: bool  # whether it is goes or a no and nothing else, which a later line of a change can't be
+    loose: str  # what it says beside each clear no, where that refuses too, or empty
 
 
 # The words
 
 
+def size(number: str) -> tuple[int, str]:
+    """Sorts typed digits as numbers. `int` raises on thousands of them."""
+    return len(number), number
+
+
 def go_from(act: str, found: re.Match[str], said: str, words: str = "") -> Go:
-    return Go(act, found["repo"] or found["named"] or "", found["number"] or found["key"], said.strip(), words.strip())
+    return Go(act, found["repo"] or found["named"] or "", found["number"] or found["key"] or found["decision"], said.strip(), words.strip(), bool(found["decision"]))
 
 
 def read(text: str) -> Message:
@@ -99,14 +127,18 @@ def read(text: str) -> Message:
         if line and len(goes) == before:  # a line of easy words alone is no go
             other.append(line)
     goes = list(dict.fromkeys(goes))
-    backs = named_in("\n".join(lines)) if any(map(refuses, [*other, *(one.words for one in goes if one.act == "option")])) else []
+    clear = [line for line in lines if CLEAR.fullmatch(line.strip())]
+    rest = "\n".join(line for line in lines if line not in clear)
+    loose = rest if refuses(rest) else ""
+    backs = [*(one for one in named_in(rest) if loose or not one.decision), *map(no_on, re.findall(SPAN, "\n".join(clear)))] if clear or loose else []
     if PASTED in text:
         lost = "Nothing was saved, as the message holds a paste. Ask the person to type the go by itself."
-    elif backs and (other or len(goes) > 1):  # one option alone can hold a word such as `not`
+    elif (clear or loose) and (other or len(goes) > 1):  # one option alone can hold a word such as `not`
         lost = "No go was saved, as the message takes one back too. If the person gave a go in it, ask them to type it in a message of its own."
     elif other:
         lost = "No go was saved, as the message holds other words too. If the person gave a go in it, ask them to type it in a message of its own."
-    return Message(goes, backs, lost, any(one.act != "option" for one in goes) and not other or bool(backs) and not BARE.sub("", text))
+    order = any(one.act != "option" for one in goes) and not other or bool(clear or loose) and not BARE.sub("", rest)
+    return Message(goes, list(dict.fromkeys(backs)), lost, order, loose)
 
 
 def refuses(words: str) -> bool:
@@ -115,7 +147,19 @@ def refuses(words: str) -> bool:
 
 
 def named_in(text: str) -> list[Go]:
-    return list(dict.fromkeys(go_from("no", one, "#" * (one["number"] is not None)) for one in NAMED.finditer(LINK.sub(r"#\1", text))))
+    return [go_from("no", one, "#" * (one["number"] is not None)) for one in NAMED.finditer(LINK.sub(r"#\1", text))]
+
+
+def no_on(numbers: str) -> Go:
+    """A no on one decision, or on a range of them, whose width must cost nothing."""
+    return Go("no", "", "-".join(sorted(numbers.split("-"), key=size)), "", decision=True)
+
+
+def names_all(text: str, repos: set[str]) -> bool:
+    """Whether a refusal is about items such as `#12` alone, so it ends no go but theirs. Any other number can be a decision, so it has to have none. The `-` in `r/1- wait` is no part of a key, so that names no item for sure."""
+    text = LINK.sub(r"#\1", text)
+    left = NAMED.sub(lambda one: "" if one["number"] or (one["named"] or "").casefold() in repos and not one["key"].endswith("-") else one[0], text)
+    return left != text and not re.search(r"\d", left)
 
 
 # The item
@@ -169,13 +213,90 @@ def to_queue(engine: Engine, cfg: dict[str, Any], one: Go) -> dict[str, Any]:
     return question_guard.work_item_facts(engine, cfg, ref) | {"kind": "work_item", "ref": ref, "stop": "", "card": "", "command": "queue", "words": ""}
 
 
-def gates(engine: Engine, one: Go) -> list[Run]:
-    return [run for run in engine.store.all() if at_gate(run) and (one.fits(run.repo, run.key) or one.fits(run.repo, run.work_item))]
+class Now:
+    """What a message is held against, each part read once and only where asked for."""
+
+    def __init__(self, engine: Engine, cfg: dict[str, Any]) -> None:
+        self.engine, self.cfg = engine, cfg
+
+    @cached_property
+    def idents(self) -> dict[str, str]:
+        return asks.idents(self.engine.store)
+
+    @cached_property
+    def gates(self) -> list[Run]:
+        return [run for run in self.engine.store.all() if at_gate(run)]
+
+    @cached_property
+    def used(self) -> list[dict[str, Any]]:
+        return used_goes(self.engine)
+
+    @cached_property
+    def last_used(self) -> dict[str, dict[str, Any]]:
+        """The last used go for each `<repo>/<key>`."""
+        return {str(name): e for e in self.used if isinstance(e.get("items"), list) for name in e["items"]}
+
+    @cached_property
+    def slugs(self) -> dict[str, str]:
+        return {name: github_repo(Path(repo["path"]).expanduser()).lower() for name, repo in self.cfg["repos"].items()}
+
+    def used_on(self, about: str) -> dict[str, Any] | None:
+        """The last used go on a run, a work item or the link of a PR. The log has a PR as `<repo>/<number>`."""
+        slug, _, number = pr_key(about).partition("#")
+        names = [f"{name}/{number}" for name, found in self.slugs.items() if found == slug] if slug else [about]
+        return max((self.last_used[name] for name in names if name in self.last_used), key=lambda e: e["at"], default=None)
+
+    def at_gate(self, one: Go) -> bool:
+        """Whether the item, or the decision with this number, waits at a gate. A number changes nothing here, so talk of `3 runs` reads one file."""
+        if not one.decision:
+            return bool(fitting(self.gates, one))
+        kind, *rest = self.idents.get(one.key, "").split("|")
+        return kind == "run" and any(asks.name(run) == rest[0] for run in self.gates)
+
+
+def fitting(runs: list[Run], one: Go) -> list[Run]:
+    return [run for run in runs if one.fits(run.repo, run.key) or one.fits(run.repo, run.work_item)]
+
+
+def to_decision(engine: Engine, cfg: dict[str, Any], one: Go, found: asks.Found) -> dict[str, Any]:
+    """What a go by the number of a decision holds. Raises where the go is of another kind, or the item is newer than the list the person read."""
+    kind = "gate" if found.waits_at_gate else found.kind
+    if kind != {"merge": "merge", "queue": "queue"}.get(one.act, "gate"):
+        what, fits = KINDS.get(kind, (f"of the kind `{kind}`", ""))
+        way = f"The words that fit are {fits.format(one.key)}" if fits else f"No typed go fits it. `workshop needs-you` has the ways to answer {one.key}"
+        raise ToolError(f"decision {one.key} is {what}: {found.called}. {way}")
+    changed = f"since the list of decisions was read, so {one.key} is out of date. "
+    changed += "It gets a new number once workshop reads it again" if kind == "merge" else f"That number can stay refused. Once the person has read the change, they can type `{BY_NAME[one.act].format(found.ref)}`"
+    news: list[tuple[str, str]] = []  # each part that is newer and how it reads, as the form above checks none of them
+    if kind == "merge":
+        if not found.head:
+            raise ToolError(f"the list has no commit for {found.called}. Ask the person to type `merge` with the `<repo>#<number>` of the PR")
+        click = to_merge(engine, cfg, one._replace(repo=repo_of(cfg, found.url)[0], key=asks.number_of(found.url), decision=False))
+        if click["head"] != found.head:
+            raise ToolError(f"the PR has a new commit {changed}")
+        title = click["title"]
+    elif kind == "queue":
+        click = to_queue(engine, cfg, one._replace(repo=found.repo, key=found.key, decision=False))
+        title = click["title"].removeprefix(f"{found.ref}: ")
+        if not question_guard.rated_as(found, click):
+            news.append(("a new size or risk", click["rated"].rstrip(".")))
+    else:
+        assert found.run
+        click = question_guard.gate_facts(engine, cfg, found.run, found) | settles(engine, found.run, one) | {"kind": "gate", "ref": found.ref}
+        title = click["title"].removeprefix(f"{found.ref}: ") if found.title else ""
+        if found.risk and (risk := question_guard.risk_in(click)) not in (found.risk, "not rated"):  # with no rating, the box has the risk of the list too: question_guard.md
+            news.append(("a new risk" if risk in RISKS else "a risk that can't be read", f"The list has the risk {found.risk}, and it is {hide(risk)}"))
+    if question_guard.flat(title) != question_guard.flat(found.title):
+        news.append(("a new title", f"It is {replace(found, title=title).called}"))
+    if news:
+        parts, now = zip(*news)
+        raise ToolError(f"{found.ref} has {' and '.join(parts)} {changed}. {'. '.join(now)}")
+    return click | {"decision": one.key, "called": found.called}
 
 
 def to_gate(engine: Engine, cfg: dict[str, Any], one: Go) -> dict[str, Any]:
     """The words are matched before any call to GitHub, as talk of an item can look like an option."""
-    if not (runs := gates(engine, one)):
+    if not (runs := fitting(Now(engine, cfg).gates, one)):
         raise ToolError(f"no run of {one.item} waits at a gate")
     if one.act == "option":
         for run in runs:
@@ -242,7 +363,9 @@ def to_merge(engine: Engine, cfg: dict[str, Any], one: Go) -> dict[str, Any]:
     return {"title": pr["title"], "rated": rules.cell_or_unread(engine, cfg, name, url), "target": target, "kind": "merge", "ref": pr_key(url), "url": url, "under": f"{name}/{key_of(engine, url)}", "names": [*names], "head": engine.tools.checks(url)[0], "stop": "", "card": "", "command": "merge", "words": ""}
 
 
-def to_save(engine: Engine, cfg: dict[str, Any], one: Go) -> dict[str, Any]:
+def to_save(engine: Engine, cfg: dict[str, Any], one: Go, listed: Callable[[], Callable[[str], asks.Found]]) -> dict[str, Any]:
+    if one.decision:
+        return to_decision(engine, cfg, one, listed()(one.key))
     if one.act == "queue":
         return to_queue(engine, cfg, one)
     return to_merge(engine, cfg, one) if one.act == "merge" else to_gate(engine, cfg, one)
@@ -256,18 +379,21 @@ def heard(engine: Engine, cfg: dict[str, Any], event: dict[str, Any]) -> list[st
     text = str(event.get("prompt") or "").strip()
     message = read(text)
     repos = {name.casefold() for name in cfg["repos"]}
-    said = [taken_back(engine, one) for one in message.backs if one.said or one.repo.casefold() in repos]  # else words such as `and/or`
-    if not any(one.act != "option" or gates(engine, one) for one in message.goes):  # talk of an item, or no item at all
+    now = Now(engine, cfg)
+    backs = [one for one in message.backs if one.decision or one.said or one.repo.casefold() in repos]  # else words such as `and/or`
+    said = taken_back(now, backs, every=bool(message.loose) and not names_all(message.loose, repos))
+    if not any(one.act != "option" or now.at_gate(one) for one in message.goes):  # talk of an item, or no item at all
         return said
     if message.lost:
         return [*said, message.lost]
     found: dict[str, dict[str, Any]] = {}
     wrong = []
+    listed = cache(partial(asks.by_number, engine, cfg))  # one read for all the numbers of a message
     for one in message.goes:
         try:
-            click = to_save(engine, cfg, one) | {"said": hide(one.said)}
+            click = to_save(engine, cfg, one, listed) | {"said": hide(one.said)}
         except STOPS as why:
-            wrong.append(f"Nothing was saved for `{hide(one.said)}`: {why.args[0] if isinstance(why, KeyError) and why.args else why}.")
+            wrong.append(f"Nothing was saved for `{hide(one.said)}`: {str(why.args[0] if isinstance(why, KeyError) and why.args else why).removesuffix('.')}.")
             continue
         file = question_guard.file_of(click["kind"], click["ref"])
         if file in found:
@@ -296,27 +422,139 @@ def keep(engine: Engine, event: dict[str, Any], text: str, file: str, click: dic
     was = question_guard.kept(engine, click["kind"], click["ref"])
     if was.get("go") != go or not click.items() <= was.items():
         engine.store.write(file, click | {"at": engine.clock(), "question": "", "source": TYPED, "go": go, "text": hide(text), "transcript": str(path), "start": start})
-    return f"The person's typed go on {click['ref']} is saved. Run `{question_guard.line_of(click)}` now."
+    line = f"Run `{question_guard.line_of(click)}` now."
+    if "decision" in click:  # the title goes last, as anyone can write it
+        risk = f" Its risk is {hide(question_guard.risk_in(click))}." if click["kind"] == "gate" else ""
+        return f"The person's typed go on decision {click['decision']} is saved. {line}{risk} The decision is {click['called']}."
+    return f"The person's typed go on {click['ref']} is saved. {line}"
 
 
 def used_goes(engine: Engine) -> list[dict[str, Any]]:
     return [e for e in engine.store.history() if e["type"] == "go_ended" and e.get("how") == "used"]
 
 
-def taken_back(engine: Engine, one: Go) -> str:
-    """No call to GitHub, so a bare number takes back the go in every repo it fits."""
-    def fits(names: object) -> bool:
-        return isinstance(names, list) and any(one.fits(*str(name).split("/", 1)) for name in names if "/" in str(name))
+def commands_of(clicks: list[dict[str, Any]]) -> str:
+    return " and ".join(f"`{hide(question_guard.line_of(click))}`" for click in clicks)
 
-    clicks = {path: read_state(engine.store, f"{question_guard.GOES}/{path.name}") for path in question_guard.goes_folder(engine).glob("*.json") if not path.name.startswith("asked-")}
-    ours = {path: click for path, click in clicks.items() if asks.sound(click, question_guard.CLICK) and fits(question_guard.names_of(click))}
-    if back := [click for click in ours.values() if question_guard.take_back(engine, click["kind"], click["ref"])]:
-        return f"Taken back: the go for {' and '.join(f'`{hide(question_guard.line_of(click))}`' for click in back)}."
+
+def in_use(what: str) -> str:
+    return f"The go for {what} is in use, or its command was killed. It doesn't count again. Tell the person."
+
+
+class Ended(NamedTuple):
+    click: dict[str, Any]
+    back: bool  # whether it still counted, and no longer does
+    fault: str = ""  # what to say where an error came of it
+
+
+def end(engine: Engine, click: dict[str, Any]) -> Ended:
+    """Takes one go back. An error is kept for the reply, so the next go still ends."""
+    try:
+        return Ended(click, question_guard.take_back(engine, click["kind"], click["ref"]))
+    except asks.UNREADABLE as failed:
+        file = Path(engine.store.root) / question_guard.file_of(click["kind"], click["ref"])
+        if file.exists() or file.with_name(f"used-{file.name}").exists():
+            return Ended(click, False, f"The go for {commands_of([click])} can still count, as it can't be taken back: {failed!r}. Don't run its command, and tell the person.")
+        return Ended(click, True, f"The log can't say that the go for {commands_of([click])} was taken back: {failed!r}. Tell the person.")
+
+
+class Saved(NamedTuple):
+    clicks: list[dict[str, Any]]  # each go that can be read
+    faults: list[str]  # what to say of the others
+    hidden: bool  # whether one of those can still count
+
+
+def saved_goes(engine: Engine) -> Saved:
+    """Every saved go, for a no. One that can't be read can be the one the person named, so it ends here: typed_go.md."""
+    folder = Path(engine.store.root) / question_guard.GOES
+    try:
+        files = [folder / name for name in os.listdir(folder) if name.endswith(".json") and not name.startswith("asked-")]
+    except FileNotFoundError:
+        return Saved([], [], False)
+    except OSError as failed:
+        return Saved([], [f"Each saved go can still count, as workshop can't list them: {failed!r}. Don't run the command of any, and tell the person."], True)
+    clicks, faults, hidden = [], [], False
+    for file in files:
+        if asks.sound(click := read_state(engine.store, f"{question_guard.GOES}/{file.name}"), question_guard.CLICK):
+            clicks.append(click)
+            continue
+        try:
+            file.unlink()
+        except FileNotFoundError:  # used or taken back meanwhile
+            continue
+        except OSError as failed:
+            hidden = True
+            faults.append(f"A go that can't be read can still count, as it can't be taken back: {failed!r}. Don't run the command of any earlier go, and tell the person.")
+        else:
+            faults.append("Taken back: a go that can't be read, so workshop can't say what it was for. Tell the person.")
+    return Saved(clicks, [*dict.fromkeys(faults)], hidden)
+
+
+def taken_back(now: Now, backs: list[Go], every: bool) -> list[str]:
+    """Ends each go that a no reaches, and only then reads anything for the reply, as an error there must leave no go in place: typed_go.md."""
+    if not (backs or every):
+        return []
+    with suppress(OSError):  # it clears out old goes alone, and saved_goes() has each error that hides one
+        question_guard.goes_folder(now.engine)
+    clicks, said, hidden = saved_goes(now.engine)
+    if not every and any(one.decision for one in backs):
+        try:
+            asks.check_idents(now.engine.store)
+        except asks.UNREADABLE as failed:
+            every = True
+            said.append(f"Workshop can't tell which goes the message names, as the list of decisions can't be read: {failed!r}. It takes back every unused go.")
+    each = [] if every else named_by(now, clicks, backs)
+    ends = [end(now.engine, click) for click in clicks if every or any(its_go(now, one, click) for one in each)]
+    said += [one.fault for one in ends if one.fault]
+    try:
+        for one in each or named_by(now, clicks, backs):
+            ours = [other for other in ends if its_go(now, one, other.click)]
+            ends = [other for other in ends if other not in ours]
+            said.append(said_no(now, ours, one, hidden))
+    except asks.UNREADABLE as failed:
+        said.append(f"Workshop can't tell whether a go for what the message names was used before: {failed!r}. Tell the person.")
+    if back := [one.click for one in ends if one.back]:
+        said.append(f"Taken back: the go for {commands_of(back)}.")
+    if left := [one.click for one in ends if not (one.back or one.fault) and question_guard.in_time(now.engine, one.click)]:
+        said.append(in_use(commands_of(left)))
+    return [*filter(None, said)]
+
+
+def named_by(now: Now, clicks: list[dict[str, Any]], backs: list[Go]) -> list[Go]:
+    """Each item that a no names. A range is asked of the numbers that the list and the goes hold, and never written out."""
+    numbers = sorted({*now.idents, *(str(click["decision"]) for click in clicks if "decision" in click)}, key=size) if any(one.decision for one in backs) else []
+    return [*dict.fromkeys(item for one in backs for item in ([one._replace(key=number) for number in numbers if one.spans(number)] if one.decision else [one]))]
+
+
+def fits_one(one: Go, names: object) -> bool:
+    return isinstance(names, list) and any(one.fits(*str(name).split("/", 1)) for name in names if "/" in str(name))
+
+
+def its_go(now: Now, one: Go, click: dict[str, Any]) -> bool:
+    """No call to GitHub, so `#12` has the go in every repo it fits. The number of a decision has the go given by it and each for its item."""
+    names = question_guard.names_of(click)
+    if not one.decision:
+        return fits_one(one, names)
+    ident = now.idents.get(one.key, "")
+    about = ident.split("|")[1:2]
+    return click.get("decision") == one.key or bool(ident) and (click["ref"] == ident or any(name in about for name in (click.get("url"), *(names if isinstance(names, list) else []))))
+
+
+def said_no(now: Now, ours: list[Ended], one: Go, hidden: bool) -> str:
+    """What a no did to an item it names. The number of a decision can be a count in plain talk, so it says nothing where it waits at no gate and its run or PR had no go."""
+    none = f"Workshop can't tell whether {one.item} has an unused go." if hidden else f"There is no unused go for {one.item}."
+    if back := [other.click for other in ours if other.back]:
+        return f"Taken back: the go for {commands_of(back)}."
     if ours:  # a command has it now, or died with it
-        return f"The go for {one.item} is in use, or its command was killed. It doesn't count again. Tell the person."
-    if used := [e for e in used_goes(engine) if fits(e.get("items"))][-1:]:
-        return f"There is no unused go for {one.item}. The last one, `{used[0]['act']}`, was used at {used[0]['at']}. If they meant to take it back, tell them so. `workshop merge-cancel <url>` ends a merge that waits for its checks."
-    return f"There is no unused go for {one.item}."
+        return "" if any(other.fault for other in ours) else in_use(one.item)
+    if one.decision:
+        about = now.idents.get(one.key, "").split("|")[1:2]
+        used, last = now.used_on(about[0]) if about else None, f"The last go on {''.join(about)}"  # its run or PR can have had a go by an earlier number
+    else:
+        used, last = next((e for e in reversed(now.used) if fits_one(one, e.get("items"))), None), "The last one"
+    if used:
+        return f"{none} {last}, `{used['act']}`, was used at {used['at']}. If they meant to take it back, tell them so. `workshop merge-cancel <url>` ends a merge that waits for its checks."
+    return "" if one.decision and not now.at_gate(one) else none
 
 
 def command(engine: Engine, cfg: dict[str, Any], argv: list[str], locked: Callable) -> None:

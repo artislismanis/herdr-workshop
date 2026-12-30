@@ -166,7 +166,7 @@ def queue_rows(engine: Engine, state: dict[str, Any], runs: list[Run], old: bool
                 del kept[ref]
         elif prep.over:
             options = [(1, "Queue it", "queue", ""), (2, "Leave it designed", "", "")]
-            found.append(asks.Found(f"{asks.QUEUE_ROW}{ref}|{entry['at']}", "queue", entry["ask"], ref=ref, why_now=entry["why_now"], options=options, holds_up="Only this work item waits.", order=(False, rank("decide")), holds=[ref], repo=repo, key=key))
+            found.append(asks.Found(f"{asks.QUEUE_ROW}{ref}|{entry['at']}", "queue", entry["ask"], ref=ref, why_now=entry["why_now"], options=options, holds_up="Only this work item waits.", order=(False, rank("decide")), holds=[ref], repo=repo, key=key, title=entry["ask"].removeprefix("Queue ").removeprefix(ref).removeprefix(": ").removesuffix("?")))
     return found
 
 

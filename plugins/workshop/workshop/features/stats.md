@@ -18,6 +18,7 @@ These features add their own lines:
 - [Minutes for each merge](merge_together.md#minutes-for-each-merge) with PRs in line, by week
 - [Comments from people who don't steer](other_comments.md)
 - [The trial of a lighter first-use hook](first_use_trial.md), by version
+- [The trial of a shorter start](short_start.md), by version
 
 `workshop stats --by-arm` splits each step on [trial](trial.md) by arm. It counts the bugs found after the review too. It ends with [a verdict](trial.md#read-the-verdict) for each trial.
 
@@ -92,3 +93,4 @@ These features add their own lines:
 - `hidden_checks`: answer to a count of done lines ([the check of a hidden test](hidden_check.md)).
 - `other_comments`: `summed`, `taken` and `usd` ([comments from people who don't steer](other_comments.md)).
 - `first_use_trial`: `today` and `lighter`, each with `stretches`, the median of each figure and `calls_per_10k`. It is left out with no stretch logged ([first-use trial](first_use_trial.md)).
+- `short_start_trial`: the same figures for `today` and `shorter`, from stretches that ran with that trial on ([shorter start](short_start.md)).

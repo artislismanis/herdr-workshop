@@ -217,7 +217,7 @@ class Run:
     own_rework: str = ""  # why a reply run built its rework with no yes, which `explain` says
     review_findings: str = ""  # on a reply run, the whole text of each finding of the review it answers, as that review's own report is written over
     findings_told: str = ""  # whether the PR has the comment on those: `owed` once the run ends, then `up` or `gave up`, and `settled` once they hold no merge: features/late_findings.md
-    findings_open: str = ""  # the text of those with no fix, as that comment was written
+    findings_open: str = ""  # the text of those that still hold the run, as that comment was written
     pushed_commits: list[str] = field(default_factory=list)  # each commit a reply run pushed
     over_budget: bool = False  # stopped for what it has spent, until you answer
     spend_stopped: bool = False  # it has had its one stop for spend, at twice the budget, so your go holds for good

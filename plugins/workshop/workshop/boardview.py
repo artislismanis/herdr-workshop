@@ -579,8 +579,8 @@ def sweep_row(item: dict[str, Any], now: float) -> Line:
     return Line([Span(f"  {cell(item['repo'], 22)} {cell(item['sweep'], 9)} {cell(cadence, 9)} {cell(last, 16)} {then}".rstrip(), "", ("#sweep", f"{item['repo']}/{item['sweep']}"))])
 
 
-def backlog(snapshot: dict[str, Any], skipped: dict[str, str], started: Callable[[str, str], bool], width: int = 120, place: Callable[[str, str], int] = lambda repo, key: 0, keep: str = "", preparing: dict[str, Run] | None = None, asking: Callable[[Run], bool] = lambda run: heading(run) == "Needs you", queue: "Queue | None" = None) -> list[Line]:
-    """One list, the queue first. A queued work item keeps its number in the whole queue under a filter."""
+def backlog(snapshot: dict[str, Any], skipped: dict[str, str], started: Callable[[str, str], bool], width: int = 120, place: Callable[[str, str], int] = lambda repo, key: 0, keep: str = "", preparing: dict[str, Run] | None = None, asking: Callable[[Run], bool] = lambda run: heading(run) == "Needs you", queue: "Queue | None" = None, decisions: dict[str, int] | None = None) -> list[Line]:
+    """One list, the queue first. A queued work item keeps its place in the whole queue under a filter. `decisions` has the number of each decision by its work item."""
     from .blocking import Queue  # here, as blocking.py reads this file's helpers
 
     queue = queue or Queue(snapshot)
@@ -598,13 +598,14 @@ def backlog(snapshot: dict[str, Any], skipped: dict[str, str], started: Callable
     found["queued"].sort(key=lambda pair: at[pair[0]])
     numbered = {column: [(n if column == "queued" else 0, work_item, item) for n, (work_item, item) in enumerate(pairs, 1) if keep.lower() in f"{work_item} {item['title']}".lower()] for column, pairs in found.items()}
     shown = [row for rows in numbered.values() for row in rows]
-    sizes = max((len(str(n)) for n, _, _ in shown if n), default=0), min(max((columns(work_item) for _, work_item, _ in shown), default=0), KEY_WIDTH)
+    asked = {work_item: str(number) for _, work_item, _ in shown if (number := (decisions or {}).get(work_item, 0))}
+    sizes = max(map(len, asked.values()), default=0), max((len(ordinal(n)) for n, _, _ in shown), default=0), min(max((columns(work_item) for _, work_item, _ in shown), default=0), KEY_WIDTH)
     for column, rows in numbered.items():
         lines.append(rule(f"{'Next, in order' if column == 'queued' else column.title()} {len(rows)}", width))
         for n, work_item, item in rows:
             skip = skipped.get(work_item, "")
             wait, skip = queue.told(work_item, skip) if column == "queued" else ("", skip)
-            lines.append(work_item_row(n, work_item, item, skip, (preparing or {}).get(work_item), asking, sizes, width, wait))
+            lines.append(work_item_row(asked.get(work_item, ""), ordinal(n), work_item, item, skip, (preparing or {}).get(work_item), asking, sizes, width, wait))
         lines.append(plain())
     return lines
 
@@ -621,17 +622,22 @@ def work_item_cell(work_item: str, width: int) -> str:
     return cell(f"{cell(repo, room)}{mark}{key}" if mark and 1 < room < columns(repo) else work_item, width)
 
 
-def work_item_row(number: int, work_item: str, item: dict[str, Any], skip: str, talk: Run | None, asking: Callable[[Run], bool], sizes: tuple[int, int], width: int, wait: str = "") -> Line:
-    """The title and its note give way, so the number, size and risk stay. A work item being prepared opens its run, where the talk is answered."""
+def ordinal(place: int) -> str:
+    """A place in the queue, which must not read as the number of a decision."""
+    return "" if not place else f"{place}{'th' if place % 100 in (11, 12, 13) else {1: 'st', 2: 'nd', 3: 'rd'}.get(place % 10, 'th')}"
+
+
+def work_item_row(number: str, place: str, work_item: str, item: dict[str, Any], skip: str, talk: Run | None, asking: Callable[[Run], bool], sizes: tuple[int, int, int], width: int, wait: str = "") -> Line:
+    """The title and its note give way, so the number of its decision, its place, the size and the risk stay. A work item being prepared opens its run, where the talk is answered."""
     ref = (talk.repo, talk.key) if talk else ("#work-item", work_item)
     title = clean(item["title"])
     note = clean("".join([f"  {doing(talk)}" if talk else "", f"  {wait}" if wait else "", f"  skipped: {skip}" if skip else ""]))
-    lead = f" {number or '':>{sizes[0]}}  " if sizes[0] else "  "
+    lead = "".join(f" {text:>{size}} " for text, size in ((number, sizes[0]), (place, sizes[1])) if size) + (" " if any(sizes[:2]) else "  ")
     rated = f"  {cell(item.get('size', ''), 1)}  {cell(item.get('risk', ''), 6)}"
-    room = max(width - 2 - len(lead) - sizes[1] - 2 - len(rated), 1)
+    room = max(width - 2 - len(lead) - sizes[2] - 2 - len(rated), 1)
     title = cell(title, min(columns(title), room - min(columns(note), NOTE_WIDTH, room // 2)))
     tone = "yellow" if wait or skip or talk and asking(talk) else "dim"
-    return Line([Span(lead, "dim", ref), Span(work_item_cell(work_item, sizes[1]) + "  ", "dim", ref), Span(title, "", ref), Span(cell(note, room - columns(title)), tone, ref), Span(rated, "", ref)])
+    return Line([Span(lead, "dim", ref), Span(work_item_cell(work_item, sizes[2]) + "  ", "dim", ref), Span(title, "", ref), Span(cell(note, room - columns(title)), tone, ref), Span(rated, "", ref)])
 
 
 def work_item_view(work_item: str, item: dict[str, Any], skipped: dict[str, str], width: int) -> list[Line]:
@@ -840,6 +846,7 @@ class Row:
     asking: list[Run] = field(default_factory=list)  # the runs in it that wait on you now
     why: str = ""  # what its merge waits for, the reason of its hold, or what data it waits for
     asked: Any = None  # its decision on the list of `workshop needs-you`
+    hidden: Any = None  # the decision that waits here where the keys act on another run: features/question_first.md
     alone: bool = False  # under Needs you only as no Principal chat runs
     aside: str = ""  # what a snooze of its decision is kept under
 
@@ -1063,10 +1070,12 @@ class Standing:
         merge = merges.get(row.url)
         if not asking:
             row.asked = decisions[listed[0].repo, listed[0].key] if listed else None if live(keyed) and not row.red else merge  # of the PR, never of another run: features/question_first.md
+            row.hidden = None if row.asked else merge
             return [row]
         merge = None if merge and merge.owner == NOBODY else merge
         if len(asking) == 1 and not merge and (keyed is asking[0] or keyed not in listed):  # hidden where the keys act on another run: features/question_first.md, Two runs on one PR
-            row.asked = decisions[asking[0].repo, asking[0].key] if keyed is asking[0] else None
+            waits = decisions[asking[0].repo, asking[0].key]
+            row.asked, row.hidden = (waits, None) if keyed is asking[0] else (None, waits)
             return [row]
         work_item = row.owner if row.owner and not row.owner.on_a_pr else None
         rest, pr = [run for run in row.people if run not in asking], self.prs.get(row.url)
@@ -1278,8 +1287,9 @@ def run_item(run: Run, title: str, stamp: str, checks: str = "", kind: str = "",
 def row_item(row: Row, title: Callable[[Run], str], ci: Callable[[str], str]) -> Item:
     """What waits on you has its number. With no saved title it says what is asked, but a draft never does, as its ask is the same for each. What waits by itself says for what."""
     item, asked = plain_item(row, title, ci), row.asked
+    if waits := asked or row.hidden:
+        item.number = waits.number
     if asked:
-        item.number = asked.number
         if asked.kind != "draft" and not item.titled:
             item.title = asked.shorts[0].long_ask or asked.shorts[0].ask
     if row.group in (MERGES_ITSELF, HELD) or row.group == "With agents" and row.why:
@@ -1549,7 +1559,7 @@ def branch(staged: bool, in_stage: bool, last: bool) -> str:
 STEP_FILES = {"pr.md": "pr-text", "ci-live.json": "ci", "copilot-replies-posted.json": "copilot", "onto.md": "restack", "security-notes.json": "security", "security-checked.json": "security", "evidence.md": "proof"}  # written by or for that step, beside its report
 WORK_ITEM_FILES = ("work-item.md", "answers.md", "context.md")  # all that sits with the work item: the start and what people added
 RUN_FILES = (  # written mid-run: they sit with the step running at their last write
-    "feedback.md", "ask.md", EDIT_FILE, REFUSED_EDIT, LOOKED, MERGES, MERGE_HEADS, "findings.json", "finding-tests.md", "finding-tests.json", "old-faults.json", "release.md", "sweep.md",
+    "feedback.md", "ask.md", EDIT_FILE, REFUSED_EDIT, LOOKED, MERGES, MERGE_HEADS, "findings.json", "finding-tests.md", "finding-tests.json", "old-faults.json", "waiting-faults.json", "release.md", "sweep.md",
     "acceptance-tests.md", "fix-conflict.md", "proposals-answered.json", CHECKED, "published.md", PLACES, "links.json", "parts.json", "handoffs.json", "settings.local.changed.json",
     "copilot-replies.json", PR_BODY, "fix-pr.json", "follow-up.md",
     "draft.md", "annotations.md", "talk-settings.json", "design-note.md",

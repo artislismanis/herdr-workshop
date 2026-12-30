@@ -1448,7 +1448,7 @@ class Replies(unittest.TestCase):
         (self.engine.store.files(run) / "build.md").write_text("Built the plan\n")
         self.tools.statuses[run.step_agent] = "idle"
         self.engine.advance(run)
-        self.assertIn("`git diff origin/their-branch`", self.prompted("ai-review")[-1])
+        self.assertIn("`git diff refs/remotes/origin/their-branch`", self.prompted("ai-review")[-1])
 
     def test_the_handover_names_rule_files_before_your_go(self):
         self.tools.rules = ["CLAUDE.md"]

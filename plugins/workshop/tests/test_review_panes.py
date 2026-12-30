@@ -116,7 +116,7 @@ class ReviewPanes(leftovers_tests.World):
         self.assertTrue(self.work.exists())
 
     def test_a_worktree_kept_before_the_fix_goes_at_the_first_tidy(self):
-        for against in (SHA, "origin/workshop/7"):
+        for against in (SHA, "origin/workshop/7", "refs/remotes/origin/workshop/7"):
             with self.subTest(against):
                 self.checkout()
                 self.review_pane(against=against)

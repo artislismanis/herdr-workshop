@@ -268,7 +268,7 @@ class Caught(unittest.TestCase):
 
     def test_an_answer_that_makes_no_pass_leaves_the_pass_line(self):
         run = Run("r", "1", "/x", "main", PIPELINE, stands="finished", pr=PR)
-        drafts = [asks.run_row(mock.Mock(**{"reviewable.return_value": mine, "next_action.return_value": ""}), run, [], [run], False).ask for mine in (True, False)]
+        drafts = [asks.run_row(mock.Mock(**{"store": self.store, "reviewable.return_value": mine,"next_action.return_value": ""}), run, [], [run], False).ask for mine in (True, False)]
         for ask, choice in ((drafts[0], "finish"), (drafts[1], "finish"), (f"{asks.SUGGESTION_ASK}r/1?", "Leave it"), (f"{asks.FOLLOW_ASK}Tidy up?", "skip"), ("Merge them?", "merge-listed"), ("Merge them?", f"{MERGE_LISTED}2 PRs listed")):
             for minute in (1, 5):
                 for slow in (False, True):  # with the pass sent by a `workshop decide` that is still under way

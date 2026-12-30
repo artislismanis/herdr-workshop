@@ -127,7 +127,7 @@ class FixingCi(OnAPr):
         self.tools.pr = {"isDraft": False}
         run = self.agent_says(self.start(), "FIXED")
         self.assertEqual((run.stands, run.label, self.tools.pushes), ("wait", "held", 0))
-        self.assertEqual(self.tools.reviews, [("p1", "origin/their-branch")])
+        self.assertEqual(self.tools.reviews, [("p1", "refs/remotes/origin/their-branch")])
         self.assertEqual(self.engine.choices(run)[0], [("Push it", "approve", "")])
         run = self.engine.approve(run)
         self.assertEqual(acted(self.engine), [("approve", "ci")])

@@ -58,7 +58,7 @@ class Orders(World):
         return [line.text for line in board.listing(200)]
 
     def of_board(self):
-        return [found[1] for text in self.shown(BACKLOG) if (found := re.match(r" +\d+  ([rs]/\d+) ", text))]
+        return [found[1] for text in self.shown(BACKLOG) if (found := re.match(r" +\d+(?:st|nd|rd|th)  ([rs]/\d+) ", text))]
 
     def test_the_four_give_one_order_from_the_same_saved_facts(self):
         made = random.Random(862)

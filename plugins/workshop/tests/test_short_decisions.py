@@ -91,7 +91,7 @@ class Kinds(test_gate_background.Background):
 
     def in_the_list(self):
         out = self.run_main("needs-you")[1]
-        rows = [line.strip() for line in out.partition("Decisions:\n")[2].splitlines()]
+        rows = [test_principal_box.untitled(line.strip()) for line in out.partition("Decisions:\n")[2].splitlines()]
         return [re.sub(r"^\d+\. ", "", rows[0]), *rows[1 : next(n for n, line in enumerate(rows) if line.startswith("Age: "))]]
 
 
@@ -121,7 +121,7 @@ class SameText(Kinds):
                 for part in one.shorts:
                     start = next(n for n, row in enumerate(rows) if row.endswith(part.ask))
                     end = next(n for n, row in enumerate(rows) if n > start and re.match(r"[› ]*\d+\. |Its options:", row))
-                    before = [row for row in rows[start:end] if not row.strip().startswith(("Release step ", *test_principal_box.ADDED))]
+                    before = [test_principal_box.untitled(row) for row in rows[start:end] if not row.strip().startswith(("Release step ", *test_principal_box.ADDED))]
                     self.assertLessEqual(len(" ".join(before).split()), 60, before)
             if name == "no_pick":
                 self.assertRegex("\n".join(shown[-1]), r"\nRecommendation: The reviewer of the change .*\nTo ask for a change, .*\nClaude's pick, .*\nIts options:")

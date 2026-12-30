@@ -429,7 +429,11 @@ class Board:
         return live, self.clock() - tick_merges.verdicts.get("at", 0) > TICKS_STOPPED
 
     def look_for_unwritten(self) -> None:
-        """Reads afresh where a Principal chat has started or ended, or the ticks have stopped, as neither writes a file."""
+        """Reads afresh where a Principal chat has started or ended, or the ticks have stopped, as neither writes a file. A new title in `work-item.md` counts too. It gives a new number, and no stamp has that file."""
+        from .features import asks  # here, as `workshop update` loads no feature file
+
+        if any(one.run and one.title != asks.run_title(self.engine, one.run) for one in self.decisions):
+            self.seen = None
         if self.clock() - self.checked < UNWRITTEN_SECONDS:
             return
         from . import owners  # here, as `workshop update` loads no feature file
@@ -806,7 +810,7 @@ class Board:
             kept = self.from_log("usage", lambda: log_figures(self.events, now, width), width)
             return usage_view(samples(self.store.root), self.events, self.meter.read(), now, width, self.engine.throttle.pace(), kept)
         if self.tab == BACKLOG:
-            return backlog(self.snapshot, self.skipped, self.store.exists, width, self.engine.queue_place, self.filter, {f"{r.repo}/{r.key.removeprefix('prep-')}": r for r in self.runs if r.preparing and not r.outcome}, self.standing().asking, self.blockers())
+            return backlog(self.snapshot, self.skipped, self.store.exists, width, self.engine.queue_place, self.filter, {f"{r.repo}/{r.key.removeprefix('prep-')}": r for r in self.runs if r.preparing and not r.outcome}, self.standing().asking, self.blockers(), {f"{one.run.repo}/{one.run.key.removeprefix('prep-')}" if one.run else one.ref: one.number for one in self.decisions if one.kind == "queue" or one.run and one.run.preparing})
         if self.tab == SHIPPED:
             from .features import shipped  # here, as `workshop update` loads no feature file
 
@@ -1137,7 +1141,8 @@ class Board:
 
         why = second_check.said_of(self.engine, made.repo if made else "", url)
         clashes = merge_clash.card_lines(self.engine, url, self.runs)
-        return Ask(url, question + leaves, tuple(filter(None, (what, *clashes, f"Note: {why}." if why else ""))), (("Merge it", "merge", head),), "", "merge")
+        listed = next((one.number for one in self.decisions if one.kind == "merge" and one.url == url), 0)
+        return Ask(url, question + leaves, tuple(filter(None, (what, *clashes, f"Note: {why}." if why else ""))), (("Merge it", "merge", head),), "", "merge", decision=listed)
 
     def listed_heads(self, run: Run) -> tuple[str, ...]:
         return stopcards.listed_heads(self.engine, run)
@@ -1188,21 +1193,25 @@ class Board:
         rows = tuple((f"{text} (recommended)" if n == one.picked else text, DECIDE, str(n)) for n, text, _, _ in options)
         context = (*(f"Why now: {line}" for line in one.why_now), *([f"Recommendation: {one.why}"] if one.why else []))
         [part], says = one.shorts, dict(one.shorts[0].options)
-        return Ask(str(one.number), one.ask, context, rows, "Your answer", DECIDE, counted=True, recommended=one.picked is not None, numbers=tuple(n for n, *_ in options), stop=(one.ident,), says=tuple(says[n] for n, *_ in options), short=part)
+        return Ask(str(one.number), one.ask, context, rows, "Your answer", DECIDE, counted=True, recommended=one.picked is not None, numbers=tuple(n for n, *_ in options), stop=(one.ident,), says=tuple(says[n] for n, *_ in options), short=part, decision=one.number)
 
     def drop_ask(self, run: Run) -> Ask:
         return Ask(named(run), f"Drop {run.key}?", (), (("Drop it", "drop", ""),), "Drop it, and say why", "drop", stop=self.stop_of(run))
 
     def answers(self, run: Run) -> list[Ask]:
         links, stop = self.links(run), self.stop_of(run)
-        found = self.cards(run)
-        return [with_talk(card)._replace(counted=True, links=links, stop=stop, short=part) for card, part in zip(found, self.shorts(run, found))]
+        found, listed = self.cards(run), self.listed_run(run)
+        return [with_talk(card)._replace(counted=True, links=links, stop=stop, short=part, decision=listed.number if listed else 0) for card, part in zip(found, self.shorts(run, found))]
+
+    def listed_run(self, run: Run) -> Any:
+        """The decision of a run on the list as the board last read it, or None."""
+        return next((one for one in self.decisions if one.run and named(one.run) == named(run)), None)
 
     def shorts(self, run: Run, found: list[Ask]) -> list[Any]:
         """The short text of the cards of a run, as they are now, with what the list adds to them."""
         from .features import asks  # here, as `workshop update` loads no feature file
 
-        listed = next((one for one in self.decisions if one.run and named(one.run) == named(run)), None)
+        listed = self.listed_run(run)
         return asks.Found("", "", "", run=run, cards=found, holds_up=listed.holds_up if listed else "", dropped=listed.dropped if listed else [], clash=listed.clash if listed else [], risk=listed.risk if listed else "").shorts
 
     def cards(self, run: Run) -> list[Ask]:
@@ -1881,7 +1890,8 @@ class Board:
         typing = self.choice == len(asking.options)
         keep = asking.command == "keep"
         part = asking.short
-        title = " ".join(filter(None, (f"Decision {asking.key}" if asking.key.isdecimal() else asking.key or "Answer", part.place if part else "")))
+        numbered_as = f"Decision {asking.decision}" if asking.decision else ""
+        title = " ".join(filter(None, (numbered_as, "" if asking.key.isdecimal() and numbered_as else asking.key or "Answer", part.place if part else "")))
         question = part.ask if part else asking.question
         if self.walking:
             title, question = self.walking.heading(part.place if part else "", question)

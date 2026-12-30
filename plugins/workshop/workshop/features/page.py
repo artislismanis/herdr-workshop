@@ -14,7 +14,7 @@ from ..blocking import queue_of
 from ..boardview import data_line, name, number_of, title_in
 from ..launch import acts_of
 from ..engine import Engine
-from ..engine_base import DATA_GATES, MERGED_PRS, at_gate
+from ..engine_base import DATA_GATES, MERGED_PRS
 from ..reason_codes import read_only_changed
 from ..shell import ToolError
 from ..stopcards import APPLY_EDIT, step_file
@@ -169,7 +169,7 @@ def step(engine: Engine, cfg: dict[str, Any], one: asks.Found) -> str:
         words = {"fix": "Fix the checks for {}", "respond": "Ask for a new review for {}" if again else "Reply to the review for {}", "ready": "Take {} out of draft"}[one.kind]
         return f"{send(words.format(one.number))} {IF_REFUSED} {one.to_do}"
     steps = by_hand(engine, one)
-    gate = one.kind in ("stop", "gate") and bool(one.run) and at_gate(one.run)
+    gate = one.waits_at_gate
     if one.kind in ("queue", "suggestion") or gate and not steps and fits_box(one):
         return BOX.format(one.number)
     if one.kind == "merge" and one.head and may_merge(cfg, one):
