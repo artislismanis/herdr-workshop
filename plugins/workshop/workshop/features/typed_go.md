@@ -98,9 +98,20 @@ The transcript doesn't have the message yet while the hook runs. The hook takes 
 - The transcript doesn't have it yet: the go can't be used yet. The Principal can run its command again in a minute.
 - The transcript doesn't say who did: the goes have ended. A line can have no mark, or one workshop doesn't know. Claude Code can join it to another message. The transcript can also be missing or broken.
 
-You and a schedule can both send `stop`. One line in the transcript doesn't say whose it is. The goes that a `stop` took back stay blocked until the transcript has both. Where one message never gets a line, they stay blocked for a day at most. You can type the go again.
-
 A go you type later still counts, whoever sent the no. Where the hook stops halfway through a no, workshop treats that no as one on every unused go.
+
+### Which line goes with which message
+
+You and a schedule can both send `stop`. Workshop has to know which line in the transcript is yours. A line counts for a message only where all four are true:
+
+- The line has the same words as the message.
+- The turn is the same, or the line has no turn. The hook gets the id of the turn, and the transcript has it too.
+- A queued message joined the queue before the hook ran.
+- No other message that can have these words still waits for its line. Claude Code can queue a message without its words. Workshop treats that one as if it had these words.
+
+Until workshop finds that line, no command can use your go. The goes that a `stop` took back stay blocked too. Workshop drops a message with no line after a day. Each go it set aside ends then. You can type the go again.
+
+A line with no turn can be of any message. Workshop then waits until each message with those words has one.
 
 ### A no in a change
 
@@ -158,13 +169,13 @@ The command of the Principal saves your merge. The merge goes in by itself once 
 
 ### What proves you typed it
 
-Claude Code marks each message in the transcript of the chat with who sent it. The command reads what came after the hook ran. It needs the same words there, in a message with the mark of a person. A scheduled prompt, a task notice, a helper or another session has another mark or none. Where the proof is missing, the command refuses. For a queue or a gate, it says to open the question box. For a merge, type the go again or press `M`.
+Claude Code marks each message in the transcript of the chat with who sent it. The command reads what came after the hook ran. It needs [the line of your message](#which-line-goes-with-which-message) there, with the mark of a person. A scheduled prompt, a task notice, a helper or another session has another mark or none. Where the proof is missing, the command refuses. For a queue or a gate, it says to open the question box. For a merge, type the go again or press `M`.
 
 Claude Code puts tags round a paste of four lines or more. It does the same from about 800 letters. Workshop saves nothing from a message with those tags. A shorter paste has no mark, so it counts if every word of the message is part of a go.
 
 A message you type while the Principal works counts too. Claude Code can join two waiting messages into one. The transcript then doesn't say who sent each part. A go in a joined message doesn't count. The reply asks you to type it again by itself.
 
-A schedule can send the same words as your go. Your go still counts.
+A schedule can send the same words as your go. Your go still counts. Another session can send the same words while yours wait in the queue. Workshop then can't tell them apart, so type the go again.
 
 The Principal is refused writes to the saved go and to the transcript. It is refused `workshop typed-go` too, which is the command of the hook. [Limits of the guard](without_me.md#limits-of-the-guard) says what gets past that.
 

@@ -85,9 +85,9 @@ class SameWords(Prompts):
         self.gate()
         self.type("approve #1")
         self.hears("send back #1: split it", "send back #1: split it")
-        self.write(scheduled("send back #1: split it"))
+        self.write(typed.in_turn(f"p{self.turn - 1}", scheduled("send back #1: split it")))
         self.assertNotEqual(self.run_main("approve", "1")[0], 0)
-        self.write(typed.mid_turn("send back #1: split it"))
+        self.write(typed.in_turn(f"p{self.turn}", typed.user("send back #1: split it")))
         self.assertEqual(self.run_main("send-to", "1", "split it")[0], 0)
 
 

@@ -25,7 +25,7 @@ from ..pipeline import RISKS
 from ..shell import ToolError
 from ..sources import CommandSource, MarkdownSource, owner
 from ..store import Run, read_state
-from ..transcripts import fields, typed_after
+from ..transcripts import fields
 from . import Command, asks, gate_pick, question_guard
 from .hide_tokens import hide
 
@@ -428,7 +428,7 @@ def keep(engine: Engine, event: dict[str, Any], text: str, file: str, click: dic
         was = question_guard.in_place(engine, click["kind"], click["ref"])
         if was.get("go") != go or not click.items() <= was.items():
             older = [one for one in question_guard.versions(was) if one and one.get("go") != go]  # they count again where no person typed this one
-            engine.store.write(file, click | {"at": engine.clock(), "question": "", "source": TYPED, "go": go, "text": hide(text), "transcript": str(path), "start": start} | ({"was": older} if older else {}))
+            engine.store.write(file, click | {"at": engine.clock(), "question": "", "source": TYPED, "go": go, "text": hide(text), "transcript": str(path), "start": start, "turn": str(event.get("prompt_id") or "")} | ({"was": older} if older else {}))
     line = f"Run `{question_guard.line_of(click)}` now."
     if "decision" in click:  # the title goes last, as anyone can write it
         risk = f" Its risk is {hide(question_guard.risk_in(click))}." if click["kind"] == "gate" else ""
@@ -508,7 +508,7 @@ def saved_goes(engine: Engine) -> Saved:
 
 
 def taken_back(now: Now, goes: list[Go], backs: list[Go], every: bool, event: dict[str, Any], text: str) -> tuple[list[str], OSError | None]:
-    """What a no did, once the transcript is there to say who typed it. Without one, its goes end now. A message with a go or a no is saved too, so who_sent() can tell messages with the same words apart. Gives the error where it isn't."""
+    """What a no did, once the transcript is there to say who typed it. Without one, its goes end now. A message with a go or a no is saved too, so lines_of() can tell messages with the same words apart. Gives the error where it isn't."""
     if not (goes or backs or every):
         return question_guard.settled(now.engine), None
     with suppress(OSError):  # it clears out old goes alone, and saved_goes() has each error that hides one
@@ -517,7 +517,7 @@ def taken_back(now: Now, goes: list[Go], backs: list[Go], every: bool, event: di
         said = [] if unsaved else question_guard.settled(now.engine, question_guard.settle_locked)
         path, start = chat_of(event)  # after that look, so no line it saw is taken for the one of this message
         name = hashlib.sha256("\n".join([str(event.get("session_id")), str(event.get("prompt_id")), str(start), text]).encode()).hexdigest()[:24]
-        no = {"transcript": str(path), "start": start, "text": hide(text), "at": now.engine.clock(), "goes": []}
+        no = {"transcript": str(path), "start": start, "turn": str(event.get("prompt_id") or ""), "text": hide(text), "at": now.engine.clock(), "goes": []}
         if backs or every:
             said += end_named(now, backs, every, name, no, unsaved)
         elif not unsaved:
@@ -639,12 +639,15 @@ def unproven(engine: Engine, click: dict[str, Any]) -> str:
     if not acting.in_principal_tab(engine.store.root):
         return "it counts in that chat alone"
     try:
-        said = [hide(one) for one in typed_after(Path(path), start)]
+        lines, there, _ = question_guard.lines_of(question_guard.aside(engine), click)
     except OSError as failed:
         return f"its transcript can't be read: {failed}"
-    if text in said:
+    typed_it = [one for one in lines if one.person]
+    if there and typed_it == lines and all(one.text == text for one in lines):
         return ""
-    if any(f"\n{text}\n" in f"\n{one}\n" for one in said):  # Claude Code can join messages that waited, and says who sent none of them
+    if any(one.text == text for one in typed_it):
+        return "another message has the same words, and its transcript doesn't say yet which one the person typed. Run the command again in a minute. If it is refused again, ask the person to type the go again"
+    if typed_it:  # Claude Code can join messages that waited, and says who sent none of them
         return "it came with other words, and its transcript doesn't say who sent each part. Ask the person to type it again by itself"
     return "its transcript doesn't show that a person typed it"
 

@@ -119,7 +119,8 @@ class Forms(Decisions):
         text = f"approve {self.number('1')}"
         self.heard(text)
         [first] = [path.read_bytes() for path in self.files()]
-        line = self.line(self.type(text))
+        line = self.line(self.heard(text))
+        self.write(base.user(text))
         self.assertNotEqual(first, b"")
         self.assertEqual(len(self.files()), 1)
         self.assertEqual(self.run_main(*line)[0], 0)

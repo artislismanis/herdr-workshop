@@ -47,6 +47,15 @@ def mid_turn(text, origin=HUMAN):
     return {"type": "attachment", "attachment": {"type": "queued_command", "commandMode": "prompt", "origin": origin, "prompt": [{"type": "text", "text": text}]}}
 
 
+def in_turn(turn, line):
+    """A line that starts a turn, with the `prompt_id` that its hook got."""
+    return line | {"promptId": turn}
+
+
+def queue_line(what, text=""):
+    return {"type": "queue-operation", "operation": what} | ({"content": text} if text else {})
+
+
 class Typed(Sessions):
     """The hook as the settings of the Principal name it, then the line Claude Code adds to the transcript. GitHub has what `self.numbers` says, by repo and number."""
 
@@ -211,9 +220,11 @@ class Proof(Typed):
             with self.subTest(what):
                 self.turn += 1
                 self.assertIn("is saved", self.heard(go))
-                self.write(*wrote)
+                self.write(*(in_turn(f"p{self.turn}", line) if line["type"] == "user" else line for line in wrote))
                 self.assertIn("Open a question box", self.refuses())
-        self.write(user(go))
+        self.turn += 1
+        self.heard(go)
+        self.write(in_turn(f"p{self.turn}", user(go)))
         self.assertEqual(self.queue(), "Queued r/7.")
 
     def test_a_marked_paste_in_the_message_saves_nothing(self):
@@ -233,16 +244,15 @@ class Proof(Typed):
 
     def test_a_message_typed_in_mid_turn_counts_alone_and_never_joined_to_another(self):
         def waits(*texts):
-            return [{"type": "queue-operation", "operation": "enqueue", "content": one} for one in texts]
-
-        for wrote in ([user("how is CI?"), *waits("queue #7", "how is CI?"), mid_turn("how is CI?\nqueue #7")], [*waits("queue #7", "queue #8"), mid_turn("queue #7\nqueue #8")]):
             self.turn += 1
+            self.write(in_turn(f"p{self.turn}", user("look at the board")), *(queue_line("enqueue", one) for one in texts))
             self.heard("queue #7")
-            self.write(*wrote)
+            self.write(*(queue_line("remove", one) for one in texts), mid_turn("\n".join(texts)))
+
+        for texts in (("how is CI?", "queue #7"), ("queue #7", "queue #8")):
+            waits(*texts)
             self.assertIn("type it again by itself", self.refuses())
-        self.turn += 1
-        self.heard("queue #7")
-        self.write(*waits("queue #7"), mid_turn("queue #7"))
+        waits("queue #7")
         self.assertEqual(self.queue(), "Queued r/7.")
 
     def test_the_principal_cant_write_a_go_or_its_proof_or_run_the_hook(self):
@@ -394,9 +404,10 @@ class Merged(test_without_me.TickMerges):
 
     def type(self, text="merge #9", table=None, origin=HUMAN):
         self.chat.touch()
-        said = "\n".join(typed_go.heard(self.engine, self.cfg(table), {"prompt": text, "prompt_id": str(self.chat.stat().st_size), "transcript_path": str(self.chat)}))
+        self.turn = str(self.chat.stat().st_size)
+        said = "\n".join(typed_go.heard(self.engine, self.cfg(table), {"prompt": text, "prompt_id": self.turn, "transcript_path": str(self.chat)}))
         with self.chat.open("a", encoding="utf-8") as chat:
-            chat.write(json.dumps(user(text, origin)) + "\n")
+            chat.write(json.dumps(in_turn(self.turn, user(text, origin))) + "\n")
         return said
 
     def go(self, table=None, person=False, act=()):
@@ -781,10 +792,10 @@ class Record(Typed):
             elif act == "again" and self.turn and saved:
                 self.heard("queue #7")
             elif act == "prove":
-                self.write(rolls.choice((user, mid_turn))("queue #7"))
+                self.write(in_turn(f"p{self.turn}", user("queue #7")))
                 proven = saved
             elif act == "schedule":
-                self.write(user("queue #7", None))
+                self.write(in_turn(f"s{step}", user("queue #7", None)))
             elif act == "no":
                 self.heard("no #7")
                 saved = proven = False

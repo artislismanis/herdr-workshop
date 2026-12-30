@@ -7,6 +7,7 @@ import re
 import sys
 from collections.abc import Callable, Iterator
 from datetime import datetime
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -343,43 +344,78 @@ def _typed(entry: dict[str, Any]) -> str:
     return text if fields(origin).get("kind") == "human" else ""
 
 
-def typed_after(path: Path, start: int) -> list[str]:
-    """Each message a person typed that comes after this many bytes of the transcript."""
-    return [said for entry in entries(path, ('"human"',), start) if (said := _typed(entry))]
-
-
-class Sent(NamedTuple):
+class Prompt(NamedTuple):
     at: int  # where its line starts, in bytes
-    alone: bool  # whether the line holds that text and no more
-    nobody: bool  # whether its marks prove that no person sent it
+    queued: int  # where the line starts that says it was queued, or -1
+    turn: str  # the `promptId` of its turn, which the hook on it got too. Empty where the transcript doesn't say
+    text: str
+    person: bool | None = None  # whether a person sent it, or None where its marks don't say
 
 
-def sent(path: Path, start: int, text: str, shown: Callable[[str], str]) -> list[Sent] | None:
-    """Each line with this text after this many bytes of the transcript. None where that part can't be read whole. `shown` is what `text` went through."""
-    try:
-        with path.open("rb") as chat:
-            whole = chat.seek(0, os.SEEK_END) >= start
-            chat.seek(start)
-            left = chat.read()
-    except OSError:
-        return None
-    if not whole or left and not left.endswith(b"\n"):
-        return None
-    found, after = [], start
-    for line in left.split(b"\n"):
-        at, after = after, after + len(line) + 1
-        if not line:
+class Chat(NamedTuple):
+    prompts: list[Prompt]
+    waiting: list[Prompt]  # each queued message whose line is still to come. One with no text can be any
+    broken: int  # where the last line is that can't be read, or -1
+    size: int
+
+
+def chat(path: Path, start: int) -> Chat:
+    """The messages of a transcript, and what still waits in its queue. Each line from `start` on has to be readable. Before that, only those of a message are read."""
+    seen = path.stat()
+    return _chat(path, start, seen.st_size, seen.st_mtime_ns)
+
+
+@lru_cache(maxsize=1)  # each message set aside asks for the same chat
+def _chat(path: Path, start: int, *_: int) -> Chat:
+    whole = path.read_bytes()
+    prompts, queue, taken, turn, drawn, at = [], [], [], "", 0, 0
+    broken = -1 if whole.endswith(b"\n") else len(whole) - 1
+    for line in whole.split(b"\n"):
+        here, at = at, at + len(line) + 1
+        if not line or here < start and (b'"tool_result"' in line or not any(mark in line for mark in (b'"user"', b'"queued_command"', b'"queue-operation"'))):
             continue
         try:
             entry = fields(json.loads(line.decode("utf-8", errors="replace")))
         except ValueError:
-            return None
-        said, origin = _message(entry)
-        if entry.get("isCompactSummary") or f"\n{text}\n" not in f"\n{(said := shown(said))}\n":
+            broken = max(broken, here)
             continue
+        if entry.get("isSidechain"):
+            continue
+        if entry.get("type") == "queue-operation":
+            said = plain(entry.get("content")).strip()
+            if entry.get("operation") == "enqueue":
+                queue.append(Prompt(-1, here, "", said))
+            elif entry.get("operation") == "dequeue":
+                drawn += 1  # the next message tells which one
+            elif entry.get("operation") != "remove":
+                queue.clear()  # pulled back to edit
+            elif one := _draw(queue, said, turn):
+                taken.append(one._replace(turn=turn, text=said))
+            continue
+        if entry.get("type") == "user":
+            turn = str(entry.get("promptId") or "")
+        said, origin = _message(entry)
+        if not said or entry.get("isCompactSummary"):
+            continue
+        one, mine = None, turn
+        if entry["type"] == "attachment":
+            one = _draw(taken, said, turn) or _draw(queue, said, turn)
+            mine = turn if one else ""  # else no line says that it was the one queued
+        elif drawn:
+            drawn -= 1
+            one = _draw(queue, said, turn) or (queue.pop(0) if queue else None)
+        kind = fields(origin).get("kind")
         scheduled = origin is None and (entry.get("promptSource"), entry.get("turnOrigin")) == ("system", "scheduled")
-        found.append(Sent(at, said == text, said == text and (scheduled or fields(origin).get("kind") in NO_PERSON)))
-    return found
+        prompts.append(Prompt(here, one.queued if one else -1, mine, said, True if kind == "human" else False if scheduled or kind in NO_PERSON else None))
+    return Chat(prompts, queue + taken, broken, len(whole))
+
+
+def _draw(queue: list[Prompt], said: str, turn: str) -> Prompt | None:
+    """Takes the first message with this text out of the queue, or else one that was queued with no text. One taken in by another turn stays."""
+    one = next((one for text in (said, "") for one in queue if one.text == text and one.turn in ("", turn)), None)
+    if one:
+        queue.remove(one)
+    return one
 
 
 def _queued(entry: dict[str, Any], held: list[tuple[str, float]]) -> None:

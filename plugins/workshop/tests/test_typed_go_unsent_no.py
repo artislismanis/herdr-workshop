@@ -61,11 +61,20 @@ class Prompts(typed.Typed):
 
 class AMerge(typed.Merged):
     def sends(self, text, line):
+        """The hook on a prompt, then its line. In mid-turn the hook gets the id of the turn at work, and the queue has the prompt first."""
         self.chat.touch()
-        said = typed_go.heard(self.engine, self.cfg(None), {"prompt": text, "prompt_id": str(self.chat.stat().st_size), "transcript_path": str(self.chat)})
-        with self.chat.open("a", encoding="utf-8") as chat:
-            chat.write(json.dumps(line(text)) + "\n")
+        wrote, turn = line(text), str(self.chat.stat().st_size)
+        before, after = [], [typed.in_turn(turn, wrote)]
+        if wrote["type"] == "attachment":
+            before, after, turn = [typed.queue_line("enqueue", text)], [typed.queue_line("remove", text), wrote], self.turn
+        self.adds(*before)
+        said = typed_go.heard(self.engine, self.cfg(None), {"prompt": text, "prompt_id": turn, "transcript_path": str(self.chat)})
+        self.adds(*after)
         return "\n".join(said)
+
+    def adds(self, *lines):
+        with self.chat.open("a", encoding="utf-8") as chat:
+            chat.writelines(json.dumps(line) + "\n" for line in lines)
 
     def ended(self):
         return [event["how"] for event in self.engine.store.history() if event["type"] == "go_ended"]
@@ -114,7 +123,7 @@ class AMerge(typed.Merged):
         self.engine.store.write(MERGING, {typed.URL: {"approved": "a1", "from": "a1", "since": 0.0, "run": ""}})
         self.type()
         self.sends("wait with #9", scheduled)
-        with mock.patch.object(question_guard, "sent", return_value=[]):
+        with mock.patch.object(question_guard, "who_sent", return_value=(None, False)):
             cancel(self.engine, self.cfg(None), typed.URL)
         self.refuses()
         self.assertEqual(self.ended(), ["taken back"])
@@ -214,7 +223,7 @@ class WhoSentIt(Prompts):
                 self.type("queue #7")
                 [path] = self.files()
                 now = json.loads(path.read_text(encoding="utf-8"))
-                self.assertEqual(now.keys(), old.keys())  # nothing new in a go that takes no other's place
+                self.assertEqual(now.keys(), old.keys() | {"turn"})
                 path.write_text(json.dumps(old | {"title": now["title"], "rated": now["rated"]}), encoding="utf-8")
                 if line:
                     self.sends("wait with #7", line)

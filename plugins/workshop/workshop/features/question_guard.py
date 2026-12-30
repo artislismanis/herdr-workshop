@@ -30,13 +30,13 @@ from ..shell import ToolError
 from ..sources import CommandSource, MarkdownSource, owner
 from ..store import Run, read_state
 from ..tools import claude_settings
-from ..transcripts import fields, sent
+from ..transcripts import Prompt, chat, fields
 from ..workstreams import talked
 from . import Command, asks
 from .hide_tokens import MANAGED, hide
 
 GOES = "agent-settings/goes"  # under a folder the Principal is already refused writes to
-ASIDE = "agent-settings/goes-aside.json"  # by message: each go that a no set aside until the transcript says who sent it. It has the messages with no such go too, for who_sent(). typed_go.md
+ASIDE = "agent-settings/goes-aside.json"  # by message: each go that a no set aside until the transcript says who sent it. It has the messages with no such go too, for lines_of(). typed_go.md
 LASTS = 24 * 3600  # seconds a click counts
 NOT_NOW, LATER = "Not now", "asks again later"
 CHANGES = "Changes:"
@@ -654,16 +654,38 @@ def drop_aside(engine: Engine, items: list[tuple[str, str]]) -> list[str]:
         return [f"Each go that an earlier message set aside has ended, as workshop can't save that list: {failed!r}. Tell the person."]
 
 
+def lines_of(nos: dict[str, dict[str, Any]], message: dict[str, Any]) -> tuple[list[Prompt], bool, bool]:
+    """The lines that can be of this message, whether its own is one of them for sure, and whether the transcript can be read from the hook on. A line is of its turn alone, or of any where it has none: typed_go.md, "Which line goes with which message"."""
+    path, start, text, turn = str(message.get("transcript")), message.get("start", 0), str(message.get("text")), str(message.get("turn") or "")
+    starts = [(no["start"], no["text"]) for no in nos.values() if no["transcript"] == path]
+    found = chat(Path(path), first := min([start, *(at for at, _ in starts)]))
+
+    def fits(one: Prompt) -> bool:
+        return one.queued < start and (not turn or one.turn in ("", turn))
+
+    def says(one: Prompt) -> bool:
+        return f"\n{text}\n" in f"\n{one.text}\n"  # Claude Code can join messages that waited
+
+    lines = [one for line in found.prompts if line.at >= first and says(one := line._replace(text=hide(line.text)))]
+    ours = [one for one in lines if one.at >= start and fits(one)]
+    there = any(one.text == text for one in ours) and not any(fits(one) and (not one.text or says(one._replace(text=hide(one.text)))) for one in found.waiting)
+    if there and not (turn and all(one.turn for one in ours)):  # then only a line for each saved message with these words will do
+        same = [at for at, words in starts if words == text]
+        there = sum(one.text == text and one.at >= min([start, *same]) for one in lines) >= len(same)
+    return ours, there, found.broken < start <= found.size
+
+
 def who_sent(nos: dict[str, dict[str, Any]], message: dict[str, Any]) -> tuple[bool | None, bool]:
-    """Whether the transcript proves that no person sent this message, or None while its line may still come. Then whether each message with its words has its line. Until they all do, one line can be of any of them: typed_go.md, "Who a no has to come from"."""
-    path, start, text = str(message.get("transcript")), message.get("start", 0), str(message.get("text"))
-    same = [no["start"] for no in nos.values() if (no["transcript"], no["text"]) == (path, text)]
-    lines = sent(Path(path), min([start, *same]), text, hide)
-    if lines is None:
+    """Whether the transcript proves that no person sent this message, or None while its line may still come. Then whether its line is there."""
+    try:
+        lines, there, whole = lines_of(nos, message)
+    except OSError:
+        whole = False
+    if not whole:
         return False, False
-    ours = [line for line in lines if line.at >= start]
-    each = any(line.alone for line in ours) and sum(line.alone for line in lines) >= len(same)
-    return (True if each else None) if all(line.nobody for line in ours) else False, each
+    if any(one.person is not False or one.text != message["text"] for one in lines):
+        return False, there
+    return True if there else None, there
 
 
 def settle_aside(engine: Engine) -> list[str]:
@@ -688,11 +710,11 @@ def settle_locked(engine: Engine) -> list[str]:
     for click in all_aside(nos):  # a hook killed halfway left it in place, or a command that failed put it back
         if read_state(engine.store, file := file_of(click["kind"], click["ref"])) == click:
             (Path(engine.store.root) / file).unlink(missing_ok=True)
-    for name, (nobody, each) in {name: who_sent(nos, no) for name, no in nos.items()}.items():
+    for name, (nobody, there) in {name: who_sent(nos, no) for name, no in nos.items()}.items():
         if nobody is None:
             continue
         goes, nos[name]["goes"] = nos[name]["goes"], []
-        if each:  # else it stays, as its line can still come and be taken for that of a later message
+        if there:  # else it stays, as its line can still come and be taken for that of a later message
             del nos[name]
         for click in goes:
             used = used_of(engine, click["kind"], click["ref"])
