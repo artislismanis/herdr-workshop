@@ -2,10 +2,13 @@
 
 import isolation  # noqa: F401
 import contextlib
+import copy
 import io
 import json
+import random
 import sys
 import unittest
+from dataclasses import asdict
 from pathlib import Path
 from unittest import mock
 
@@ -20,6 +23,7 @@ from fakes import Case, stacked_on_a_conflict, to_draft  # noqa: E402
 from workshop import operator, tick  # noqa: E402
 from workshop.features import asks, hold  # noqa: E402
 from workshop.launch import set_room, state_root  # noqa: E402
+from workshop.store import Run  # noqa: E402
 
 ASK = "Ask: Which API?\nWhy now: It matters.\nOption 1: Yes. Fine.\nRecommendation: 1, as it is fine.\n"
 
@@ -134,6 +138,69 @@ class Ticks(Case):
         tick.restack_all(self.engine)
         found = self.load(run)
         self.assertEqual((found.stands, found.hold_reason, found.below_head), ("stop", "Design is open", "new"))
+
+    def finished(self):
+        run = self.start()
+        run.stands, run.step, run.pr = "finished", len(run.pipeline["steps"]), "https://example.test/pr/1"
+        self.engine.save(run)
+        return run
+
+    def restacks(self, run):
+        return sum(step["id"] == "restack" for step in self.load(run).pipeline["steps"])
+
+    def test_no_held_or_named_run_at_rest_gets_a_conflict_agent(self):
+        """A rule that always holds, and that a second tick changes nothing, over runs from a fixed seed."""
+        run = self.finished()
+        stacked_on_a_conflict(self, run)
+        ready, below = asdict(self.load(run)), self.engine.store.load(run.repo, "DE-0")
+        draw = random.Random(1481)
+        for case in range(60):
+            found = Run(**copy.deepcopy(ready))
+            found.stands = draw.choice(("stop", "wait", "finished"))
+            found.cell = draw.choice(("", "x-high"))
+            found.pipeline["steps"] += [{"id": "restack", "kind": "agent"}] * draw.randrange(4)
+            way = draw.choice(("held", "named", "both"))
+            found.pr = ready["pr"] if found.stands == "finished" and way != "named" else draw.choice(("", ready["pr"]))  # a finished run with no PR takes no hold
+            found.hold_reason = "" if way == "named" else "a decision is open"
+            below.merged_by = draw.choice(("", "me"))
+            self.engine.save(below)
+            self.engine.store.write(asks.STATE, {"rows": {}})
+            if way != "held":
+                self.question_on(found)
+            self.engine.save(found)
+            with self.subTest(case=case, stands=found.stands, way=way, merged=below.merged_by):
+                before = (asdict(self.load(run)), self.engine.store.history())
+                self.assertTrue(operator.yours(self.engine, self.load(run)))
+                for _ in range(2):
+                    tick.restack_all(self.engine)
+                    self.assertEqual((asdict(self.load(run)), self.engine.store.history()), before)
+
+    def test_the_next_tick_after_the_question_or_hold_ends_starts_one_agent(self):
+        for way in ("question", "hold"):
+            with self.subTest(way=way):
+                self.setUp()
+                run = self.finished()
+                self.question_on(run) if way == "question" else self.held(run)
+                stacked_on_a_conflict(self, run)
+                tick.restack_all(self.engine)
+                self.assertEqual(self.restacks(run), 0)
+                asks.drop(self.engine, "1") if way == "question" else hold.hold(self.engine, ["hold", "off", run.key])
+                tick.restack_all(self.engine)
+                tick.restack_all(self.engine)
+                self.assertEqual(self.restacks(run), 1)
+
+    def test_a_named_run_at_work_still_gets_its_conflict_agent(self):
+        for merged in ("", "me"):
+            with self.subTest(merged=merged):
+                self.setUp()
+                run = self.start()
+                self.question_on(run)
+                stacked_on_a_conflict(self, run)
+                below = self.engine.store.load(run.repo, "DE-0")
+                below.merged_by = merged
+                self.engine.save(below)
+                tick.restack_all(self.engine)
+                self.assertEqual((self.load(run).stands, self.load(run).current["id"]), ("working", "restack"))
 
     def test_resume_leaves_it_too(self):
         for way in ("question_on", "held"):

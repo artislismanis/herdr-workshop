@@ -24,7 +24,7 @@ from workshop.engine import PREFIX, Engine, Stop, _sorts_findings  # noqa: E402
 from workshop.engine_base import MERGING, SETTINGS, step_prompt  # noqa: E402
 from workshop.cost import figures  # noqa: E402
 from workshop.pipeline import blocks, contract_text, load, prompt_text  # noqa: E402
-from workshop.review import drop_findings, findings  # noqa: E402
+from workshop.review import drop_findings, findings, parse_replies  # noqa: E402
 from workshop.shell import ToolError  # noqa: E402
 from workshop.sources import Comment, PullRequestSource, WorkItem  # noqa: E402
 from workshop.stats import stats_data  # noqa: E402
@@ -1321,6 +1321,33 @@ class Replies(unittest.TestCase):
                 code, said = self.popup(run, move)
                 self.assertEqual((code, "nothing was sent" in said, "Open it again" in said), (1, True, True))
                 self.assertEqual(self.went_out() + (self.tools.pushes, self.tools.commits), left[0])
+
+    def test_a_reply_with_no_comment_key_is_posted_on_the_pr(self):
+        run = self.finished('[{"reply": "Thanks"}]')
+        self.assertEqual(self.popup(run)[0], 0)
+        self.source.reply.assert_called_once_with("reply-7", None, f"{PREFIX} Thanks")
+
+    def test_a_reply_that_is_not_text_is_left_out(self):
+        run = self.finished('[{"comment": 12, "reply": 5}, {"comment": 13, "reply": ["a"]}, {"comment": 14, "reply": "Fixed"}]')
+        self.assertEqual(self.popup(run)[0], 0)
+        self.source.reply.assert_called_once_with("reply-7", 14, f"{PREFIX} Fixed")
+
+    def test_every_parsed_reply_has_a_comment_number_or_null_and_text(self):
+        values = (None, 0, 12, True, 1.5, "", "12", "Thanks", [], ["a"], {}, {"a": 1})
+        rng = random.Random(1725)
+
+        def entry():
+            if rng.random() < 0.1:
+                return rng.choice(values)
+            return {key: rng.choice(values) for key in ("comment", "reply", "about") if rng.random() < 0.8}
+
+        for case in range(500):
+            drafts = [entry() for _ in range(rng.randint(0, 6))]
+            with self.subTest(case, drafts=drafts):
+                for reply in parse_replies(json.dumps(drafts)):
+                    self.assertIn("comment", reply)
+                    self.assertIn(type(reply["comment"]), (int, type(None)))
+                    self.assertIsInstance(reply["reply"], str)
 
     def test_a_replies_file_that_is_not_json_at_the_preview_posts_nothing(self):
         run = self.finished("not json")
