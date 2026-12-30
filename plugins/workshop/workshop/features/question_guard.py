@@ -38,6 +38,8 @@ from .hide_tokens import MANAGED, hide
 
 GOES = "agent-settings/goes"  # under a folder the Principal is already refused writes to
 ASIDE = "agent-settings/goes-aside.json"  # by message: each go that a no set aside until the transcript says who sent it. It has the messages with no such go too, for lines_of(). typed_go.md
+NO = {"transcript": str, "start": int, "text": str, "at": (int, float), "goes": list}  # a message on that list
+EACH = (math.inf,)  # above the place of any go
 LASTS = 24 * 3600  # seconds a click counts
 NOT_NOW, LATER = "Not now", "asks again later"
 CHANGES = "Changes:"
@@ -504,7 +506,7 @@ def after(engine: Engine, event: dict[str, Any]) -> list[str]:
             continue
         try:
             with goes_lock(engine):
-                entry = {"kind": kind, "ref": ref, "title": ours[0]["title"], "rated": ours[0]["rated"], "stop": ours[0].get("stop", ""), "card": ours[0].get("card", ""), "at": engine.clock(), "question": hide("\n".join(box["question"] for box in ours))} | click
+                entry = {"kind": kind, "ref": ref, "title": ours[0]["title"], "rated": ours[0]["rated"], "stop": ours[0].get("stop", ""), "card": ours[0].get("card", ""), "at": engine.clock(), "nth": next_nth(engine, kind, ref), "question": hide("\n".join(box["question"] for box in ours))} | click
                 engine.store.write(target, entry)
         except OSError as failed:
             broken = True
@@ -534,7 +536,11 @@ def in_place(engine: Engine, kind: str, ref: str) -> dict[str, Any]:
 
 
 def in_time(engine: Engine, click: dict[str, Any]) -> bool:
-    return asks.sound(click, CLICK | {"at": (int, float)}) and 0 <= engine.clock() - click["at"] < LASTS
+    return sound(click) and 0 <= engine.clock() - click["at"] < LASTS
+
+
+def sound(click: object) -> bool:
+    return asks.sound(click, CLICK | {"at": (int, float)}) and type(click.get("nth", 0)) is int
 
 
 def saved(engine: Engine, kind: str, ref: str) -> dict[str, Any]:
@@ -580,13 +586,16 @@ def end_go(engine: Engine, kind: str, ref: str) -> list[str]:
         except OSError as failed:
             click = {}
             faults.append(f"The go on {ref} can still count, as it can't be taken back: {failed!r}. Don't run its command, and tell the person.")
-        faults += drop_aside(engine, {(kind, ref): math.inf})
+        faults += drop_aside(engine, {(kind, ref): EACH})
     return [*filter(None, [*faults, log_end(engine, click) if click else ""])]
 
 
 def used_of(engine: Engine, kind: str, ref: str) -> Path:
-    path = Path(engine.store.root) / file_of(kind, ref)
-    return path.with_name(f"used-{path.name}")
+    return Path(engine.store.root) / used_name(file_of(kind, ref))
+
+
+def used_name(file: str) -> str:
+    return f"{GOES}/used-{Path(file).name}"
 
 
 # A go that a no set aside
@@ -621,8 +630,8 @@ def aside(engine: Engine) -> dict[str, dict[str, Any]]:
     """Each message with a go or a no whose line may still come, with the goes it set aside that can still count."""
     if not (Path(engine.store.root) / ASIDE).exists():
         return {}
-    kinds = {"transcript": str, "start": int, "text": str, "at": (int, float), "goes": list}
-    return {name: no | {"goes": [go for go in no["goes"] if in_time(engine, go)]} for name, no in read_state(engine.store, ASIDE).items() if asks.sound(no, kinds) and 0 <= engine.clock() - no["at"] < LASTS}
+    left = engine.clock() - LASTS  # one with a time still to come stays, as the clock can step back
+    return {name: no | {"goes": [go for go in no["goes"] if sound(go) and go["at"] > left]} for name, no in read_state(engine.store, ASIDE).items() if asks.sound(no, NO) and no["at"] > left}
 
 
 def all_aside(nos: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
@@ -638,10 +647,10 @@ def save_aside(engine: Engine, nos: dict[str, dict[str, Any]]) -> None:
         (Path(engine.store.root) / ASIDE).unlink(missing_ok=True)
 
 
-def drop_aside(engine: Engine, items: dict[tuple[str, str], float]) -> list[str]:
-    """Ends each go set aside on these items that was given by the time beside it. Where the list can't be saved it is deleted, as a go left on it can come back. Returns what to say then."""
+def drop_aside(engine: Engine, items: dict[tuple[str, str], tuple[float, ...]]) -> list[str]:
+    """Ends each go set aside on these items up to the place beside it. Where the list can't be saved it is deleted, as a go left on it can come back. Returns what to say then."""
     nos = aside(engine)
-    left = {name: no | {"goes": [go for go in no["goes"] if go["at"] > items.get((go["kind"], go["ref"]), -1)]} for name, no in nos.items()}
+    left = {name: no | {"goes": [go for go in no["goes"] if place(go) > items.get((go["kind"], go["ref"]), (-1,))]} for name, no in nos.items()}
     if left == nos:
         return []
     try:
@@ -690,7 +699,7 @@ def who_sent(nos: dict[str, dict[str, Any]], message: dict[str, Any]) -> tuple[b
 
 
 def settle_aside(engine: Engine) -> list[str]:
-    """Ends or brings back each go set aside, once the transcript says who sent the no. Returns what the log couldn't be told."""
+    """Ends or brings back each go set aside, once the transcript says who sent the no. Returns what to tell the person: each go that ended for want of proof, and what the log couldn't be told."""
     if not (Path(engine.store.root) / ASIDE).exists():
         return []
     with goes_lock(engine):
@@ -707,9 +716,16 @@ def settled(engine: Engine, settles: Callable[[Engine], list[str]] = settle_asid
 
 def settle_locked(engine: Engine) -> list[str]:
     """settle_aside() for a caller that holds the lock. Files change before the list does, so a kill in between only has the next call do it again."""
-    nos, ended = aside(engine), []
-    for click in all_aside(nos):  # a hook killed halfway left it in place, or a command that failed put it back
-        if read_state(engine.store, file := file_of(click["kind"], click["ref"])) == click:
+    if unlisted(engine):
+        return end_all(engine)
+    nos, ended, told = aside(engine), [], []
+    for click in all_aside(nos):
+        file = file_of(click["kind"], click["ref"])
+        if None in (standing(engine, file), standing(engine, used_name(file))):  # before the hook deletes that file or saves over it
+            told.append(lost(click))
+            for no in nos.values():
+                no["goes"] = [go for go in no["goes"] if go != click]
+        elif read_state(engine.store, file) == click:  # a hook killed halfway left it in place, or a command that failed put it back
             (Path(engine.store.root) / file).unlink(missing_ok=True)
     for name, (nobody, there) in {name: who_sent(nos, no) for name, no in nos.items()}.items():
         if nobody is None:
@@ -718,50 +734,112 @@ def settle_locked(engine: Engine) -> list[str]:
         if there:  # else it stays, as its line can still come and be taken for that of a later message
             del nos[name]
         for click in goes:
-            used = used_of(engine, click["kind"], click["ref"])
-            taken = read_state(engine.store, f"{GOES}/{used.name}")
+            used = used_name(file_of(click["kind"], click["ref"]))
             if not nobody:
                 for other in nos.values():
                     other["goes"] = [go for go in other["goes"] if go != click]
-                if taken == click:
-                    used.unlink(missing_ok=True)
+                if read_state(engine.store, used) == click:
+                    (Path(engine.store.root) / used).unlink(missing_ok=True)
                 else:
                     ended.append(click)
-            elif taken.get("at", -1) < click["at"] and click not in all_aside(nos):  # else a command has this go or a newer one
-                bring_back(engine, click)
+            elif click not in all_aside(nos) and all(place(go) < place(click) for go in standing(engine, used) or []):  # else a command has this go or a newer one
+                told.append(bring_back(engine, click))
     if nos != (was := aside(engine)):
         try:
             save_aside(engine, nos)
         except OSError:
             if all_aside(nos) != all_aside(was):  # else the next call drops the messages that hold no go
                 raise
-    return [*filter(None, (log_end(engine, click) for click in ended))]
+    return [*filter(None, [*told, *(log_end(engine, click) for click in ended)])]
 
 
-def bring_back(engine: Engine, click: dict[str, Any]) -> None:
-    """Puts it back with the newest go on top. A click there stands alone. A typed go keeps the older ones under it, as no person may have typed that one."""
+def end_all(engine: Engine) -> list[str]:
+    """Ends each unused go, as a no or a newer go can be in the part of the list that can't be read."""
+    for path in (Path(engine.store.root) / GOES).glob("*.json"):
+        if not path.name.startswith("asked-"):
+            path.unlink(missing_ok=True)
+    save_aside(engine, {name: no | {"goes": []} for name, no in aside(engine).items()})
+    return ["Each unused go has ended, as workshop can't read its list of the goes that a no set aside. Tell the person."]
+
+
+def bring_back(engine: Engine, click: dict[str, Any]) -> str:
+    """Puts an older go back with the newest one on top. A click there stands alone. A typed go keeps the older ones under it, as no person may have typed that one. Returns what to say where it ends instead."""
     file = file_of(click["kind"], click["ref"])
-    there = read_state(engine.store, file)
-    found = versions(there) if in_time(engine, there) else []
-    top, *older = sorted([*found, *(go for go in versions(click) if go not in found)], key=lambda go: go["at"], reverse=True)
+    if (there := standing(engine, file)) is None:
+        return lost(click)
+    top, *older = sorted([*there, *(go for go in versions(click) if go not in there)], key=place, reverse=True)
     engine.store.write(file, top | ({"was": older} if older and top.get("source", "click") != "click" else {}))
+    return ""
 
 
-def put_under(engine: Engine, click: dict[str, Any]) -> None:
-    """bring_back() for the go of a failed command, where a newer one came in. A go that a no set aside stays aside. One under a go that can't be read ends, as that can be a change of mind."""
-    if click in all_aside(aside(engine)) or not read_state(engine.store, file_of(click["kind"], click["ref"])):
-        return
+def put_back(engine: Engine, click: dict[str, Any], unlocked: OSError | None) -> str:
+    """bring_back() for the go of a failed command. One that a no set aside stays aside. Returns what to say where it ends, as the error of the command is the one to raise."""
+    file = file_of(click["kind"], click["ref"])
+    used, said = Path(engine.store.root) / used_name(file), ""
     try:
-        bring_back(engine, click)
-    except OSError as failed:  # the error of the command is the one to raise
-        print(f"workshop: The go for `{hide(line_of(click))}` has ended, as workshop can't put it back: {failed!r}. Tell the person.", file=sys.stderr)
+        if unlocked:
+            said = lost(click, f"can't lock its saved goes: {unlocked!r}")
+        elif click not in all_aside(aside(engine)):
+            if standing(engine, file) == []:
+                os.rename(used, used.with_name(Path(file).name))  # a full disk takes this, and no write
+                return ""
+            said = bring_back(engine, click)
+    except OSError as failed:
+        said = lost(click, f"can't put it back: {failed!r}")
+    used.unlink(missing_ok=True)
+    return said
+
+
+def lost(click: dict[str, Any], why: str = "can't tell whether a newer one came after it") -> str:
+    return f"The go for `{hide(line_of(click))}` has ended, as workshop {why}. Tell the person."
+
+
+def unlisted(engine: Engine) -> bool:
+    """Whether a part of the list of goes set aside can't be read."""
+    nos = read_there(engine, ASIDE)
+    return nos is not None and not (nos and all(asks.sound(no, NO) and all(map(whole, no["goes"])) for no in nos.values()))
+
+
+def standing(engine: Engine, file: str) -> list[dict[str, Any]] | None:
+    """The one test before an older go comes back: each go in this file, the newest first. An empty list proves that none stands over it. None is no proof, and the older go ends: typed_go.md, "When an older go comes back"."""
+    there = read_there(engine, file)
+    return [] if there is None else whole(there)
+
+
+def read_there(engine: Engine, file: str) -> dict[str, Any] | None:
+    """A state file, empty where it can't be read. None where there is no such file."""
+    try:
+        (Path(engine.store.root) / file).lstat()
+        found = engine.store.read(file)
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError):
+        return {}
+    return found if isinstance(found, dict) else {}
+
+
+def place(click: dict[str, Any]) -> tuple[float, ...]:
+    """Where a go comes among those on its item. The clock can step back, so it settles this only between goes of an older version, which have no number."""
+    return click.get("nth", 0), click["at"]
+
+
+def next_nth(engine: Engine, kind: str, ref: str) -> int:
+    """The number of a new go: one above each that workshop knows on this item."""
+    file = file_of(kind, ref)
+    known = [read_there(engine, file) or {}, read_there(engine, used_name(file)) or {}, *(go for go in all_aside(aside(engine)) if (go["kind"], go["ref"]) == (kind, ref))]
+    return 1 + max((go.get("nth", 0) for click in known for go in versions(click) if sound(go)), default=0)
+
+
+def whole(click: object) -> list[dict[str, Any]] | None:
+    """A saved go, then each older one it took the place of. None where any part can't be read, as that part can be the newer one."""
+    if not sound(click) or not isinstance(older := click.get("was", []), list):
+        return None
+    return [{key: value for key, value in click.items() if key != "was"}, *older] if all(map(sound, older)) else None
 
 
 def versions(click: dict[str, Any]) -> list[dict[str, Any]]:
-    """A saved go, then each older one it took the place of."""
-    older = click.get("was")
-    top = {key: value for key, value in click.items() if key != "was"}
-    return [top, *(go for go in older if asks.sound(go, CLICK | {"at": (int, float)}))] if isinstance(older, list) else [click]
+    """What whole() gives, or the top one alone."""
+    return whole(click) or [{key: value for key, value in click.items() if key != "was"}]
 
 
 def counts(engine: Engine, click: dict[str, Any]) -> dict[str, Any]:
@@ -808,7 +886,8 @@ def using(engine: Engine, clicks: list[dict[str, Any]]) -> Iterator[None]:
 
     try:
         with goes_lock(engine):
-            faults = settle_locked(engine)  # a no can come between the look at the go and here
+            for fault in settle_locked(engine):  # a no can come between the look at the go and here
+                print(f"workshop: {fault}", file=sys.stderr)
             for click in clicks:
                 path, used = folder / file_of(click["kind"], click["ref"]), used_of(engine, click["kind"], click["ref"])
                 gone = f"The click on {click['ref']} was used already or taken back. Open the box again."
@@ -819,29 +898,24 @@ def using(engine: Engine, clicks: list[dict[str, Any]]) -> Iterator[None]:
                     os.rename(path, used)
                 except FileNotFoundError:
                     raise ToolError(gone) from None
-                moved.append((path, used, there))
-        for fault in faults:
-            print(f"workshop: {fault}", file=sys.stderr)
+                moved.append((used, there))
         yield
     except Exception:
         with tried_lock(engine) as unlocked:
-            for path, used, there in moved:
-                if not ours(used, there):  # the person took it back meanwhile, or another command has a newer one
-                    continue
-                with suppress(FileNotFoundError):
-                    if not (unlocked or path.exists()):
-                        os.rename(used, path)
-                        continue
-                    if not unlocked:
-                        put_under(engine, there)
-                    used.unlink()
+            for used, there in moved:
+                if ours(used, there):
+                    fault = put_back(engine, there, unlocked)
+                else:  # the person took it back meanwhile, another command has a newer one, or the file broke
+                    fault = lost(there) if standing(engine, f"{GOES}/{used.name}") is None else ""
+                if fault:
+                    print(f"workshop: {fault}", file=sys.stderr)
         for fault in settled(engine):  # a no that came during the act holds it again
             print(f"workshop: {fault}", file=sys.stderr)
         raise
     with tried_lock(engine):
-        for fault in drop_aside(engine, {(there["kind"], there["ref"]): there["at"] for _, _, there in moved}):  # an older go never comes back, and a newer one still can
+        for fault in drop_aside(engine, {(there["kind"], there["ref"]): place(there) for _, there in moved}):  # an older go never comes back, and a newer one still can
             print(f"workshop: {fault}", file=sys.stderr)
-    for click, (_, used, there) in zip(clicks, moved):
+    for click, (used, there) in zip(clicks, moved):
         log_go(engine, "used", click)
         if ours(used, there):
             used.unlink(missing_ok=True)

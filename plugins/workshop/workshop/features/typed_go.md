@@ -82,7 +82,7 @@ Workshop ends those goes before it looks for used ones. Where that look fails, t
 
 With no unused go, `wait 5 minutes` often gets no reply. It gets one where decision 5 waits at a gate. It gets one too where a go on its run, work item or PR was used.
 
-- `no 42` ends a go given as `approve #12` too, where both are the same gate. It works after the decision got a new number.
+- `no 42` ends a go given as `approve #12` too, where both are the same gate. It works after the decision got a new number. It ends the older goes on that gate too.
 - Words in a marked paste don't count. Nor do words in the change after `send back`, in a link or in a name such as `my-app/no-cache`.
 - An option of a gate can hold such a word, as in `#12 do not split it`. That still picks the option, where the message holds that option alone. `42 do not split it` picks it too, and ends every unused go first.
 - A go that was used already stays used. The reply says so where you name its item or its decision.
@@ -94,7 +94,7 @@ A no counts only when you send it. A schedule, a task notice or another session 
 The transcript doesn't have the message yet while the hook runs. The hook takes the goes back at once, and no command can use one. At the next command, message or tick, workshop reads who sent it:
 
 - You did: the goes have ended, and the log gets its `taken back` line.
-- A schedule, a task notice or another session did: the goes count again.
+- A schedule, a task notice or another session did: the goes count again, unless [a newer one](#when-an-older-go-comes-back) takes their place.
 - The transcript doesn't have it yet: the go can't be used yet. The Principal can run its command again in a minute.
 - The transcript doesn't say who did: the goes have ended. A line can have no mark, or one workshop doesn't know. Claude Code can join it to another message. The transcript can also be missing or broken.
 
@@ -112,6 +112,22 @@ You and a schedule can both send `stop`. Workshop has to know which line in the 
 Until workshop finds that line, no command can use your go. The goes that a `stop` took back stay blocked too. Workshop drops a message with no line after a day. Each go it set aside ends then. You can type the go again.
 
 A line with no turn can be of any message. Workshop then waits until each message with those words has one.
+
+### When an older go comes back
+
+You type `approve #1`. A schedule sends `wait with #1`, so workshop holds that go. You then type `send back #1: split it`.
+
+Workshop later finds that no person sent the `wait`. It keeps your `approve` as the older go, and `send back` is the one that counts. Your `approve` counts again only if no person sent the `send back`.
+
+Workshop numbers the goes on an item in the order they came. It doesn't sort them by time, as the clock can step back.
+
+Before an older go comes back, workshop checks for a newer one. Where it can't tell, the older go ends:
+
+- Workshop can't read a newer go on that item, or a part of it. You can have changed your mind there.
+- A command is using a newer go, and workshop can't read that one.
+- Workshop can't read its list of held goes, or a part of it. You can have said no there. Every unused go ends then.
+
+A command can fail while workshop can't lock or save its goes. Its go ends then. Type the go again in each of these cases. The command or the reply says which go ended. The tick sends you a notice.
 
 ### A no in a change
 

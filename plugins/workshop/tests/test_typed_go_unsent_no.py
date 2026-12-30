@@ -236,7 +236,7 @@ class WhoSentIt(Prompts):
                 self.type("queue #7")
                 [path] = self.files()
                 now = json.loads(path.read_text(encoding="utf-8"))
-                self.assertEqual(now.keys(), old.keys() | {"turn"})
+                self.assertEqual(now.keys(), old.keys() | {"turn", "nth"})
                 path.write_text(json.dumps(old | {"title": now["title"], "rated": now["rated"]}), encoding="utf-8")
                 if line:
                     self.sends("wait with #7", line)

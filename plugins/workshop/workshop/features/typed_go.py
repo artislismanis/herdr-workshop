@@ -2,7 +2,6 @@
 
 import hashlib
 import json
-import math
 import os
 import re
 import sys
@@ -428,8 +427,9 @@ def keep(engine: Engine, event: dict[str, Any], text: str, file: str, click: dic
             print(f"workshop: {fault}", file=sys.stderr)
         was = question_guard.in_place(engine, click["kind"], click["ref"])
         if was.get("go") != go or not click.items() <= was.items():
-            older = [one for one in question_guard.versions(was) if one and one.get("go") != go]  # they count again where no person typed this one
-            engine.store.write(file, click | {"at": engine.clock(), "question": "", "source": TYPED, "go": go, "text": hide(text), "transcript": str(path), "start": start, "turn": str(event.get("prompt_id") or "")} | ({"was": older} if older else {}))
+            under = question_guard.versions(question_guard.counts(engine, read_state(engine.store, file)))
+            older = [one for one in under if question_guard.sound(one) and engine.clock() - one["at"] < question_guard.LASTS and one.get("go") != go]  # they count again where no person typed this one
+            engine.store.write(file, click | {"at": engine.clock(), "nth": question_guard.next_nth(engine, click["kind"], click["ref"]), "question": "", "source": TYPED, "go": go, "text": hide(text), "transcript": str(path), "start": start, "turn": str(event.get("prompt_id") or "")} | ({"was": older} if older else {}))
     line = f"Run `{question_guard.line_of(click)}` now."
     if "decision" in click:  # the title goes last, as anyone can write it
         risk = f" Its risk is {hide(question_guard.risk_in(click))}." if click["kind"] == "gate" else ""
@@ -493,7 +493,7 @@ def saved_goes(engine: Engine) -> Saved:
         return Saved([], [f"Each saved go can still count, as workshop can't list them: {failed!r}. Don't run the command of any, and tell the person."], True)
     clicks, faults, hidden = [], [], False
     for file in files:
-        if asks.sound(click := read_state(engine.store, f"{question_guard.GOES}/{file.name}"), question_guard.CLICK):
+        if question_guard.whole(click := read_state(engine.store, f"{question_guard.GOES}/{file.name}")):
             clicks.append(click)
             continue
         try:
@@ -546,13 +546,14 @@ def end_named(now: Now, backs: list[Go], every: bool, name: str, no: dict[str, A
             every = True
             said.append(f"Workshop can't tell which goes the message names, as the list of decisions can't be read: {failed!r}. It takes back every unused go.")
     each = [] if every else named_by(now, clicks, backs)
-    ours = [click for click in clicks if every or any(its_go(now, one, click) for one in each)]
+    items = {(click["kind"], click["ref"]) for click in clicks if every or any(its_go(now, one, click) for one in each)}
+    ours = [click for click in clicks if (click["kind"], click["ref"]) in items]  # each go of an item, or an older one can come back alone
     if not unsaved and len(ours) < len(clicks):
         with suppress(OSError):  # then every go stays aside, which is safe
             question_guard.save_aside(now.engine, question_guard.aside(now.engine) | {name: no | {"goes": ours}})
     ends = [Ended(click, True) if click in before and not unsaved else end(now.engine, click) for click in ours]
     if unsaved:  # so they end now, whoever typed it
-        faults = question_guard.drop_aside(now.engine, {(click["kind"], click["ref"]): math.inf for click in ours if click in before})
+        faults = question_guard.drop_aside(now.engine, {(click["kind"], click["ref"]): question_guard.EACH for click in ours if click in before})
         left = question_guard.all_aside(question_guard.aside(now.engine))
         ends = [one._replace(back=one.click not in left, fault=" ".join(faults) if one.click in left else "") if one.click in before and not one.fault else one for one in ends]
         said += [] if any(one.fault for one in ends) else faults
@@ -697,9 +698,10 @@ def changed(engine: Engine, cfg: dict[str, Any], name: str, url: str, go: dict[s
 
 
 def tick_ended(engine: Engine, cfg: dict[str, Any]) -> None:
-    """Logs a no of the person where no message or command came after it."""
+    """Logs a no of the person where no message or command came after it. A go that ends here gets a notice, as no reply can say so."""
     for fault in question_guard.settle_aside(engine):
         print(f"workshop: {fault}", file=sys.stderr)
+        engine.tools.notify("Workshop: look at a go you gave", fault.removesuffix(" Tell the person."))
 
 
 COMMANDS = {"typed-go": Command("typed-go", 0, command, reads=True)}
