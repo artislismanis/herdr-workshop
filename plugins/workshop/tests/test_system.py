@@ -29,6 +29,12 @@ class Machine(unittest.TestCase):
             (self.proc / pid / "comm").write_text(name + "\n")
         self.assertEqual(agents_open(self.proc), 2)
 
+    def test_a_name_cut_inside_a_letter_stops_no_count(self):
+        for pid, name in (("1", b"claude"), ("2", ("é" * 8).encode()[:15])):
+            (self.proc / pid).mkdir()
+            (self.proc / pid / "comm").write_bytes(name + b"\n")
+        self.assertEqual(agents_open(self.proc), 1)
+
     def test_cpu_is_the_share_busy_since_the_last_reading(self):
         self.write(100, 100)
         self.assertEqual(self.meter.read()["cpu"], 0)
