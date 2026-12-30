@@ -1155,6 +1155,9 @@ class Interventions:
                     self._new_turn(run, agent, step["answered"])
                     step.pop("answered")
                     run.started_at = self.clock()
+                    if run.prompt_owed:  # herdr gave no answer at its second try, which the next tick makes
+                        self.save(run)
+                        return run
             except Unanswered:  # no answer isn't a failure: the step starts again once herdr answers
                 if keep:
                     raise

@@ -5,10 +5,11 @@ import random
 import unittest
 
 from fakes import Case, to_draft
-from workshop.shell import ToolError
+from workshop.shell import ToolError, Unanswered
 
 AGENT = "ws-fd420d-de-1"
 STALL = 'herdr agent failed: {"error":{"code":"agent_prompt_stalled","message":"no work seen"}}'
+DOWN = 'herdr agent failed: {"error":{"code":"server_not_running","message":"no herdr server is running"}}'
 ASK = "Ask: Which way?\nWhy now: It blocks the build.\nOption 1: Left. Short.\nRecommendation: 1, as it is short.\n"
 
 
@@ -40,7 +41,13 @@ class Stalled(Case):
                 self.tools.unanswered.add(name)
             if how == "dies":
                 self.dying = name
-            raise ToolError(STALL)
+            if how == "killed":
+                raise Died
+            if how == "unanswered":
+                raise Unanswered("Can't tell")
+            if how == "unsure":
+                self.tools.statuses[name] = "unknown"
+            raise ToolError({"down": DOWN, "hung": "herdr agent ran past 600 seconds"}.get(how, STALL))
 
         self.tools.prompt = prompt
         looks, self.dying = self.tools.agent_status, ""
@@ -107,6 +114,53 @@ class Stalled(Case):
         run = self.engine.advance(run)
         self.assertEqual((run.stands, run.prompt_owed, len(self.tried), run.started_at, self.tools.started), ("working", [], 2, self.now, [AGENT]), run.reason)
 
+    def test_no_answer_to_the_second_try_itself_is_no_second_stall_and_ends_the_tick(self):
+        for how in ("unanswered", "down", "hung"):
+            for after, stands in (("ok", "working"), ("stall", "stop")):
+                with self.subTest(how=how, after=after):
+                    self.setUp()
+                    self.plan = ["stall", how, how, after]
+                    run = self.start()
+                    for tries in (2, 3):
+                        self.assertEqual((run.stands, run.phase, len(self.tried), len(self.retried())), ("working", "prompted", tries, 1), run.reason)
+                        run = self.engine.advance(run)
+                    self.assertEqual((run.stands, len(self.tried), self.tools.started), (stands, 4, [AGENT]), run.reason)
+
+    def test_an_answer_whose_second_try_gets_none_waits_for_the_next_tick(self):
+        run = self.start()
+        self.engine._ask_file(run).write_text(ASK, encoding="utf-8")
+        self.tools.statuses[AGENT] = "idle"
+        run = self.engine.advance(run)
+        self.plan, before = ["stall", "down"], len(self.tried)
+        run = self.engine.answer(run, "Go left.")
+        self.assertEqual((run.stands, len(self.tried) - before), ("working", 2), run.reason)
+        run = self.engine.advance(run)
+        self.assertEqual((run.stands, len(self.tried) - before, run.prompt_owed), ("working", 3, []), run.reason)
+        self.assertIn("Go left.", self.tools.prompts[-1][1])
+
+    def test_an_agent_herdr_cannot_tell_the_state_of_is_asked_after_again(self):
+        for later, tries in (("idle", 2), ("working", 1)):
+            with self.subTest(later=later):
+                self.setUp()
+                self.plan = ["unsure"]
+                run = self.engine.advance(self.start())
+                self.assertEqual((run.stands, len(self.tried), len(run.prompt_owed)), ("working", 1, 4), run.reason)
+                self.tools.statuses[AGENT] = later
+                run = self.engine.advance(run)
+                self.assertEqual((run.stands, len(self.tried), run.prompt_owed), ("working", tries, []), run.reason)
+
+    def test_an_agent_whose_state_stays_unknown_meets_the_deadline(self):
+        self.plan = ["unsure"]
+        run = self.engine.advance(self.start())
+        self.now += 24 * 3600
+        run = self.engine.advance(run)
+        self.assertEqual((run.stands, run.reason_word, len(self.tried)), ("stop", "deadline", 1), run.reason)
+
+    def test_a_late_first_try_that_has_finished_is_not_sent_again(self):
+        self.plan = ["unsure"]
+        run = self.finish_agent(self.start(), AGENT, "tasks", "VERDICT: READY\n")
+        self.assertEqual((run.current["id"], self.tried.count(self.tried[0])), ("build", 1), run.reason)
+
     def test_a_later_message_takes_the_place_of_one_still_owed(self):
         self.plan = ["silent"]
         run = self.start()
@@ -115,14 +169,18 @@ class Stalled(Case):
         self.assertEqual((run.prompt_owed, self.tried[-1]), ([], (AGENT, "Carry on.")))
 
     def test_a_tick_that_dies_leaves_one_try_at_the_same_agent(self):
-        self.plan = ["dies"]
-        with self.assertRaises(Died):
-            self.start()
-        self.engine = self.fresh_engine()
-        self.plan = ["stall"]
-        run = self.engine.advance(self.engine.store.peek("repo", "DE-1"))
-        run = self.engine.advance(run)
-        self.assertEqual((run.stands, run.reason, len(self.tried), self.tools.started), ("stop", f"tasks failed: {STALL}", 2, [AGENT]))
+        for plan in (["dies"], ["stall", "killed"]):  # before the second try, and in it
+            with self.subTest(plan=plan):
+                self.setUp()
+                before = len(plan)
+                self.plan = plan
+                with self.assertRaises(Died):
+                    self.start()
+                self.engine = self.fresh_engine()
+                self.plan = ["stall"]
+                run = self.engine.advance(self.engine.store.peek("repo", "DE-1"))
+                run = self.engine.advance(run)
+                self.assertEqual((run.stands, run.reason, len(self.tried), self.tools.started), ("stop", f"tasks failed: {STALL}", before + 1, [AGENT]))
 
     def test_a_second_check_stops_at_once(self):
         run = self.start()
@@ -155,7 +213,7 @@ class Stalled(Case):
         for case in range(60):
             with self.subTest(case=case):
                 self.setUp()
-                self.plan = [chosen.choice(["ok", "ok", "stall", "stall", "late", "silent"]) for _ in range(12)]
+                self.plan = [chosen.choice(["ok", "ok", "stall", "stall", "late", "silent", "down", "unsure"]) for _ in range(12)]
                 run = self.start()
                 for _ in range(10):
                     self.tools.unanswered.clear()

@@ -31,7 +31,7 @@ from .tools import HUNG, PREFLIGHT_SECONDS, RunFolder, denied_label, launch_prof
 SECURITY_NOTE = re.compile(r"[\W_]*(unconfirmed[\W_]+)?security(?![^\W_])", re.IGNORECASE)
 LEFT_OUT = "left out here. The report of the"
 BLOCKED_AT_TRUST = "is blocked at Claude Code's trust prompt, so it can't start."
-AT_WORK = ("working", "blocked", "unknown")  # none of these proves a turn has ended
+NO_ANSWER = re.compile(r"\bserver_not_running\b|^herdr agent ran past ")  # what `run` says where herdr itself gave none
 
 
 
@@ -445,9 +445,12 @@ class Steps:
                 self._prompt_agent(run, step)
             return
         if run.prompt_owed[:1] == [step["id"]]:  # herdr gave no answer at its second try, or that tick died
-            if self._send_owed(run):
-                run.started_at = self.clock()
-            return
+            if run.prompt_owed[3] != "prompted" and not run.independent and (self._reported(run, step) or self._asks(run)):
+                run.prompt_owed = []  # the first try landed late, and its turn has ended
+            elif self.tools.agent_status(run.prompt_owed[1]) != "unknown":  # one still unknown meets the deadline below
+                if self._send_again(run):
+                    run.started_at = self.clock()
+                return
         if plan_clash.holds(self, run, step):
             return
         agent = run.step_agent or run.agent
@@ -762,14 +765,15 @@ class Steps:
                 run.cut_report = ""
             if kept := self._set_unfinished_aside(run, step, cut) or self._keep_earlier(report):
                 text = f"{text}\n\nWorkshop set your report aside as `{kept}`. Write `{report}` again in full, whatever is asked above."
-        self._send_prompt(run, agent, text, send or self.tools.prompt)
+        if silent := self._send_prompt(run, agent, text, send or self.tools.prompt):
+            self.store.event(run, "unanswered", step=run.current["id"], reason=str(silent))
 
-    def _send_prompt(self, run: Run, agent: str, text: str, send: Callable[[str, str], None], if_it_fails: str = "prompted") -> None:
-        """A message herdr says stalled gets one more try, once in each step of a run. `if_it_fails` is the phase a second stall leaves: docs/reference/operator.md, "What it keeps, and what it proposes"."""
+    def _send_prompt(self, run: Run, agent: str, text: str, send: Callable[[str, str], None], if_it_fails: str = "prompted") -> Unanswered | None:
+        """A message herdr says stalled gets one more try, once in each step of a run. Returns the error where herdr gave no answer to that try, which the next tick makes. `if_it_fails` is the phase a second stall leaves: docs/reference/operator.md, "What it keeps, and what it proposes"."""
         run.prompt_owed = []  # this message takes the place of one still owed
         try:
             send(agent, text)
-            return
+            return None
         except ToolError as failed:
             step = run.current
             if run.check_of or run.ruled.get(f"{step['id']}:{rules.STALLED}") or not re.search(r"\bagent_prompt_stalled\b", str(failed)):
@@ -781,14 +785,18 @@ class Steps:
         run.prompt_owed = [step["id"], agent, text, if_it_fails]
         self.save(run)  # so a tick that dies here leaves one try, at this agent
         try:
-            self._send_owed(run)
+            self._send_again(run)
         except Unanswered as silent:
-            self.store.event(run, "unanswered", step=step["id"], reason=str(silent))
+            return silent
+        return None
 
-    def _send_owed(self, run: Run) -> bool:
+    def _send_again(self, run: Run) -> bool:
         """The second try at a stalled prompt, and whether it went. None goes to an agent at work, as the first can land late. No answer from herdr leaves it owed."""
         _, agent, text, phase = run.prompt_owed
-        send = self.tools.agent_status(agent) not in AT_WORK
+        status = self.tools.agent_status(agent)
+        if status == "unknown":
+            raise Unanswered(f"herdr can't tell what agent {agent} is doing.")
+        send = status not in ("working", "blocked")
         if send:
             if run.independent:  # or a reviewer's report planted since the first try would count
                 run.noted_report = ""
@@ -797,7 +805,9 @@ class Steps:
                 self.tools.prompt(agent, text)
             except Unanswered:
                 raise
-            except ToolError:
+            except ToolError as failed:
+                if NO_ANSWER.search(str(failed)):
+                    raise Unanswered(str(failed)) from failed
                 run.prompt_owed, run.phase = [], phase
                 raise
         run.prompt_owed = []
@@ -1250,12 +1260,12 @@ class Steps:
         if run.step_began[:1] != [step["id"]]:
             run.step_began = [step["id"], self.clock()]
         looked_at = step.get("read_only") and not step.get("interactive")
+        run.prompt_owed = []  # this message takes the place of one still owed
         if looked_at:  # saved as sent, since it can arrive though this tick dies or herdr gives no answer: docs/reference/operator.md, "Changes left by a read-only step"
             run.phase, run.started_at = "prompted", self.clock()
             self.save(run)
-        run.prompt_owed = []  # this message takes the place of one still owed
         try:
-            self._send_prompt(run, agent, f"{skill} Then read `{sent}` and follow it." if skill else f"Read `{sent}` and follow it.", self.tools.prompt, "unsent" if looked_at else "")
+            silent = self._send_prompt(run, agent, f"{skill} Then read `{sent}` and follow it." if skill else f"Read `{sent}` and follow it.", self.tools.prompt, "unsent" if looked_at else "")
         except STOPS as failed:
             if looked_at and not isinstance(failed, Unanswered):
                 run.phase = "unsent"
@@ -1272,6 +1282,9 @@ class Steps:
         self.store.event(run, "step", step=step["id"], state="running", usage=self.throttle.snapshot())
         for name, module in features.having("prompted").items():
             self._feature_hook(run, name, "prompted", partial(module.prompted, self, run, step))
+        if silent:  # raised once all is saved, so this tick doesn't ask again
+            self.save(run)
+            raise silent
 
     def _clear_for_writer(self, run: Run) -> None:
         files = self.store.files(run)
