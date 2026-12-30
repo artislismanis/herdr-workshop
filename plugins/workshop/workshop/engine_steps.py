@@ -790,6 +790,9 @@ class Steps:
         _, agent, text, phase = run.prompt_owed
         send = self.tools.agent_status(agent) not in AT_WORK
         if send:
+            if run.independent:  # or a reviewer's report planted since the first try would count
+                run.noted_report = ""
+                self._keep_earlier(self._report(run, run.pipeline["steps"][-1]))
             try:
                 self.tools.prompt(agent, text)
             except Unanswered:

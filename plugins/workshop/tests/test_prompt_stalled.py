@@ -23,19 +23,19 @@ class Stalled(Case):
 
     def begin(self):
         """Each send takes the next of `plan`, and goes through where it has none."""
-        self.plan, self.tried, self.landed_late, self.sent_twice = [], [], set(), []
+        self.plan, self.tried, self.came_late, self.sent_twice = [], [], set(), []
         real = self.tools.prompt
 
         def prompt(name, text):
             self.tried.append((name, text))
-            if (name, text) in self.landed_late and self.tools.statuses[name] == "working":
+            if (name, text) in self.came_late and self.tools.statuses[name] == "working":
                 self.sent_twice.append((name, text))
             how = self.plan.pop(0) if self.plan else "ok"
             if how == "ok":
                 return real(name, text)
             if how == "late":
                 self.tools.statuses[name] = "working"
-                self.landed_late.add((name, text))
+                self.came_late.add((name, text))
             if how == "silent":
                 self.tools.unanswered.add(name)
             if how == "dies":

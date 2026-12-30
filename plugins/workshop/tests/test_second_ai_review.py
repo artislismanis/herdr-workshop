@@ -379,8 +379,8 @@ class Review(Case):
                         senders.add(where)
         self.assertEqual(readers, {"engine_reviews._finish_independent", "engine_reviews._finish_check", "engine_reviews.end_if_merged", "tick.start_reviews"})
         self.assertEqual(named, set())  # the path comes from the step, so no code builds its own
-        # A new turn sets the report aside, as `_prompt_agent` does itself. A your-review is the builder's.
-        self.assertEqual(senders, {"engine_steps._new_turn", "engine_steps._prompt_agent", "engine_steps._brief_lead"})
+        # A new turn sets the report aside, as `_prompt_agent` and a second try do themselves. A your-review is the builder's.
+        self.assertEqual(senders, {"engine_steps._new_turn", "engine_steps._prompt_agent", "engine_steps._brief_lead", "engine_steps._send_owed"})
 
         opened, real = set(), io.open
 
