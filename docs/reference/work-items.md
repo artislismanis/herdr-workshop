@@ -125,6 +125,10 @@ The same poll saves your open PRs, PRs you're asked to review or have reviewed, 
 | `re-review`: it's been addressed | Yours, fixed, where `a` asks. Theirs, when they ask you | Yours, once requested |
 | `approved`: ready to merge | Yours | Theirs, once you approved |
 
-Some of your PRs have nothing left but your merge. Such a PR is `ready to merge`, under Needs you. It is out of draft and its checks passed. Nobody is asked to review it. Its base asks for no approval. No requested changes, open thread or new review comment waits on you. In a stack, the base is the branch under the stack. A PR with no checks stays under With people. So does one where workshop can't read the approval rule. Only an admin can read that rule in full under classic branch protection.
+Some of your PRs have nothing left but your merge. Such a PR is `ready to merge`, under Needs you. It is out of draft and its checks passed. Nobody is asked to review it. Its base asks for no approval. No requested changes, open thread or new review comment waits on you. In a stack, the base is the branch under the stack. A PR with no checks stays under With people. So does one where workshop can't read the approval rule.
+
+Only an admin can read the approval rule of classic branch protection. A PR with no open PR below it needs no admin right. The rulesets and the review status on the PR are enough there.
+
+Higher in a stack, that status follows the rules for the layer below. Classic protection under the stack then calls for an admin right. Without one, the PR stays under With people.
 
 `merged` shows under Done lately. A push to someone's PR stays with them until they ask again, since it may be work in progress. Bots' reviews don't count.

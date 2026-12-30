@@ -11,7 +11,7 @@ from .engine import STOPS, Engine, Stop, ci_state
 from .engine_base import UPDATES, pr_key
 from .launch import acts_of, prepare_source
 from .pipeline import RISKS, SIZES
-from .prs import review_base
+from .prs import review_base, review_needed
 from .shell import Offline, ToolError, passes
 from .store import Run
 
@@ -164,9 +164,10 @@ def not_ready(engine: Engine, url: str, admin: bool, drafts: bool = False) -> st
         return ""
     if any(states[layer]["reviewDecision"] for layer in missing):
         return f"{missing[0]} isn't approved"
-    base = review_base(engine.tools, url, states[url]["baseRefName"], len(states) > 1)
+    stacked = len(states) > 1
+    base = review_base(engine.tools, url, states[url]["baseRefName"], stacked)
     try:
-        return f"{missing[0]} isn't approved" if engine.tools.review_asked(url, base) else ""
+        return f"{missing[0]} isn't approved" if review_needed(engine.tools, url, base, stacked) else ""
     except Offline:
         raise
     except STOPS as failed:

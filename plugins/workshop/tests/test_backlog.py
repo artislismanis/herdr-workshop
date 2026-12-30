@@ -108,7 +108,7 @@ class Poll(unittest.TestCase):
 
     def test_saves_your_unreviewed_green_pr_as_ready_to_merge(self):
         self.prs = [{"url": "u", "mine": True, "move": "others", "state": "awaiting review", "checks": "SUCCESS", "waiting_on": [], "decision": "", "base": "main"}]
-        tools = mock.Mock(**{"open_below.return_value": [], "review_asked.return_value": False})
+        tools = mock.Mock(**{"open_below.return_value": [], "rulesets_ask_review.return_value": False})
         with mock.patch("workshop.backlog.Tools", return_value=tools):
             (saved,) = self.poll()["prs"]["items"]
         self.assertEqual((saved["move"], saved["state"]), ("you", "ready to merge"))

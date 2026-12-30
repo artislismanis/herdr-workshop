@@ -779,6 +779,8 @@ class FakeTools:
             raise self.asks_review
         return self.asks_review
 
+    rulesets_ask_review = review_asked
+
     blocked = ()  # who asked for changes
 
     def blockers(self, url):

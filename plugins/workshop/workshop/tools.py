@@ -2102,14 +2102,18 @@ class Tools:
         classic = found["protection"]["required_status_checks"]["contexts"] if found["protected"] else []
         return [check["context"] for rule in rules if rule["type"] == "required_status_checks" for check in rule["parameters"]["required_status_checks"]] + scans + classic
 
+    def rulesets_ask_review(self, url: str, branch: str) -> bool:
+        """Whether a ruleset on the base asks for a review, which any login that reads the repo may see. Raises where it can't tell."""
+        owner, repo = url.rstrip("/").split("/")[-4:-2]
+        asks = [rule["parameters"] for rule in self._rules(f"repos/{owner}/{repo}", quote(branch, safe="")) if rule["type"] == "pull_request"]
+        return any(ask["required_approving_review_count"] or ask.get("require_code_owner_review") or ask.get("require_last_push_approval") or ask.get("required_reviewers") for ask in asks)
+
     def review_asked(self, url: str, branch: str) -> bool:
         """Whether the base's rules ask for a review. Raises where it can't tell, as required_checks does. Classic protection says so only to an admin."""
+        if self.rulesets_ask_review(url, branch):
+            return True
         owner, repo = url.rstrip("/").split("/")[-4:-2]
         path, name = f"repos/{owner}/{repo}", quote(branch, safe="")
-        rules = self._rules(path, name)
-        asks = [rule["parameters"] for rule in rules if rule["type"] == "pull_request"]
-        if any(ask["required_approving_review_count"] or ask.get("require_code_owner_review") or ask.get("require_last_push_approval") or ask.get("required_reviewers") for ask in asks):
-            return True
         found = run_json("gh", "api", f"{path}/branches/{name}")
         return bool(found["protected"] and found["protection"].get("enabled", True) and "required_pull_request_reviews" in run_json("gh", "api", f"{path}/branches/{name}/protection"))
 

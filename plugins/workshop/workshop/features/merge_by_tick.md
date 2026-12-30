@@ -252,6 +252,8 @@ A work item that finished since the last tick is under Merging by itself. That n
 
 Your go needs an approval where the base asks for one. It also needs one where workshop can't read the rule. Requested changes refuse your go as well. `merge = "admin"` skips the approval and the requested changes. In a stack, the base is the branch under the stack. [The PR list](../../../../docs/reference/work-items.md#prs) says when a PR with no approval shows under Needs you.
 
+A PR with no open PR below it needs no admin right for your go. Higher in a stack, classic protection under the stack calls for one. Without that right, your go needs an approval on each layer.
+
 You give a go with `M`, `workshop merge` or `merge-listed`. The tick may have a merge of the PR waiting. Your go then reads the head from GitHub first. The saved merge of the tick ends where you named that head, or named no commit. Your go then runs like any other. The rules on this page don't hold it.
 
 While [a trial](merge_together.md#while-a-trial-runs) runs in the repo, workshop saves your go. After the trial, your PR goes first in the next one or merges alone.

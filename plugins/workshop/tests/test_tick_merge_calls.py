@@ -17,17 +17,19 @@ from test_merge_by_tick import TOP, URL
 from workshop.engine_base import CANCELLED, CI_MINUTES, DROPPED, TICK_MERGES, TICK_MERGE_HELD, MERGING, VERDICTS
 from workshop.basewatch import LAG
 from workshop.features import asks
+from workshop.merge_reads import settled
 from workshop.merging import finish_merges
 from workshop.shell import Limited, Offline, ToolError
 from workshop.sources import GitHubSource, PrepareSource, WorkItem
 from workshop.tick import start_reviews
 from workshop.tools import Tools
+from workshop.without_me import not_ready
 from workshop.work_item_copy import save
 
 TICK_MERGE_LEFT, TICK_MERGE_READS = "landing-left.json", "landing-reads.json"
 FEW = 5
 REAL = (
-    "_warmed _rules _compare _stack _reviewed merged_as runs_on pr_state timeline author merge against_base behind files_between tested_base strict commit_sha branch_rules required_checks review_asked closes "
+    "_warmed _rules _compare _stack _reviewed merged_as runs_on pr_state timeline author merge against_base behind files_between tested_base strict commit_sha branch_rules required_checks review_asked rulesets_ask_review closes "
     "in_stack stack_base open_below open_stack stale_below open_threads checks checks_done commit_checks commit_done ignored_checks blockers tick_merge_look mark_ready mark_draft head_branch key_changes _sections_changed"
 ).split()
 
@@ -37,9 +39,10 @@ class GitHub:
 
     def __init__(self):
         self.calls, self.offline, self.merged, self.refused = [], False, [], ""
-        self.prs = {str(n): {"head": f"h{n}", "draft": True, "state": "OPEN", "checks": {"ci": "SUCCESS"}, "threads": 0, "events": [], "author": "me", "files": ["a.py"], "mergeable": "MERGEABLE", "body": "", "changes": False} for n in (9, 10)}
+        self.prs = {str(n): {"head": f"h{n}", "draft": True, "state": "OPEN", "checks": {"ci": "SUCCESS"}, "threads": 0, "events": [], "author": "me", "files": ["a.py"], "mergeable": "MERGEABLE", "body": "", "changes": False, "decision": None} for n in (9, 10)}
         self.issues = {str(n): {"labels": ["size-s", "risk-low"], "body": "Do it.", "comments": []} for n in (1, 2)}
         self.tip, self.base, self.required, self.stack = "b1", {"ci": "SUCCESS"}, ["ci"], []
+        self.rulesets, self.classic = [], False  # more rules on the base, and whether it has classic protection, which only an admin may read
         self.proven = False  # whether the files at the tip passed on the PR it came from
 
     def merged_from(self, sha):
@@ -58,7 +61,7 @@ class GitHub:
         pr = self.prs[number]
         found = {
             "state": pr["state"], "isDraft": pr["draft"], "mergeable": pr["mergeable"], "headRefOid": pr["head"], "commits": {"nodes": [{"commit": {"statusCheckRollup": self.rollup(pr["checks"])}}]},
-            "reviewDecision": None, "baseRefName": "main", "body": pr["body"], "author": {"login": pr["author"]}, "reviews": self.reviews(pr), "reviewThreads": {"nodes": [{"isResolved": False}] * pr["threads"]},
+            "reviewDecision": pr["decision"], "baseRefName": "main", "body": pr["body"], "author": {"login": pr["author"]}, "reviews": self.reviews(pr), "reviewThreads": {"nodes": [{"isResolved": False}] * pr["threads"]},
             "timelineItems": {"filteredCount": len(pr["events"])}, "baseRef": {"target": {"oid": self.tip, "statusCheckRollup": self.rollup(self.base)}},
         }
         issue = self.issues.get(item.rsplit("/", 1)[-1])
@@ -77,7 +80,7 @@ class GitHub:
     def view(self, number, fields):
         pr = self.prs[number]
         every = {
-            "state": pr["state"], "isDraft": pr["draft"], "reviewDecision": "", "headRefOid": pr["head"], "baseRefName": "main", "body": pr["body"], "mergeCommit": None, "mergedAt": None, "mergedBy": None, "latestReviews": [],
+            "state": pr["state"], "isDraft": pr["draft"], "reviewDecision": pr["decision"] or "", "headRefOid": pr["head"], "baseRefName": "main", "body": pr["body"], "mergeCommit": None, "mergedAt": None, "mergedBy": None, "latestReviews": [],
             "author": {"login": pr["author"]}, "mergeable": pr["mergeable"], "statusCheckRollup": self.rollup(pr["checks"])["contexts"]["nodes"], "potentialMergeCommit": None, "commits": [], "mergeStateStatus": "CLEAN",
             "headRefName": f"branch-{number}", "isCrossRepository": False,
         }
@@ -96,9 +99,11 @@ class GitHub:
             pr = next((pr for pr in self.prs.values() if pr["head"] == found[2]), {"files": []})
             return {"behind_by": 0, "base_commit": {"sha": self.tip}, "files": [{"filename": name} for name in pr["files"]]}
         if "/rules/branches/" in path:
-            return [{"type": "required_status_checks", "parameters": {"required_status_checks": [{"context": name} for name in self.required]}}]
+            return [{"type": "required_status_checks", "parameters": {"required_status_checks": [{"context": name} for name in self.required]}}, *self.rulesets]
+        if path.endswith("/protection"):
+            raise ToolError("HTTP 403")
         if "/branches/" in path:
-            return {"protected": False}
+            return {"protected": self.classic, "protection": {"enabled": True, "required_status_checks": {"contexts": []}}}
         if path.endswith("check-runs?per_page=100"):
             return {"check_runs": []}
         if path.endswith("status?per_page=100"):
@@ -386,6 +391,33 @@ class Calls(test_merge_by_tick.Lands):
         self.engine.store.write(TICK_MERGE_READS, {URL: {"look": saved[URL]["look"], "answers": {key: None for key in saved[URL]["answers"]}}})
         self.tick()
         self.assertEqual((self.said(), self.engine.store.read(TICK_MERGE_READS)), (first, saved))
+
+    def waits_for(self):
+        """What a merge with no override waits for, on one look of a new tick, and the requests that look made."""
+        self.engine.looks.clear()
+        self.hub.calls.clear()
+        return settled(self.engine, self.run_, lambda: not_ready(self.engine, URL, False)), len(self.hub.calls)
+
+    def test_a_review_asked_for_after_the_answers_were_saved_is_seen_on_the_next_tick(self):
+        asks = [{"type": "pull_request", "parameters": {"required_approving_review_count": 0, "require_code_owner_review": True}}]
+        for start in (lambda: self.hub.rulesets.extend(asks), lambda: self.pr(decision="REVIEW_REQUIRED")):
+            self.doCleanups()
+            self.setUp()
+            self.hub.classic = True
+            self.assertEqual(self.waits_for()[0], "")
+            why, calls = self.waits_for()
+            self.assertEqual(why, "")
+            self.assertLessEqual(calls, FEW)
+            start()
+            self.assertEqual(self.waits_for()[0], f"{URL} isn't approved")
+
+    def test_answers_saved_under_the_old_read_lead_to_a_fresh_one(self):
+        self.hub.classic = True
+        self.waits_for()
+        path, saved = self.engine.store.root / TICK_MERGE_READS, self.engine.store.read(TICK_MERGE_READS)
+        self.assertIn("rulesets_ask_review", path.read_text())
+        path.write_text(path.read_text().replace("rulesets_ask_review", "review_asked"))
+        self.assertEqual((self.waits_for()[0], self.engine.store.read(TICK_MERGE_READS)), ("", saved))
 
     def test_a_changed_saved_answer_merges_nothing(self):
         self.pr(checks={"ci": "PENDING"})
