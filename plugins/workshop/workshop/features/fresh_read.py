@@ -17,6 +17,7 @@ from ..review import read_agent_file, stat_of
 from ..shell import ToolError
 from ..store import Run
 from ..tools import UsageLimit, claude_reply, launch_profile, reviewer_settings
+from . import principal_wait
 from .asks import Found, plain
 from .design_note import FINDING_TESTS_REPORT, _reports
 
@@ -201,7 +202,7 @@ def _collect(engine: Engine, run: Run) -> None:
 
 
 def _finish(engine: Engine, run: Run, why: str, reply: dict[str, Any] | None = None) -> None:
-    """Keeps what the reader said and stops the run, with a notice where no Principal is there to pick. `why` says what went wrong."""
+    """Keeps what the reader said and stops the run, with a notice unless the Principal is at work to pick. `why` says what went wrong."""
     text = str(reply["result"] or "").strip() if reply else ""
     said = {found.lower() for found in ADVICE.findall(text)}
     advice = said.pop() if len(said) == 1 else ""
@@ -219,7 +220,7 @@ def _finish(engine: Engine, run: Run, why: str, reply: dict[str, Any] | None = N
     engine._stop_run(run, said_so + kept, "fresh-read", word="fresh-read")
     run.wake_at, run.blocked_at = 0.0, 0.0
     run.fresh_read["owner"] = _owner(engine, run)
-    if not with_principal(run):
+    if not (with_principal(run) and principal_wait.at_work(engine)):
         engine._notify(run, "needs you", f"Workshop stopped: {spoken(run.said_outside) or run.reason}")
 
 

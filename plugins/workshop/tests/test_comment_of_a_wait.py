@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from fakes import Case  # noqa: E402
 from workshop import owners  # noqa: E402
 from workshop.engine import Engine  # noqa: E402
+from workshop.features import principal_wait  # noqa: E402
 
 CODES = ("question", "denied", "broken", "rounds", "conflict", "failed")
 QUESTION = "Ask: Should tests/test_lock.py::test_locks pass?\nWhy now: It fails.\nOption 1: Yes.\nRecommendation: 1, it is right."
@@ -24,7 +25,7 @@ class Comments(Case):
         folder.mkdir()
         run.hidden_entries = [{"line": 1, "files": ["tests/test_lock.py"], "test": "tests/test_lock.py::test_locks"}]
         before, noted = len(self.source.reports), len(self.tools.notes)
-        with mock.patch.object(owners, "principal_live", return_value=live), mock.patch.object(Engine, "_outward", return_value=outward):
+        with mock.patch.object(owners, "principal_live", return_value=live), mock.patch.object(principal_wait, "at_work", return_value=True), mock.patch.object(Engine, "_outward", return_value=outward):
             self.engine._wait(run, QUESTION, code)
         return " ".join(map(str, self.source.reports[before:])), self.tools.notes[noted:]
 
