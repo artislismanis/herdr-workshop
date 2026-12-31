@@ -15,7 +15,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from workshop import tick  # noqa: E402
 from workshop.engine_base import UPDATES  # noqa: E402
-from workshop.features import red_base  # noqa: E402
 from workshop.features.status import show_status  # noqa: E402
 from workshop.shell import Offline, ToolError  # noqa: E402
 from workshop.store import Run  # noqa: E402
@@ -855,6 +854,7 @@ class BesideTheReviews(early.Early):
                 self.assertEqual(["HTTP 502" in e["reason"] for e in self.logged("check_failed")], [True] if isinstance(asks, Exception) else [])
 
     def test_a_held_run_takes_a_green_main_in_with_no_record(self):
+        from workshop.features import red_base
         self.reviewed_then_waits()
         self.run_.hold_reason = "wait"  # no working run can be saved as held, so the call is direct
         self.main_comes_in(lambda: red_base._take_in(self.engine, self.run_, Path(self.run_.worktree), "m2"))
