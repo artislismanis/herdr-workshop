@@ -137,6 +137,33 @@ The go is for the PR you name. In a stack, each layer below needs its own go or 
 
 A new commit ends the go, a conflict fix by workshop too. An update that workshop made from the base doesn't, where its files are those of a clean merge. A new typed go lifts an earlier `workshop merge-cancel`. To end a merge that waits for its checks, use `workshop merge-cancel <url>`, as `no #12` ends an unused go alone.
 
+### An update from the base after you type a merge
+
+The tick can bring the branch up to date before the Principal uses your go. After a clean update, a second check that said `safe` before it still counts.
+
+The first command of the Principal then merges nothing, even where all checks have passed. It saves your merge, which waits at least 90 seconds. A second command in that time changes nothing. The merge goes in by itself once the checks of the updated commit pass:
+
+- Each required check has to show on the updated commit. No checks at all never counts as a pass.
+- Workshop marks a draft ready once those checks pass. The merge then waits for the checks this starts. Where you mark the draft ready yourself, the merge waits for each required check.
+- No new second check starts while the merge waits.
+
+Where a hold above applies, such as an open thread, workshop refuses that first command. It does the same where git can't compare the files of the update. It keeps your go and saves no merge, so the Principal can try again.
+
+A go you type after the update needs no such wait. Where the PR takes a second check, that check has to count for the updated commit.
+
+Only the PR you name keeps its `safe`. A lower PR in its stack needs a second check of its own new commit.
+
+### What ends a merge that waits after an update
+
+You get a notice for each of these:
+
+- A check fails, or anyone else pushes a commit.
+- The PR goes back to draft after it was ready, whoever put it there. Workshop does that itself where GitHub fails right after the PR left draft.
+- A second check says `not safe` of the checked commit or a later update. One on the commit of your go counts too, where the last check read the updated commit.
+- No check from before the update is back an hour after the first command. An update can rename a check.
+
+After that hour, type the go again. Where a second check is due, wait for its `safe` first. If the run of the PR is gone, press `M`. A go you type after a return to draft counts, for the same commit too.
+
 ### What proves you typed it
 
 Claude Code marks each message in the transcript of the chat with who sent it. The command reads what came after the hook ran. It needs the same words there, in a message with the mark of a person. A scheduled prompt, a task notice, a helper or another session has another mark or none. Where the proof is missing, the command refuses. For a queue or a gate, it says to open the question box. For a merge, type the go again or press `M`.

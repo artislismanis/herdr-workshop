@@ -103,13 +103,22 @@ def updated_from(engine: Engine, url: str, head: str, runs: list[Run] | None = N
 
 def same_code(engine: Engine, cfg: dict[str, Any], name: str, url: str, was: str, head: str) -> bool:
     """Whether head is the commit `was`, or that with only updates workshop made of its branch."""
-    made = {before for link, updates in engine.store.read(UPDATES).items() if pr_key(link) == pr_key(url) for before, _ in updates}
-    while head != was:
-        parents = engine.tools.parents(url, head)
-        if len(parents) != 2 or parents[0] not in made or not engine.tools.took_base(Path(cfg["repos"][name]["path"]).expanduser(), url, *parents, head, engine.tools.pr_state(url)["baseRefName"]):
+    if head == was:
+        return True
+    for now, before, taken in updates_under(engine, url, head):
+        if not engine.tools.took_base(Path(cfg["repos"][name]["path"]).expanduser(), url, before, taken, now, engine.tools.pr_state(url)["baseRefName"]):
             return False
+        if before == was:
+            return True
+    return False
+
+
+def updates_under(engine: Engine, url: str, head: str) -> Iterator[tuple[str, str, str]]:
+    """The updates by workshop that led to head, newest first. Each is the new commit, the old one and that of the base. It compares no files."""
+    made = {before for link, updates in engine.store.read(UPDATES).items() if pr_key(link) == pr_key(url) for before, _ in updates}
+    while len(parents := engine.tools.parents(url, head)) == 2 and parents[0] in made:
+        yield head, *parents
         made, head = made - {parents[0]}, parents[0]
-    return True
 
 
 def typed_go(engine: Engine, cfg: dict[str, Any], name: str, url: str, head: str = "") -> bool:
