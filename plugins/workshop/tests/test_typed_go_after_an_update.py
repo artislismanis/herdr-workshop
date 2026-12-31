@@ -14,7 +14,7 @@ from test_typed_go import URL  # noqa: E402
 from workshop.engine_base import BASES, CI_MINUTES, CI_SETTLE, DROPPED, MERGING, SECOND_VERDICTS, UPDATES  # noqa: E402
 from workshop.features import second_check, typed_go  # noqa: E402
 from workshop.merging import finish_merges, merge, save_ahead  # noqa: E402
-from workshop.shell import ToolError  # noqa: E402
+from workshop.shell import Offline, ToolError  # noqa: E402
 from workshop.tools import HeadMoved, Uncompared  # noqa: E402
 
 KEY = "o/r#9"
@@ -62,6 +62,7 @@ class AfterAnUpdate(typed.Merged):
             self.engine.store.write(name, {})
         self.merged.clear()
         self.tools.pr["isDraft"], self.tools.ci, self.tools.ci_head, self.tools.parented, self.tools.forged = draft, list(self.green), "a1", {}, ()
+        self.tools.timeline_events = [{"event": "convert_to_draft"}]  # from before the go, so it ends nothing
         self.judged()
         if typed:
             self.type()
@@ -349,6 +350,78 @@ class AfterAnUpdate(typed.Merged):
             self.later()
         self.assertEqual((self.merged, self.saved(), self.tools.pr["isDraft"]), ([], {}, True))
         self.assertIn("couldn't be marked ready", self.engine.store.read(DROPPED)[URL]["why"])
+
+    def redraft(self):
+        self.tools.pr["isDraft"] = True
+        self.tools.timeline_events = [*self.tools.timeline_events, {"event": "ready_for_review"}, {"event": "convert_to_draft"}]
+
+    def ends_as_a_draft(self):
+        self.later()
+        self.assertEqual((self.merged, self.saved(), self.tools.pr["isDraft"]), ([], {}, True))
+        self.assertEqual(self.engine.store.read(DROPPED)[URL]["why"], "Your go ended, as the PR is a draft again.")
+
+    def test_a_pr_marked_ready_and_put_back_to_draft_ends_the_waiting_merge(self):
+        running = [self.green[0] | {"state": "PENDING"}]
+        for looked in (True, False):  # whether a tick saw it ready
+            for checks in (self.green, running):
+                with self.subTest(looked=looked, checks=checks[0]["state"]):
+                    self.begin(draft=True)
+                    self.go()
+                    if looked:
+                        self.tools.pr["isDraft"], self.tools.ci = False, running
+                        self.later()
+                        self.assertTrue(self.saved())
+                    self.tools.ci = checks
+                    self.redraft()
+                    self.ends_as_a_draft()
+
+    def test_one_more_command_on_the_old_go_merges_no_pr_put_back_to_draft(self):
+        self.begin(draft=True)
+        self.go()
+        self.redraft()
+        self.now += CI_SETTLE + 1
+        with self.assertRaisesRegex(ToolError, "a draft again"):
+            merge(self.engine, self.cfg(), URL)
+        self.ends_as_a_draft()
+
+    def test_a_new_go_after_the_return_to_draft_merges(self):
+        for person in (True, False):
+            with self.subTest(person=person):
+                self.begin(draft=True)
+                self.go()
+                self.redraft()
+                if person:
+                    self.engine.person = True
+                    merge(self.engine, self.cfg(), URL)
+                    self.engine.person = False
+                else:
+                    self.type()
+                    self.judged("a2")
+                    self.go()
+                for _ in range(3):
+                    self.later()
+                self.assertEqual((self.merged, self.saved()), ([person], {}))  # one by M takes the admin override of the table
+
+    def test_a_failed_read_of_the_events_of_a_draft_never_merges(self):
+        self.begin(draft=True)
+        events, self.tools.timeline_events = self.tools.timeline_events, ToolError("HTTP 502")
+        self.engine.store.write(MERGING, {})
+        self.stops("HTTP 502")
+        self.tools.timeline_events = events
+        self.go()
+        self.tools.timeline_events = ToolError("HTTP 502")
+        self.later()
+        self.assertEqual((self.merged, bool(self.saved()), self.tools.pr["isDraft"]), ([], True, True))
+        self.tools.timeline_events = events
+        self.lands()
+
+    def test_a_return_to_draft_by_workshop_itself_keeps_the_waiting_merge(self):
+        self.begin(draft=True)
+        self.go()
+        with mock.patch.object(self.tools, "mark_draft", lambda work, url: self.redraft(), create=True), mock.patch.object(self.tools, "open_threads", side_effect=Offline("no network")):
+            self.later()
+        self.assertEqual((self.merged, bool(self.saved()), self.tools.pr["isDraft"]), ([], True, True))
+        self.lands()
 
     def test_a_second_check_that_did_not_pass_still_holds_it(self):
         for record, why in (({"verdict": "not safe"}, "says not safe"), ({"checking": "a1"}, "gave no verdict"), ({"head": "a0"}, "is of another commit")):

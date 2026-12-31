@@ -153,6 +153,7 @@ Only the PR you name keeps its `safe`. A lower PR in its stack needs a second ch
 You get a notice for each of these:
 
 - A check fails, or anyone else pushes a commit.
+- Someone puts the PR back to draft after it was ready.
 - A second check says `not safe` of the checked commit or a later update. One on the commit of your go counts too, where the last check read the updated commit.
 - No check from before the update is back an hour after the first command. An update can rename a check.
 
