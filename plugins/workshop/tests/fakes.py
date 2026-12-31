@@ -608,6 +608,9 @@ class FakeTools:
         self.counted_since = since
         return self.own
 
+    def unread_commits(self, work, read, tip):
+        return self.own
+
     def reset_onto(self, work, base):
         self.reset = [*getattr(self, "reset", []), base]
 

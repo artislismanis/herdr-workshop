@@ -311,11 +311,24 @@ def wait(engine: Engine, cfg: dict[str, Any], name: str, file: str) -> None:
         if new:  # printed before it is saved, so a wait killed here tells it again
             print("\n".join(said), flush=True)
         if due or new:
-            store.write(file, state)
+            store.write(file, state | ({"ended": engine.clock()} if new else {}))
         if new:
             return
         time.sleep(PAUSE)
     print("A newer `workshop wait` has taken over from this one.")
+
+
+def runs(state: dict[str, Any]) -> bool:
+    return bool(state) and transcripts.started(state["pid"]) == state["began"]
+
+
+def at_work(engine: Engine) -> bool:
+    """Whether the Principal's wait runs, or told it something a moment ago: "Who is told of a wait" in principal_wait.md."""
+    try:
+        state = engine.store.read("wait-principal.json")
+        return runs(state) or 0 <= engine.clock() - state.get("ended", -EVERY) < EVERY
+    except focus.BROKEN:
+        return False
 
 
 def command(engine: Engine, cfg: dict[str, Any], argv: list[str], locked: Callable) -> None:
@@ -328,8 +341,7 @@ def command(engine: Engine, cfg: dict[str, Any], argv: list[str], locked: Callab
     file = f"wait-{name or 'principal'}.json"
     if "--running" not in argv:
         return wait(engine, cfg, name, file)
-    state = engine.store.read(file)
-    print("The wait runs." if state and transcripts.started(state["pid"]) == state["began"] else "No wait runs.")
+    print("The wait runs." if runs(engine.store.read(file)) else "No wait runs.")
 
 
 COMMANDS = {"wait": Command("wait [<repo>/<key>] [--running]", 0, command, does="What it does: It touches no run. It waits until something needs the Principal or a Lead, then prints that. A wait that runs already for the same chat ends.\nNext: No run moves.\nUndo: Stop the command. Start it again to wait on.")}

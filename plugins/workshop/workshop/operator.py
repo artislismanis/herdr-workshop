@@ -568,7 +568,7 @@ def settle_proposals(engine: Engine, found: dict[str, Any]) -> None:
     new = 0
     for one in found.get("proposals", []):
         line, cites = one.get("line"), one.get("answers")
-        if not isinstance(line, str) or line.splitlines() != [line] or not learn.bare(line) or learn.unseen(line) or not isinstance(cites, list):
+        if not isinstance(line, str) or line.splitlines() != [line] or not learn.bare(line) or learn.unseen(line) or learn.marks_comment(line) or not isinstance(cites, list):
             continue
         cites = list(dict.fromkeys(str(cite) for cite in cites))
         if not cites or any(cite not in log for cite in cites):
