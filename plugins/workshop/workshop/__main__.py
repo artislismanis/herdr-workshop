@@ -356,13 +356,15 @@ def show_refresh(cfg: dict[str, Any], store: Store) -> None:
 
 
 def say_result(r: Result) -> None:
-    said = ": ".join(part for part in (r.need, r.note if r.ok else r.detail) if part)
+    said = ": ".join(part for part in ("passed" if r.ok and not r.skipped else "", r.need, r.note if r.ok else r.detail) if part)
     print(f"{'skip' if r.skipped else 'ok  ' if r.ok else 'FAIL'} {r.name}{': ' + said if said else ''}", flush=True)
 
 
 def show_doctor(cfg: dict[str, Any], launch: bool, probe: bool) -> int:
     with left_as_found(state_root()):
         results = doctor(cfg, launch, state_root() / "runs", agent_token(cfg), probe, read_only_token(cfg), lead_token(cfg), say_result)
+    if untested := dict.fromkeys(item for r in results for item in r.untested):
+        print(f"Nothing for you to fix here. Doctor can't test {'; or '.join(untested)}.")
     return 0 if all(r.ok for r in results) else 1
 
 

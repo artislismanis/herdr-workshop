@@ -21,7 +21,7 @@ class PrincipalUnchecked(unittest.TestCase):
 
         with mock.patch("workshop.doctor.github_repo", return_value="o/r"), mock.patch("workshop.doctor._call", side_effect=call), mock.patch("workshop.doctor.git_uses_token", return_value=doctor.Result("r git uses the Principal token", True)):
             found = list(doctor.lead_token_checks("r", Path("/r"), LEAD))
-        said = " ".join(f"{r.name} {r.note} {r.detail}" for r in found).lower()
+        said = " ".join(f"{r.name} {r.note} {r.detail} {' '.join(r.untested)}" for r in found).lower()
         for action in ("merge", "ready"):
             self.assertIn(action, said, f"no Principal token result names the {action} it left unchecked: {found}")
 

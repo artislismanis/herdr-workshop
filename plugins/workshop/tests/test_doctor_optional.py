@@ -70,7 +70,7 @@ class Needed(Machine):
                 with contextlib.redirect_stdout(io.StringIO()), mock.patch.object(cli, "doctor", lambda *a: list(doctor.machine())):
                     self.assertEqual(cli.show_doctor({}, False, False), 1)
                 kept.rename(self.bin / tool)
-                self.assertTrue(self.line(f"tool {tool}").startswith(f"ok   tool {tool}: required"))
+                self.assertTrue(self.line(f"tool {tool}").startswith(f"ok   tool {tool}: passed: required"))
 
     def test_doctor_with_a_repo_ends_with_a_report_whichever_required_tool_is_missing(self):
         repo = self.home / "repo"
@@ -125,7 +125,7 @@ class Extra(Machine):
         for name, cost in EXTRA.items():
             with self.subTest(name):
                 line = self.line(name)
-                self.assertTrue(line.startswith(f"ok   {name}: optional: "), line)
+                self.assertTrue(line.startswith(f"ok   {name}: passed: optional: "), line)
                 self.assertIn(cost, line)
 
     def test_doctor_exits_0_with_each_required_check_passing_and_each_optional_part_missing(self):
@@ -137,7 +137,7 @@ class Extra(Machine):
         with mock.patch.dict(os.environ, {"XDG_STATE_HOME": str(self.home / ".local/state")}), mock.patch.object(doctor, "unresolved", return_value=[]), mock.patch.object(updates, "missing", return_value=[]):
             lines, code = self.doctor("--no-launch")
         self.assertEqual(([line for line in lines if line.startswith("FAIL")], code), ([], 0))
-        self.assertEqual({name for name in EXTRA if any(line.startswith(f"ok   {name}: optional: ") for line in lines)}, set(EXTRA))
+        self.assertEqual({name for name in EXTRA if any(line.startswith(f"ok   {name}: passed: optional: ") for line in lines)}, set(EXTRA))
 
     def test_each_part_that_is_there_has_nothing_to_say(self):
         root = self.home / "annotate"
@@ -149,7 +149,7 @@ class Extra(Machine):
         self.timer("LoadState=loaded\nUnitFileState=enabled")
         for name in ("plannotator", "tick timer", "review scripts", "worktrunk hook"):
             with self.subTest(name):
-                self.assertEqual(self.line(name), f"ok   {name}: optional")
+                self.assertEqual(self.line(name), f"ok   {name}: passed: optional")
 
     def test_a_timer_that_is_there_and_off_is_called_off(self):
         self.timer("LoadState=loaded\nUnitFileState=disabled")
@@ -174,7 +174,7 @@ class Extra(Machine):
             with self.subTest(why):
                 fault()
                 line = self.line(name)
-                self.assertTrue(line.startswith(f"ok   {name}: optional: can't tell"), line)
+                self.assertTrue(line.startswith(f"ok   {name}: passed: optional: can't tell"), line)
 
     def broken_worktrunk(self):
         config = self.home / ".config/worktrunk/config.toml"
@@ -191,7 +191,7 @@ class FirstSteps(Machine):
     def test_with_no_config_it_checks_the_tools_then_says_what_to_copy_where(self):
         lines, code = self.doctor("--no-launch")
         self.assertEqual((code, [line for line in lines if line.startswith("FAIL")]), (1, lines[-1:]))
-        self.assertIn("ok   tool git: required", lines)
+        self.assertIn("ok   tool git: passed: required", lines)
         example, config = updates.CHECKOUT / "plugins/workshop/config.example.toml", self.home / ".config/workshop/config.toml"
         self.assertIn(str(example), lines[-1])
         subprocess.run(["/bin/sh", "-c", lines[-1].partition("add your repos: ")[2]], check=True, env={"PATH": "/usr/bin:/bin"})

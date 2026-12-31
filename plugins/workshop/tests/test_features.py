@@ -342,7 +342,7 @@ def settle(engine, found):
 
         with added(health=ill), mock.patch("workshop.__main__.doctor", side_effect=checked):
             code, out, _ = run("doctor", "--no-launch")
-        self.assertEqual((code, out.splitlines()), (1, ["ok   today", "FAIL ill: sick"]))
+        self.assertEqual((code, out.splitlines()), (1, ["ok   today: passed", "FAIL ill: sick"]))
 
     def test_a_table_of_the_wrong_shape_names_its_file(self):
         for table, value in (("COMMANDS", '["a"]'), ("COMMANDS", '{"a": 1}'), ("COMMANDS", "None"), ("EVENTS", '{"a": 1}')):

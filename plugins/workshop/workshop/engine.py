@@ -239,7 +239,7 @@ class Engine(Steps, Rules, Interventions, AfterMerge, Keeping, Planning, Reviews
         if self.lacks_records(run):
             return run
         self.github_meter()
-        from .features import fresh_read, note as guidance  # here, as `workshop update` loads no feature file
+        from .features import breaks, fresh_read, note as guidance  # here, as `workshop update` loads no feature file
 
         while run.stands == "working":
             if run.check_of and self.store.exists(run.repo, run.check_of) and not self.store.peek(run.repo, run.check_of):
@@ -312,8 +312,8 @@ class Engine(Steps, Rules, Interventions, AfterMerge, Keeping, Planning, Reviews
             try:
                 if step["kind"] != "gate":  # nothing works in the checkout at a gate, and a sweep's has gone
                     self._prepare(run)
-                if run.phase == "" and (fresh_read.holds(self, run) or self._rewritten(run) or self._reviews_hold(run, step) or guidance.back_to_build(self, run, step) or self._final_text(run, step)):
-                    pass  # the run waits on a fresh read, or is at a proof, a review, `pr-text` or a build again, or stopped on one
+                if run.phase == "" and (fresh_read.holds(self, run) or self._rewritten(run) or self._reviews_hold(run, step) or guidance.back_to_build(self, run, step) or self._final_text(run, step) or self._feature_hook(run, "breaks", "holds", partial(breaks.holds, self, run, step))):
+                    pass  # the run waits on a fresh read or the breaks, or is at a proof, a review, `pr-text` or a build again, or stopped on one
                 elif step["kind"] == "agent":
                     self._agent(run, step)
                 elif step["kind"] == "command":

@@ -62,6 +62,7 @@ The records of a run are the files workshop decides from. They are in `~/.local/
 
 - `answers.md`, your answers, and `feedback.md`, your notes
 - `findings.json`, what became of each finding
+- The files of the script that [breaks the changed code](../../plugins/workshop/workshop/features/breaks.md): `breaks.json` with its results and `breaks.log` with its output. Its report, `breaks.md`, is in the folder of the run
 - The `.exit` and `.preflight` files, with the exit code of each test or check command that workshop ran
 - Each numbered `-<n>` and `stale-<n>.` copy of these
 - `waiting-faults.json`, each fault that a run on an old fault [holds back for a follow-up](../../plugins/workshop/workshop/features/pre_existing.md#old-faults-that-wait-for-a-follow-up). It gets no numbered or `stale-<n>.` copy
