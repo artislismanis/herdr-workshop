@@ -420,13 +420,67 @@ class AfterAnUpdate(typed.Merged):
         self.tools.timeline_events = events
         self.lands()
 
-    def test_a_return_to_draft_by_workshop_itself_keeps_the_waiting_merge(self):
-        self.begin(draft=True)
-        self.go()
-        with mock.patch.object(self.tools, "mark_draft", lambda work, url: self.redraft(), create=True), mock.patch.object(self.tools, "open_threads", side_effect=Offline("no network")):
+    def undone(self, **fault):
+        """One look that leaves draft, meets the fault and puts the PR back. Like `gh`, a PR that is a draft already gets no new event."""
+        with mock.patch.object(self.tools, "mark_draft", lambda work, url: self.tools.pr["isDraft"] or self.redraft(), create=True), mock.patch.multiple(self.tools, **fault):
             self.later()
         self.assertEqual((self.merged, bool(self.saved()), self.tools.pr["isDraft"]), ([], True, True))
-        self.lands()
+
+    def test_a_return_to_draft_after_a_fault_ends_the_waiting_merge_whoever_made_it(self):
+        def person_first(url):
+            self.redraft()
+            raise Offline("no network")
+
+        for what, threads in (("workshop put it back", mock.Mock(side_effect=Offline("no network"))), ("the person was first", person_first)):
+            with self.subTest(what):
+                self.begin(draft=True)
+                self.go()
+                self.undone(open_threads=threads)
+                self.ends_as_a_draft()
+
+    def test_a_mark_that_never_took_keeps_the_waiting_merge_until_the_person_puts_the_pr_back_to_draft(self):
+        for person in (False, True):
+            with self.subTest(person=person):
+                self.begin(draft=True)
+                self.go()
+                read, mark = self.tools.pr_state, mock.Mock(side_effect=[ToolError("HTTP 502"), Offline("no network")])
+
+                def pr_state(url, fresh=False):
+                    if fresh and mark.called:  # so it is unknown whether the PR left draft
+                        raise ToolError("HTTP 502")
+                    return read(url)
+
+                self.undone(mark_ready=mark, pr_state=pr_state)
+                self.assertEqual(mark.call_count, 2)
+                if person:
+                    self.redraft()
+                    self.ends_as_a_draft()
+                else:
+                    self.lands()
+
+    def test_a_new_go_for_the_same_commit_counts_whatever_the_first_go_saw(self):
+        for draft, looks in ((True, 0), (False, 0), (True, 1)):  # one look marks the draft ready
+            for waited in (1, CI_SETTLE + 1):
+                with self.subTest(draft=draft, looks=looks, waited=waited):
+                    self.begin(draft)
+                    self.type()  # at a2, as the go after it
+                    self.go()
+                    for _ in range(looks):
+                        self.later()
+                    self.redraft()
+                    self.now += waited
+                    self.type()
+                    self.go()
+                    self.lands()
+
+    def test_a_new_go_for_the_same_commit_is_for_the_base_the_pr_has_then(self):
+        self.begin()
+        self.type()
+        self.go()
+        with mock.patch.dict(self.tools.pr, baseRefName="other"), mock.patch.object(self.tools, "against_base", lambda url, head: BEHIND | {"behind": 0, "branch": "other"}):
+            self.type()
+            self.go()
+            self.lands()
 
     def test_a_second_check_that_did_not_pass_still_holds_it(self):
         for record, why in (({"verdict": "not safe"}, "says not safe"), ({"checking": "a1"}, "gave no verdict"), ({"head": "a0"}, "is of another commit")):

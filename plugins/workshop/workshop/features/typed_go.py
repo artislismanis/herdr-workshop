@@ -610,12 +610,12 @@ def merges(engine: Engine, cfg: dict[str, Any], url: str, act: Callable[..., Non
     try:
         if not goes:
             return act()
-        with question_guard.using(engine, list(goes.values())), typed(engine, {key: {"head": go["head"], "title": go["title"], "cell": go["rated"]} for key, go in goes.items()}):
+        with question_guard.using(engine, list(goes.values())), typed(engine, {key: {"head": go["head"], "title": go["title"], "cell": go["rated"], "go": go["go"]} for key, go in goes.items()}):
             engine.clicked = TYPED if mine else ""
             engine.store.write(CANCELLED, {link: why for link, why in was.items() if pr_key(link) not in goes})  # a new go lifts an earlier cancel
             act(bound=mine.get("target"))
             entry = engine.store.read(MERGING).get(own_link(engine, cfg, url))
-            if loose := [question_guard.line_of(goes[key]) for key, go in engine.typed.items() if typed_on(entry, key) != go]:  # merge() clears them once nothing waits
+            if loose := [question_guard.line_of(goes[key]) for key, go in engine.typed.items() if typed_on(entry, key) | {"go": go["go"]} != go]:  # merge() clears them once nothing waits
                 raise ToolError(f"that merge waits, and it doesn't hold the typed go for {' and '.join(f'`{line}`' for line in loose)}. That go still counts, so run its own command.")
     except STOPS as failed:
         if goes:

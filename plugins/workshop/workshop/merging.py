@@ -271,10 +271,8 @@ def merge(engine: Engine, cfg: dict[str, Any], url: str, sha: str = "", run: str
         still = back_to_draft(engine, url) if left.get("ready") else ""
         if "was" in left:  # last, so a kill before it leaves the entry for the tick to tell of
             drop(engine, url)
-            if was := left["was"]:
-                if "to_draft" in was and left.get("ready") and not still:
-                    was |= {"to_draft": was["to_draft"] + 1}  # workshop's own return to draft ends no go
-                engine.store.write(MERGING, engine.store.read(MERGING) | {url: was})
+            if left["was"]:
+                engine.store.write(MERGING, engine.store.read(MERGING) | {url: left["was"]})
         if still:
             raise ToolError(f"{refused}{still}") from refused
         raise
@@ -545,7 +543,7 @@ def after_update(engine: Engine, cfg: dict[str, Any], repo: str, url: str, head:
         return {}
     pr, (before, taken) = engine.tools.pr_state(url), engine.tools.parents(url, head)
     target = bound or target_of(engine, url, pr["baseRefName"], cfg["repos"][repo].get("base", "main"))
-    return {"approved": was, "from": before, "base": taken, "branch": pr["baseRefName"], "checks": [c["name"] for c in engine.tools.commit_checks(owner_repo(url), was)], "since": engine.clock(), "rounds": 1, "run": run, "target": target, "must_check": True, "to_draft": times_to_draft(engine, url)} | ({"draft": True} if pr["isDraft"] else {}) | go_of(engine, None)
+    return {"approved": was, "from": before, "base": taken, "branch": pr["baseRefName"], "checks": [c["name"] for c in engine.tools.commit_checks(owner_repo(url), was)], "since": engine.clock(), "rounds": 1, "run": run, "target": target, "must_check": True} | draft_facts(engine, url) | go_of(engine, None)
 
 
 def passed_at(engine: Engine, url: str, heads: Iterable[str], branch: str, usual: str) -> str:
@@ -1373,7 +1371,7 @@ def take_over(engine: Engine, url: str, pending: dict[str, Any], head: str, targ
         taken.pop("typed", None)
         taken["no_go"] = False
     if "to_draft" in pending:
-        taken["to_draft"] = times_to_draft(engine, url)
+        taken |= draft_facts(engine, url)
     if pending.get("ready") and head == pending["from"]:  # an update made before is still compared with the base it brought in
         taken["branch"] = target["base"]
     if taken != pending:
@@ -1861,8 +1859,13 @@ def times_to_draft(engine: Engine, url: str) -> int:
     return sum(e.get("event") == "convert_to_draft" for e in engine.tools.timeline(url))
 
 
+def draft_facts(engine: Engine, url: str) -> dict[str, Any]:
+    """What a go given now is held to: whether the PR is a draft, and how often it went back to draft."""
+    return {"draft": engine.tools.pr_state(url)["isDraft"], "to_draft": times_to_draft(engine, url)}
+
+
 def draft_again(engine: Engine, url: str, pending: dict[str, Any], pr: dict[str, Any]) -> bool:
-    """Whether the PR went back to draft since its merge was saved after an update, also where no look saw it ready."""
+    """Whether the PR went back to draft since the go, by anyone, workshop included. Only a merge that waits after an update holds the count."""
     return pr["isDraft"] and "to_draft" in pending and times_to_draft(engine, url) != pending["to_draft"]
 
 

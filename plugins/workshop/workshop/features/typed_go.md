@@ -153,11 +153,11 @@ Only the PR you name keeps its `safe`. A lower PR in its stack needs a second ch
 You get a notice for each of these:
 
 - A check fails, or anyone else pushes a commit.
-- Someone puts the PR back to draft after it was ready.
+- The PR goes back to draft after it was ready, whoever put it there. Workshop does that itself where GitHub fails right after the PR left draft.
 - A second check says `not safe` of the checked commit or a later update. One on the commit of your go counts too, where the last check read the updated commit.
 - No check from before the update is back an hour after the first command. An update can rename a check.
 
-After that hour, type the go again. Where a second check is due, wait for its `safe` first. If the run of the PR is gone, press `M`.
+After that hour, type the go again. Where a second check is due, wait for its `safe` first. If the run of the PR is gone, press `M`. A go you type after a return to draft counts, for the same commit too.
 
 ### What proves you typed it
 

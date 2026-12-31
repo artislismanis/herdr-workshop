@@ -40,6 +40,18 @@ class LayerBelow(typed.Merged):
                 self.assertTrue(self.merged or unused, "the go was used up and nothing merged")
                 self.merged.clear()
 
+    def test_a_go_typed_again_for_a_pr_below_counts_as_held_by_the_merge_that_has_the_first_one(self):
+        table = without_me.BOTH
+        self.stack(LOWER)
+        self.prs["8"] = typed.PULL | {"url": LOWER}
+        self.tools.closes = lambda url: {"8": ["size-s", "risk-high"]}
+        self.type("merge #8", table)
+        go = question_guard.kept(self.engine, "merge", "o/r#8")
+        entry = without_me.WAITS | {"no_go": True, "branch": "layer1", "target": {"base": "layer1", "onto": "main", "below": [LOWER]}, "since": self.engine.clock(), "typed": {"o/r#8": {"head": go["head"], "title": go["title"], "cell": go["rated"], "go": "the first"}}}
+        self.engine.store.write(MERGING, {typed.URL: entry})
+        self.go(table, act=("merge",))
+        self.assertEqual((self.merged, self.engine.store.read(MERGING), question_guard.kept(self.engine, "merge", "o/r#8")), ([], {typed.URL: entry}, {}))
+
 
 for name in filter(lambda name: name.startswith("test_"), dir(typed.Merged)):
     setattr(LayerBelow, name, None)  # those run in their own file
