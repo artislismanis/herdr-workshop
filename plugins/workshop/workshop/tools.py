@@ -44,6 +44,7 @@ BOARD_TAB = "Dashboard"
 PRINCIPAL_CHAT = Path(__file__).parent.parent / "principal-chat.md"
 OPEN_BOARD = "prefix+shift+b opens it on the board."
 STOP_ENV = "WORKSHOP_STOP"  # features/asks.md
+KEPT = "refs/workshop/kept"  # features/leftovers.md, "Commits that workshop saves"
 HANDED_STOP: ContextVar[str] = ContextVar("handed_stop", default="")  # each thread of the board has its own
 REVIEW_WAIT = 40  # half-second checks while hunk starts
 PREFLIGHT_SECONDS = 120  # a login check that takes longer is waiting for someone to sign in
@@ -1605,19 +1606,21 @@ class Tools:
             run("git", "fetch", "-q", "origin", f"refs/pull/{url.rstrip('/').rsplit('/', 1)[-1]}/head", cwd=work)
         return subprocess.run(["git", "merge-base", "--is-ancestor", "HEAD", pr_head], cwd=work, capture_output=True).returncode == 0
 
-    def lone_commit(self, work: Path, url: str = "", pr_head: str = "", branch_goes: bool = False) -> str:
-        """A commit this worktree has been on that would go with it, or "". One is safe on a local branch, on origin, in the PR, or in the log of the branch checked out, which outlasts the worktree. Where `branch_goes` too, that branch and its log keep nothing safe."""
-        been = self._been_on(work, "HEAD")
-        if not been:
+    def lone_commit(self, work: Path, url: str = "", pr_head: str = "", branch_goes: bool = False, only: str = "") -> str:
+        """A commit this worktree has been on that would go with it, or "". One is safe on a local branch, a tag, on origin, in the PR, under a ref of `keep_lone`, or in the log of the branch checked out, which outlasts the worktree. Where `branch_goes` too, that branch and its log keep nothing safe. `only` is a branch that goes with no worktree, so `HEAD` of `work` is left out."""
+        logged = only or subprocess.run(["git", "reflog", "exists", "HEAD"], cwd=work, capture_output=True).returncode == 0  # with none, git gives the log of the branch in its place
+        been = [f"refs/heads/{only}"] if only else self._been_on(work, "HEAD")
+        if not logged or not been:
             raise ToolError("git kept no log of its HEAD, so a commit it moved away from can't be seen")
-        branch = self.current_branch(work)
+        branch = only or self.current_branch(work)
         safe = self._been_on(work, f"refs/heads/{branch}") if branch else []
         but: list[str] = []
-        if branch and branch_goes:
+        if only or branch and branch_goes:
             been, safe, but = [*been, *safe], [], [f"--exclude={branch}"]
+        been += self._unplaced(work)
 
         def lone() -> str:
-            return run("git", "rev-list", "--max-count=1", *been, "--not", *but, "--branches", "--remotes=origin", *safe, cwd=work).strip()
+            return run("git", "rev-list", "--max-count=1", "--ignore-missing", *been, "--not", *but, "--branches", "--remotes=origin", "--tags", f"--glob={KEPT}", *safe, cwd=work).strip()
 
         if (found := lone()) and pr_head:
             self.on_pr(work, url, pr_head)  # fetches the head where it isn't here
@@ -1625,8 +1628,26 @@ class Tools:
             return lone()
         return found
 
+    def keep_lone(self, repo: Path, branch: str, commit: str) -> str:
+        """Saves a commit under a ref that outlasts the branch, and gives the ref: features/leftovers.md, "Commits that workshop saves"."""
+        ref = f"{KEPT}/{branch}/{commit[:12]}"
+        run("git", "update-ref", ref, commit, "", cwd=repo)  # "" refuses a ref that is there, which holds another commit
+        return ref
+
     def _been_on(self, work: Path, ref: str) -> list[str]:
-        return list(dict.fromkeys(run("git", "log", "--walk-reflogs", "--format=%H", ref, "--", cwd=work).split()))
+        """Each commit in the log of a ref, from both sides of each line: features/leftovers.md, "Which commits are safe". One that a line moved from can be all zeros, or gone from git."""
+        moved_to = run("git", "log", "--walk-reflogs", "--format=%H", ref, "--", cwd=work).split()
+        log = work / run("git", "rev-parse", "--git-path", f"logs/{ref}", cwd=work).strip()
+        moved_from = re.findall(rb"^[0-9a-f]+", log.read_bytes(), re.MULTILINE) if log.is_file() else []
+        return list(dict.fromkeys([*moved_to, *(commit.decode() for commit in moved_from)]))
+
+    def _unplaced(self, work: Path) -> list[str]:
+        """Each commit that any log of the repo holds only as the one a line moved from, where git keeps no log files for `_been_on` to read. Git doesn't say which log: features/leftovers.md, "Logs kept in `reftable`"."""
+        if run("git", "config", "--local", "--default", "files", "--get", "extensions.refstorage", cwd=work).strip() == "files":
+            return []
+        held = run("git", "rev-list", "--no-walk", "--reflog", cwd=work).split()
+        moved_to = set(run("git", "log", "--walk-reflogs", "--all", "--format=%H", "--", cwd=work).split())
+        return [commit for commit in held if commit not in moved_to]
 
     def fork_point(self, work: Path, base: str, ref: str = "HEAD") -> str:
         return run("git", "merge-base", tracking_ref(base), ref, cwd=work).strip()
