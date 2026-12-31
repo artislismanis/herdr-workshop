@@ -519,7 +519,7 @@ class Interventions:
         self._let_go(run)
         run.stands, run.reason, run.blocked_at, run.cut_step, run.wake_at, run.ci_owed, run.measure_ready = "working", "", 0.0, "", 0.0, False, False
         if step["id"] != "restack":  # its saved prompt is for the step after it
-            run.next_prompt = ""
+            run.next_prompt, run.sender = "", ""
         if paired := [one["id"] for one in taken if run.paired(one)]:
             try:
                 tree = self.tools.snapshot(Path(run.worktree))
