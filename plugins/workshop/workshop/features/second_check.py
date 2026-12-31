@@ -457,7 +457,7 @@ def _send_back(engine: Engine, run: Run, said: dict[str, str]) -> None:
         return  # the run's own agent can't be stopped, so it ends its step first
     if run.stands == "finished" and not steps[ids.index("build")].get("fresh") and engine.tools.agent_status(run.agent) in ("working", "blocked"):  # a fresh builder needn't wait: second_check.md
         return
-    if _sent_by_hand_since(engine, run, said) and engine.tools.head(Path(run.worktree or run.repo_path), run.branch) != said.get("head"):
+    if _sent_by_hand_since(engine, run, said) and engine.tools.unread_commits(Path(run.worktree or run.repo_path), said["head"], run.branch):
         _acted(engine, run, "fixed")
         return
     if run.stands == "finished":

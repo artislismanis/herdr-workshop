@@ -877,7 +877,7 @@ class SendsBack(Checks):
         self.tick()
         self.assertEqual(len(self.kinds("sent_to")), 1)
 
-    def fixed_by_hand(self, commit="two", by="person"):
+    def fixed_by_hand(self, new=1, by="person"):
         """A not safe, then a send-back by hand whose builder has ended, with the run at qa."""
         self.checked(NOT_SAFE, stands="finished")
         run = self.run_()
@@ -889,7 +889,7 @@ class SendsBack(Checks):
         run.step, run.phase = run.index_of("qa"), "prompted"
         run.set_command(4242, "began")
         self.engine.save(run)
-        self.tools.heads, self.tools.stopped_started = [commit], []
+        self.tools.own, self.tools.heads, self.tools.stopped_started = new, ["two" if new else "one"], []
 
     def test_no_send_back_where_a_send_back_by_hand_has_a_new_commit(self):
         for by in ("person", "principal"):
@@ -922,7 +922,7 @@ class SendsBack(Checks):
         self.assertEqual(self.held("two")[1], "")
 
     def test_a_send_back_by_hand_with_no_commit_leaves_the_merge_held(self):
-        self.fixed_by_hand(commit="one")
+        self.fixed_by_hand(new=0)
         self.tick()
         self.assertEqual((self.run_().current["id"], self.kinds("sent_to")[-1]["sender"]), ("build", "second-check"))
         self.assertEqual(second_check.bars(self.engine, self.cfg, "repo", URL, "one"), second_check.NOT_SAFE)
@@ -930,7 +930,7 @@ class SendsBack(Checks):
     def test_a_new_commit_with_no_send_back_by_hand_still_goes_back_once(self):
         self.checked(NOT_SAFE, stands="finished")
         self.tools.statuses[self.run_().agent] = "idle"
-        self.tools.heads = ["two"]
+        self.tools.own = 1
         self.tick()
         self.tick()
         self.assertEqual([e["sender"] for e in self.kinds("sent_to")], ["second-check"])
@@ -940,7 +940,7 @@ class SendsBack(Checks):
         run = self.run_()
         self.engine.store.event(run, "sent_to", step="build", by="note", who="", sender="note", verdict="REJECTED")
         self.tools.statuses[run.agent] = "idle"
-        self.tools.heads = ["two"]
+        self.tools.own = 1
         self.tick()
         self.assertEqual(self.kinds("sent_to")[-1]["sender"], "second-check")
 
@@ -950,9 +950,92 @@ class SendsBack(Checks):
         self.tools.statuses[run.agent] = "idle"
         self.tick()
         self.report(NOT_SAFE)
-        self.tools.heads = ["two"]
+        self.tools.own = 1
         self.tick()
         self.assertEqual(self.kinds("sent_to")[-1]["sender"], "second-check")
+
+    def branches(self):
+        """A real repo. For each way the run's branch can differ from the commit the check read: that commit, and the branch's tip."""
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        repo = Path(folder.name)
+
+        def git(*args):
+            return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.test", "-c", "commit.gpgsign=false", *args], cwd=repo, capture_output=True, text=True, check=True).stdout.strip()
+
+        def commit(parent, name):
+            git("checkout", "-q", "--detach", parent)
+            (repo / name).write_text(name, encoding="utf-8")
+            git("add", name)
+            git("commit", "-q", "-m", name)
+            return git("rev-parse", "HEAD")
+
+        git("init", "-q")
+        git("commit", "-q", "--allow-empty", "-m", "base")
+        base = git("rev-parse", "HEAD")
+        built, main = commit(base, "built"), commit(base, "main")
+        fix, theirs = commit(built, "fix"), commit(built, "theirs")
+        git("checkout", "-q", "--detach", main)
+        git("cherry-pick", built)
+        rebased = git("rev-parse", "HEAD")  # "Update with rebase" on GitHub
+        states = {"same": (built, built), "behind": (theirs, built), "rebased": (rebased, built), "ahead": (built, fix), "split": (theirs, fix), "rebased, then fixed": (rebased, fix)}
+        return repo, git, states
+
+    def test_only_a_send_back_by_hand_after_the_verdict_with_a_new_commit_skips_it(self):
+        repo, git, states = self.branches()
+        random, skipped = Random(1800), set()
+
+        def play(sender, before, state, opened, moves):
+            self.setUp()
+            run = self.delivery(stands="finished")
+            checked, tip = states[state]
+            git("update-ref", "refs/heads/one", checked)  # the fake check reads "one"
+            git("update-ref", f"refs/heads/{run.branch}", tip)
+            self.tools.unread_commits = lambda work, read, branch: tools.Tools.unread_commits(None, repo, read, branch)
+
+            def send_back():
+                if sender:
+                    self.engine.store.event(self.run_(), "sent_to", step="build", by="board", who="" if sender == "note" else sender, sender=sender, verdict="REJECTED")
+
+            if before:
+                send_back()
+            self.tick()
+            self.report(NOT_SAFE)
+            if not before:
+                send_back()
+            self.tools.statuses[self.run_().agent] = "idle"
+            if opened:
+                self.tools.pr = {"isDraft": False}
+            seen = []
+            for where in moves:
+                run = self.run_()
+                if where == "finished":
+                    run.stands = "finished"
+                else:
+                    run.stands, run.step, run.phase = "working", run.index_of(where), "" if where == "ai-review" else "prompted"
+                self.engine.save(run)
+                self.tick()
+                run = self.run_()
+                record = self.verdicts()[second_check.verdict_key(run)]
+                seen.append((run.stands, run.step, run.rounds, run.loops.get("second-check"), [e["sender"] for e in self.kinds("sent_to")], record.get("acted"), len(self.tools.notes), second_check.bars(self.engine, self.cfg, "repo", URL, "one"), second_check.bars(self.engine, self.cfg, "repo", URL, "two")))
+            return seen
+
+        for case in range(40):
+            sender, before = random.choice(("person", "principal", "note", None)), random.random() < 0.25
+            state, opened = random.choice(list(states)), random.random() < 0.2
+            waits, later = ["build"] * random.randrange(2), random.choices(("qa", "ai-review", "finished"), k=random.randint(2, 3))
+            with self.subTest(case, sender=sender, before=before, state=state, opened=opened, moves=waits + later):
+                seen = play(sender, before, state, opened, waits + later)
+                self.assertEqual({held[-2:] for held in seen}, {(second_check.NOT_SAFE, second_check.NOT_SAFE)})
+                skip = sender in ("person", "principal") and not before and not opened and state in ("ahead", "split", "rebased, then fixed")
+                skipped.add(skip)
+                if skip:
+                    for at in seen[len(waits):]:
+                        self.assertEqual((at[4], at[5]), ([sender], "fixed"))
+                else:
+                    with mock.patch.object(second_check, "_sent_by_hand_since", return_value=False):  # as before the skip
+                        self.assertEqual(seen, play(sender, before, state, opened, waits + later))
+        self.assertEqual(skipped, {True, False})
 
     def test_a_finished_run_goes_back_while_its_your_review_agent_is_busy(self):
         self.checked(NOT_SAFE, stands="finished")

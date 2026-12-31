@@ -194,9 +194,11 @@ The builder can leave the code as it is. No new check then starts, and the PR wa
 Workshop sends nothing back where both of these hold:
 
 - You or the Principal sent the run back after the verdict.
-- The local branch has a commit other than the one the check read.
+- The local branch has a commit that the checked commit lacks.
 
-Workshop tests this when the send-back is due. Any new commit counts, even a clean merge of the base. The new commit gets its own check, and the merge waits for its `safe`. A send-back for an unread [note](note.md) does not count.
+Workshop tests this when the send-back is due. Any such commit counts, even a clean merge of the base. A copy of a checked commit does not count, such as one that a rebase on GitHub leaves.
+
+The new commit gets its own check, and the merge waits for its `safe`. A send-back for an unread [note](note.md) does not count.
 
 ### A stopped check
 
