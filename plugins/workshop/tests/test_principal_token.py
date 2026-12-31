@@ -116,7 +116,7 @@ class Doctor(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / ".git").mkdir()
             passed = Result("p", True)
-            with mock.patch("workshop.doctor.pipelines", return_value=(passed, [])), mock.patch("workshop.doctor.source_check", return_value=passed), mock.patch("workshop.doctor.github_repo", return_value="o/r"), mock.patch("workshop.doctor.subprocess.run"), mock.patch("workshop.doctor.Tools.file_at", return_value=None), mock.patch("workshop.doctor.lead_token_checks", return_value=[Result("r Principal", True)]) as checks:
+            with mock.patch("workshop.doctor.pipelines", return_value=(passed, [])), mock.patch("workshop.doctor.source_check", return_value=passed), mock.patch("workshop.doctor.github_repo", return_value="o/r"), mock.patch("workshop.doctor.subprocess.run"), mock.patch("workshop.doctor.bounded"), mock.patch("workshop.doctor.Tools.file_at", return_value=None), mock.patch("workshop.doctor.lead_token_checks", return_value=[Result("r Principal", True)]) as checks:
                 _repo("r", {"path": tmp}, {}, [])
                 checks.assert_not_called()
                 found = _repo("r", {"path": tmp}, {}, [], lead=LEAD)

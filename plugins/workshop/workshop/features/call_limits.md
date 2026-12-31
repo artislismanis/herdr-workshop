@@ -20,6 +20,8 @@ A killed `git` can leave a lock file, such as `index.lock`. The next `git` call 
 
 A command with a limit has no terminal. So `git push` fails where you have to type the passphrase of a key.
 
+`workshop doctor` gives some `gh` and `git` calls 60 seconds. These have no terminal either, and the limit kills all they started. A Ctrl-C sent to `doctor` ends them at once. A `SIGTERM` or a closed terminal can end `doctor` and miss these calls. They then run on with no limit.
+
 ## The log gets each slow call
 
 A call that takes over half its limit logs a `slow_call` line. The line holds the first two words of the command at most. It also holds the seconds, the limit and whether the limit ended the call.
