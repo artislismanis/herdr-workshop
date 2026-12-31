@@ -28,36 +28,42 @@ class Slow(real):
         if not before:
             self.wait_here()
     def wait_here(self):
-        Path(f"starting.{threading.get_ident()}").touch()
+        Path(f"starting.{threading.get_native_id()}").touch()
         while not Path("go").exists():
             time.sleep(0.01)
 subprocess.Popen = Slow
 """
+# In the tick: a SIGTERM that another thread takes doesn't wake the main thread, so it wakes itself.
+STAY_AWAKE = "while True:\n        time.sleep(0.05)"
 
 
 class Starting(test_call_limits.Case):
     ticking = test_call_limits.Killed.ticking
 
-    def sigterm_at(self, tick, starts):
+    def sigterm_at(self, tick, starts, at_the_starter=False):
         """SIGTERM once `starts` commands are being started, then lets them go on."""
         until(lambda: len(list(self.root.glob("starting.*"))) == starts)
-        tick.terminate()
+        starter = int(next(self.root.glob("starting.*")).suffix[1:])
+        os.kill(starter if at_the_starter else tick.pid, signal.SIGTERM)  # Linux hands it to the thread of that number
         time.sleep(0.2)  # for the signal to be handled while the starts still wait
         (self.root / "go").touch()
         self.assertEqual(tick.wait(timeout=30), -signal.SIGTERM)
 
     def tick_that_runs(self, call):
-        return self.ticking(f"{SLOW_STARTS}\nwith shell.ends_on_sigterm():\n    {call}")
+        return self.ticking(f"{SLOW_STARTS}\nwith shell.ends_on_sigterm():\n    {call}\n    {STAY_AWAKE}")
 
     def test_a_command_started_as_sigterm_arrives_ends_with_the_tick(self):
         tick = self.tick_that_runs(f"shell.run('sh', '-c', {self.hanging()!r}, timeout=60)")
         self.sigterm_at(tick, 1)
         self.assert_ended()
 
-    def test_so_does_one_started_by_another_thread(self):
-        tick = self.tick_that_runs(f"thread = threading.Thread(target=shell.run, args=('sh', '-c', {self.hanging()!r}), kwargs={{'timeout': 60}}); thread.start(); thread.join()")
-        self.sigterm_at(tick, 1)
+    def test_so_does_one_started_by_another_thread(self, at_the_starter=False):
+        tick = self.tick_that_runs(f"threading.Thread(target=shell.run, args=('sh', '-c', {self.hanging()!r}), kwargs={{'timeout': 60}}).start()")
+        self.sigterm_at(tick, 1, at_the_starter)
         self.assert_ended()
+
+    def test_and_where_that_thread_is_the_one_sigterm_reaches(self):
+        self.test_so_does_one_started_by_another_thread(at_the_starter=True)
 
     def assert_ended(self):
         """The command is killed with its child. One killed before it wrote a number has none to check."""
@@ -83,8 +89,8 @@ class Starting(test_call_limits.Case):
                     file.unlink(missing_ok=True)
                 call = "shell.run('/no/such/command', 'before', timeout=60)"
                 if thread:
-                    call = f"thread = threading.Thread(target=lambda: {call}); thread.start(); thread.join()"
-                self.sigterm_at(self.tick_that_runs(f"{call}\n    time.sleep(60)"), 1)
+                    call = f"threading.Thread(target=lambda: {call}).start()"
+                self.sigterm_at(self.tick_that_runs(call), 1)
 
     def test_no_command_with_a_limit_outlives_the_tick_however_its_start_falls(self):
         """A rule that always holds, over generated mixes of threads, points of a start and times of the signal."""
@@ -122,7 +128,7 @@ with shell.ends_on_sigterm():
         threading.Thread(target=start, args=each).start()
     if mine:
         start(*mine)
-    time.sleep(60)
+    {STAY_AWAKE}
 """)
                 until(lambda: (self.root / "ready").exists())
                 time.sleep(delay)
