@@ -76,7 +76,7 @@ The board and the list read no labels. They have the highest risk from prepare o
 
 Where workshop can't work out the risk this way, the box has the same line as the list. That can be no line at all.
 
-A sweep has no work item, so workshop reads no labels for it. Its box has this line:
+A sweep has no work item, so workshop reads no labels for it. Its box has the risk from the list. Without one there, the box has this line:
 
 ```text
 Risk: none, as a sweep has no work item to rate.

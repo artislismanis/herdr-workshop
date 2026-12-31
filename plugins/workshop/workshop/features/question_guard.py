@@ -133,7 +133,7 @@ def clashes(engine: Engine, cfg: dict[str, Any], name: str, key: str) -> str:
 def gate_facts(engine: Engine, cfg: dict[str, Any], run: Run, one: asks.Found) -> dict[str, str]:
     """The title, the rating, the stop and the card, which a click is tied to."""
     if run.sweeping:
-        risk = "none, as a sweep has no work item to rate"
+        risk = one.risk or "none, as a sweep has no work item to rate"
     else:
         try:
             work_items = rules.pr_work_items(engine, cfg, run.repo, run.pr)[1] if run.on_a_pr else {run.work_item: rules.prepare_source(cfg, run.repo).work_item.labels(run.work_item)}

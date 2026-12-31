@@ -51,6 +51,21 @@ class SweepRisk(Typed):
         self.assertEqual(self.approved(*self.line(f"Run `workshop approve {REF}` now")), ([SWEEP], ""))
         self.labels.assert_not_called()
 
+    def test_the_click_on_a_sweep_with_a_saved_risk_holds_the_risk_that_its_box_says(self):
+        self.sweep(risk="high")
+        box = self.told(REF, "Go")
+        self.assertIn("Risk: high.", box[0].splitlines())
+        self.click(box, "Accept it")
+        click = question_guard.read_state(self.store, question_guard.file_of("gate", REF))
+        self.assertEqual(question_guard.risk_in(click), "high")
+        self.assertEqual(self.approved(*self.line(f"Run `workshop approve {REF}` now")), ([SWEEP], ""))
+        self.labels.assert_not_called()
+
+    def test_a_typed_go_by_number_is_saved_on_a_sweep_with_a_saved_risk(self):
+        self.sweep(risk="high")
+        self.run_main("needs-you")
+        self.assertEqual(self.line(self.type("approve 1")), ["approve", REF])
+
     def test_a_typed_go_on_a_sweep_gate_asks_for_no_labels_and_settles_it(self):
         self.sweep()
         self.assertEqual(self.line(self.type(f"approve {REF}")), ["approve", REF])
@@ -66,7 +81,7 @@ class SweepRisk(Typed):
             with self.subTest(n=n, reason=reason):
                 first = self.facts(run)
                 self.assertEqual(self.facts(run), first)
-                self.assertEqual(question_guard.risk_in(first), "none, as a sweep has no work item to rate")
+                self.assertEqual(question_guard.risk_in(first), run.cell.partition("-")[2] or "none, as a sweep has no work item to rate")
         self.labels.assert_not_called()
 
     def test_a_work_item_whose_labels_cant_be_read_still_says_why(self):
