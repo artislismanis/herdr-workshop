@@ -15,6 +15,7 @@ from ..pipeline import RISKS, PipelineError
 from ..reason_codes import code_of, word_of
 from ..pr_folds import fold_new, keep_edit
 from ..review import with_gaps
+from ..said import PERSON, PRINCIPAL
 from ..shell import limited_by
 from ..store import Run, read_state
 from ..without_me import merged_together, risk_now, updated_from
@@ -433,6 +434,18 @@ def _end_stale(engine: Engine) -> None:
         engine._drop(check, "The run it checks is over." if over else "The run it checks went back to work.", person=False)
 
 
+def _sent_by_hand_since(engine: Engine, run: Run, said: dict[str, str]) -> bool:
+    """Whether you or the Principal sent the run back after this verdict. The record holds no time, so the order of the log tells."""
+    for event in reversed(engine.store.history()):
+        if event["repo"] != run.repo:
+            continue
+        if event["type"] == "second_ai_verdict" and event.get("delivery") == run.key and event.get("head") == said.get("head"):
+            return False
+        if event["type"] == "sent_to" and event["key"] == run.key and event.get("step") and event.get("who") in (PERSON, PRINCIPAL):
+            return True
+    return False
+
+
 def _send_back(engine: Engine, run: Run, said: dict[str, str]) -> None:
     """A not safe goes to build, counted against the cell's rounds. It waits while anything else may write in the checkout."""
     steps = run.pipeline["steps"]
@@ -447,9 +460,12 @@ def _send_back(engine: Engine, run: Run, said: dict[str, str]) -> None:
     step = run.current
     if run.stands == "working" and (run.step <= ids.index("build") or run.phase == "prompted" and step["kind"] == "agent" and not step.get("fresh")):
         return  # the run's own agent can't be stopped, so it ends its step first
+    if run.stands == "finished" and not steps[ids.index("build")].get("fresh") and engine.tools.agent_status(run.agent) in ("working", "blocked"):  # a fresh builder needn't wait: second_check.md
+        return
+    if _sent_by_hand_since(engine, run, said) and engine.tools.unread_commits(Path(run.worktree or run.repo_path), said["head"], run.branch):
+        _acted(engine, run, "fixed")
+        return
     if run.stands == "finished":
-        if not steps[ids.index("build")].get("fresh") and engine.tools.agent_status(run.agent) in ("working", "blocked"):  # a fresh builder needn't wait: second_check.md
-            return
         engine._cost_your_review(run)
         engine._lose_go(run, "was sent back by its second check")
         engine._move(run, "working")

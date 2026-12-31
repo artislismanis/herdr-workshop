@@ -1587,6 +1587,10 @@ class Tools:
     def own_commits(self, work: Path, since: str, tip: str = "HEAD") -> int:
         return int(run("git", "rev-list", "--count", f"{since}..{tip}", cwd=work))
 
+    def unread_commits(self, work: Path, read: str, tip: str) -> int:
+        """The commits on tip that `read` has no copy of. A rebase leaves copies."""
+        return int(run("git", "rev-list", "--count", "--right-only", "--cherry-pick", f"{read}...{tip}", cwd=work))
+
     def reset_onto(self, work: Path, base: str) -> None:
         run("git", "fetch", "--no-tags", "origin", tracking_refspec(base), cwd=work)
         run("git", "reset", "--keep", tracking_ref(base), cwd=work)

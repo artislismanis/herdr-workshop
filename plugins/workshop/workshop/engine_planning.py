@@ -392,6 +392,8 @@ class Planning:
                     raise ValueError(f"proposal {number}'s line isn't one line of text")
                 if learn.unseen(found["line"]):
                     raise ValueError(f"proposal {number}'s line has a character that doesn't show")
+                if learn.marks_comment(found["line"]) and not found.get("remove"):
+                    raise ValueError(f"proposal {number}'s line has `<!--` or `-->`, which could hide lines in workflow.md")
                 if not isinstance(found.get("remove", False), bool):
                     raise ValueError(f"proposal {number}'s remove isn't true or false")
         return proposals

@@ -44,7 +44,7 @@ JOBS = {
         "- `journalctl --user", "- With `install` in `[operator] act`",
     )),
     "principal-cards": ("Load before you show a decision or add a question of your own.", (
-        "- Run `workshop needs-you --json` before you talk about a decision", "- Ask about one decision per message", "- Act on their answer", "- Where an entry that is no gate", "- Add your own question", "- Use `workshop hold <repo>/<key>", "- Take back one that no longer matters",
+        "- Run `workshop needs-you --json` before you talk about a decision", "- Ask about one decision per message", "- Where a card has fewer than three options", "- Act on their answer", "- Where an entry that is no gate", "- Add your own question", "- Use `workshop hold <repo>/<key>", "- Take back one that no longer matters",
     )),
     "principal-evening": ("Load for the list for the night, after 17 00 or as the person stops.", (
         "Work that needs one word from the person", "- Run `workshop needs-you --tonight`", "- `Will wait on you` holds", "- Ask the first decision in the same message", "- With both lists empty",
