@@ -265,26 +265,26 @@ def changed(work: Path, base: str, ref: str = "HEAD", tree: str = "", since: str
     deadline = time.monotonic() + pack.SECONDS
     tip = pack.Tree(work, tree or ref, (), deadline)
     old = pack.Tree(work, since or tip.git("merge-base", tracking_ref(base), ref).strip(), (), deadline)
-    said = tip.git("diff", "--raw", "-z", "-M", "--no-ext-diff", old.tree, tip.tree).split("\0")[:-1]
     found: set[str] = set()
-    at = 0
-    while at < len(said):
-        head, path = said[at].split(), said[at + 1]
-        status = head[-1][0]
-        at += 2
+    edited: dict[str, str] = {}  # the diff of each file whose parts are read
+    for head, was, now, diff in tip.changes(old.tree):
+        status, path = head[-1][0], now or was
         if status in "RC":
-            found |= {path, said[at]}
-            at += 1
+            found |= {was, now}
         elif status != "M" or "160000" in head[1] or not path.lower().endswith(NAMED):
             found.add(path)
-        elif path.lower().endswith(SHELL) and not all(plain_shell(tree, path) for tree in (old, tip)):
-            found.add(path)
         else:
-            diff = tip.git("diff", "-U0", "--no-ext-diff", "--no-textconv", f"{old.tree}:{path}", f"{tip.tree}:{path}")
-            if not pack.HUNK.search(diff):
-                found.add(path)
-            for tree, ranges, before in zip((old, tip), pack.changed_lines(diff), (EMPTY, python_module(old, path))):
-                found |= parts(tree, path, ranges, before)
+            edited[path] = diff
+    for tree in (old, tip):
+        tree.read(edited)  # all at once, so the reads below ask git nothing
+    for path, diff in edited.items():
+        if path.lower().endswith(SHELL) and not all(plain_shell(tree, path) for tree in (old, tip)):
+            found.add(path)
+            continue
+        if not pack.HUNK.search(diff):
+            found.add(path)
+        for tree, ranges, before in zip((old, tip), pack.changed_lines(diff), (EMPTY, python_module(old, path))):
+            found |= parts(tree, path, ranges, before)
     return sorted(found)
 
 
