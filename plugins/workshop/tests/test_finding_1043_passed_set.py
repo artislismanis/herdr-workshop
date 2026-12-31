@@ -15,7 +15,7 @@ class PassedSet(Hidden):
             run = self.finish_agent(run, run.step_agent, "acceptance-tests", f"{CODE}\nVERDICT: READY\n")
         self.assertEqual(run.stands, "stop", run.reason)
         run = self.build(self.engine.accept(run))
-        self.assertEqual(run.phase, "proof-hidden-0", run.reason)
+        self.assertEqual(run.phase, "proof-hidden", run.reason)
         run.stands, run.reason = "stop", "The proof stopped."
         self.engine.save(run)
         self.engine.retry(run, "The design changed.", to="acceptance-tests")

@@ -716,6 +716,8 @@ class Board:
         try:
             if step["kind"] in ("command", "proof") or run.phase.startswith("proof-"):
                 report = hidden.command_file(files, run.phase, "log") if run.phase.startswith("proof-") else files / files_name(step)
+                if run.phase == hidden.PHASE:  # one command runs them all, so the newest log is that of the test now running
+                    report = max(report.parent.glob(f"{run.phase}*.log"), key=lambda path: path.stat().st_mtime)
                 lines = [line for line in report.read_text(encoding="utf-8", errors="replace").splitlines() if line.strip()]
                 return pulse("command", now, report.stat().st_mtime, tuple(clean(line) for line in lines[-3:]), width=width - 8)
             if step["kind"] == "ci" or run.phase == BESIDE:
