@@ -106,6 +106,8 @@ def in_use(files: Path) -> set[str]:
 
 
 TASK_ID = re.compile(r"<task-id>(\w+)</task-id>")
+TEAMMATE = "Another Claude session sent a message:\n<teammate-message "  # how Claude Code opens one, which has no mark
+TEAMMATE_END = "\nThis came from another Claude session"  # and the line it ends with
 
 
 DENIED = re.compile(r"^Permission to use Bash with command .* has been denied\.$", re.DOTALL)
@@ -333,9 +335,15 @@ def _sent(entry: dict[str, Any]) -> tuple[str, str]:
     said = fields(entry.get("attachment") if queued else entry)
     if not (queued or entry.get("type") == "user") or entry.get("isSidechain"):
         return "", ""
+    text = plain(said.get("prompt") if queued else fields(said.get("message")).get("content")).strip()
     kind = fields(said.get("origin")).get("kind")
-    machine = kind or said.get("isMeta") or said.get("isCompactSummary") or said.get("promptSource") == "system"
-    return "human" if kind == "human" else "machine" if machine else "", plain(said.get("prompt") if queued else fields(said.get("message")).get("content")).strip()
+    machine = kind or said.get("isMeta") or said.get("isCompactSummary") or said.get("promptSource") == "system" or _teammate(text)
+    return "human" if kind == "human" else "machine" if machine else "", text
+
+
+def _teammate(text: str) -> bool:
+    """Whether the whole of this text is a message from a teammate agent. Words on a line after its end can be the person's, as Claude Code can join messages."""
+    return text.startswith(TEAMMATE) and "\n" not in text.split(TEAMMATE_END, 1)[-1]
 
 
 def _typed(entry: dict[str, Any]) -> str:

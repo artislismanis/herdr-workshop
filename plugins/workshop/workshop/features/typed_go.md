@@ -92,6 +92,8 @@ The hook ends no go and gives no reply to a no. A go ended by mistake costs you 
 
 A command reads the transcript of the chat where you gave the go. It reads each message after the go. Claude Code marks who sent most of them. A schedule, a task notice, another agent or a summary of the chat ends no go. That holds whatever its words. A no in your own message ends a go. So does a no in a message with no mark, as it can be yours.
 
+A message from a teammate agent has no mark, but it ends no go. Claude Code puts fixed words round it, and workshop looks for those. With any other line before or after them, the whole message counts as yours.
+
 - A no counts in the chat of the go alone. A no in another chat ends nothing.
 - A no that still waits in the queue of Claude Code isn't in the transcript yet. A command that runs then doesn't see it.
 - A no typed before a go can reach the transcript after workshop saved that go. It then ends the go.
