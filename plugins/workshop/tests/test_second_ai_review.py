@@ -394,12 +394,12 @@ class Review(Case):
                         continue
                     if node.attr == "reviewer_report":
                         readers.add(where)
-                    if node.attr in ("prompt", "tell", "nudge") and getattr(node.value, "attr", "") == "tools" and id(node) not in routed:
+                    if node.attr == "_send_prompt" or node.attr in ("prompt", "tell", "nudge") and getattr(node.value, "attr", "") == "tools" and id(node) not in routed:
                         senders.add(where)
         self.assertEqual(readers, {"engine_reviews._finish_independent", "engine_reviews._finish_check", "engine_reviews.end_if_merged", "tick.start_reviews"})
         self.assertEqual(named, set())  # the path comes from the step, so no code builds its own
-        # A new turn sets the report aside, as `_prompt_agent` and a second try do themselves. A your-review is the builder's.
-        self.assertEqual(senders, {"engine_steps._new_turn", "engine_steps._prompt_agent", "engine_steps._brief_lead", "engine_steps._send_again"})
+        # A new turn sets the report aside, as `_prompt_agent` and the second try of `_send_prompt` do themselves. A your-review is the builder's.
+        self.assertEqual(senders, {"engine_steps._new_turn", "engine_steps._prompt_agent", "engine_steps._brief_lead", "engine_steps._send_prompt"})
 
         opened, real = set(), io.open
 

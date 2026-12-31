@@ -358,20 +358,24 @@ class Stop(Edits):
                 self.assertEqual(self.told().count("Why: It holds no diff."), 1)
                 self.assertEqual("Try again" in self.told(), name != "retry")
 
-    def test_a_reason_whose_second_try_waits_on_a_blocked_agent_is_kept_until_it_goes(self):
-        real, agent = self.tools.prompt, self.run_.agent
+    def test_a_reason_that_stalls_goes_once_more_and_is_kept_where_that_fails(self):
+        for fails, stands in ((["agent_prompt_stalled"], "working"), (["agent_prompt_stalled", "agent_blocked"], "stop")):
+            with self.subTest(fails=fails):
+                self.setUp()
+                real, left = self.tools.prompt, list(fails)
 
-        def stalls(name, text):
-            self.tools.statuses[name] = "blocked"
-            raise ToolError("herdr agent failed: agent_prompt_stalled")
+                def stalls(name, text):
+                    if left:
+                        raise ToolError(f"herdr agent failed: {left.pop(0)}")
+                    real(name, text)
 
-        self.tools.prompt = stalls
-        run = self.ask("no")
-        self.assertEqual((run.stands, "It holds no diff" in run.current.get("answered", "")), ("working", True), run.reason)
-        self.tools.prompt, self.tools.statuses[agent] = real, "idle"
-        run = self.engine.advance(run)
-        self.assertEqual((run.stands, "answered" in run.current), ("working", False), run.reason)
-        self.assertIn("It holds no diff", self.told())
+                self.tools.prompt = stalls
+                run = self.ask("no")
+                self.assertEqual((run.stands, left, "It holds no diff" in run.current.get("answered", "")), (stands, [], stands == "stop"), run.reason)
+                if stands == "stop":
+                    run = self.engine.retry(run)
+                self.assertEqual((run.stands, "answered" in run.current), ("working", False), run.reason)
+                self.assertEqual(self.told().count("It holds no diff"), 1)
 
     def test_a_reason_that_was_heard_is_in_no_later_prompt(self):
         for applied in (True, False):
