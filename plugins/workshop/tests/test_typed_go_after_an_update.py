@@ -376,13 +376,18 @@ class AfterAnUpdate(typed.Merged):
                     self.ends_as_a_draft()
 
     def test_one_more_command_on_the_old_go_merges_no_pr_put_back_to_draft(self):
-        self.begin(draft=True)
-        self.go()
-        self.redraft()
-        self.now += CI_SETTLE + 1
-        with self.assertRaisesRegex(ToolError, "a draft again"):
-            merge(self.engine, self.cfg(), URL)
-        self.ends_as_a_draft()
+        for what, draft, looks in (("a draft", True, 0), ("a ready PR", False, 0), ("a draft that workshop marked ready", True, 1)):
+            with self.subTest(what):
+                self.begin(draft=draft)
+                self.go()
+                for _ in range(looks):
+                    self.later()
+                    self.assertFalse(self.tools.pr["isDraft"])
+                self.redraft()
+                self.now += CI_SETTLE + 1
+                with self.assertRaisesRegex(ToolError, "a draft again"):
+                    merge(self.engine, self.cfg(), URL)
+                self.ends_as_a_draft()
 
     def test_a_new_go_after_the_return_to_draft_merges(self):
         for person in (True, False):

@@ -545,7 +545,7 @@ def after_update(engine: Engine, cfg: dict[str, Any], repo: str, url: str, head:
         return {}
     pr, (before, taken) = engine.tools.pr_state(url), engine.tools.parents(url, head)
     target = bound or target_of(engine, url, pr["baseRefName"], cfg["repos"][repo].get("base", "main"))
-    return {"approved": was, "from": before, "base": taken, "branch": pr["baseRefName"], "checks": [c["name"] for c in engine.tools.commit_checks(owner_repo(url), was)], "since": engine.clock(), "rounds": 1, "run": run, "target": target, "must_check": True} | ({"draft": True, "to_draft": times_to_draft(engine, url)} if pr["isDraft"] else {}) | go_of(engine, None)
+    return {"approved": was, "from": before, "base": taken, "branch": pr["baseRefName"], "checks": [c["name"] for c in engine.tools.commit_checks(owner_repo(url), was)], "since": engine.clock(), "rounds": 1, "run": run, "target": target, "must_check": True, "to_draft": times_to_draft(engine, url)} | ({"draft": True} if pr["isDraft"] else {}) | go_of(engine, None)
 
 
 def passed_at(engine: Engine, url: str, heads: Iterable[str], branch: str, usual: str) -> str:
@@ -1341,7 +1341,7 @@ def fix_first(engine: Engine, cfg: dict[str, Any], url: str, head: str, checks: 
 
 def go_of(engine: Engine, pending: dict[str, Any] | None) -> dict[str, Any]:
     """Marks a saved merge no person gave a go for, so the tick holds it to what the repo allows again before it merges. The target of a go stays too."""
-    return ({"no_go": True} | ({"typed": engine.typed} if engine.typed else {}) if alone(engine, pending) else {}) | {mark: pending[mark] for mark in ("drafted", "target", "must_check") if (pending or {}).get(mark)}
+    return ({"no_go": True} | ({"typed": engine.typed} if engine.typed else {}) if alone(engine, pending) else {}) | {mark: pending[mark] for mark in ("drafted", "target", "must_check") if (pending or {}).get(mark)} | {mark: count for mark, count in (pending or {}).items() if mark == "to_draft"}
 
 
 def target_of(engine: Engine, url: str, branch: str, usual: str) -> dict[str, Any]:
@@ -1862,7 +1862,7 @@ def times_to_draft(engine: Engine, url: str) -> int:
 
 
 def draft_again(engine: Engine, url: str, pending: dict[str, Any], pr: dict[str, Any]) -> bool:
-    """Whether a PR that was a draft as its merge was saved left draft and went back since, also where no look saw it ready."""
+    """Whether the PR went back to draft since its merge was saved after an update, also where no look saw it ready."""
     return pr["isDraft"] and "to_draft" in pending and times_to_draft(engine, url) != pending["to_draft"]
 
 
