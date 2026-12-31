@@ -911,7 +911,7 @@ class MergedBranches(unittest.TestCase):
                     self.assertEqual((found["r merged branches"].skipped, asked.called), (skipped, not skipped))
 
     def found(self, answer):
-        with mock.patch("workshop.doctor.subprocess.run", side_effect=[answer]):
+        with mock.patch("workshop.doctor.bounded", side_effect=[answer]):
             return branch_cleanup("r", "o/r")
 
     def test_it_warns_with_the_command_only_where_the_setting_is_off(self):
@@ -929,7 +929,7 @@ class MergedBranches(unittest.TestCase):
 
 class TokenChecks(unittest.TestCase):
     def asked(self, check, *answers):
-        with mock.patch("workshop.doctor.subprocess.run", side_effect=list(answers)) as called, mock.patch.dict(os.environ, {"GH_TOKEN": "yours"}):
+        with mock.patch("workshop.doctor.bounded", side_effect=list(answers)) as called, mock.patch.dict(os.environ, {"GH_TOKEN": "yours"}):
             found = check()
         return found, called.call_args_list
 
@@ -951,7 +951,7 @@ class TokenChecks(unittest.TestCase):
     def test_a_push_is_only_a_dry_run_and_names_a_repo_it_cant_push_to(self):
         found, calls = self.asked(lambda: token_pushes("r", Path("/r"), "o/r", TOKEN), done())
         self.assertTrue(found.ok)
-        self.assertEqual(calls[0].args[0], ["git", "push", "--dry-run", "--no-verify", "origin", "HEAD:refs/heads/workshop-doctor-probe"])
+        self.assertEqual(list(calls[0].args[0]), ["git", "push", "--dry-run", "--no-verify", "origin", "HEAD:refs/heads/workshop-doctor-probe"])
         self.assertEqual(calls[0].kwargs["env"]["GH_TOKEN"], TOKEN)
         found, _ = self.asked(lambda: token_pushes("r", Path("/r"), "o/r", TOKEN), done(128, err="fatal: 403"))
         self.assertEqual((found.ok, found.detail), (False, "the agent token can't push to o/r: fatal: 403"))
@@ -960,7 +960,7 @@ class TokenChecks(unittest.TestCase):
         https = done(out="https://github.com/o/r.git\n")
         check = lambda: git_uses_token("r", Path("/r"), TOKEN)  # noqa: E731
         found, calls = self.asked(check, https, done(out=f"username=x\npassword={TOKEN}\n"))
-        self.assertEqual((found.ok, found.note, calls[1].kwargs["input"]), (True, "", "url=https://github.com/o/r.git\n\n"))
+        self.assertEqual((found.ok, found.note, calls[1].kwargs["stdin"]), (True, "", "url=https://github.com/o/r.git\n\n"))
         for filled in (done(out="password=yours\n"), done(128, err="fatal: could not read Username")):
             found, _ = self.asked(check, https, filled)
             self.assertFalse(found.ok)
@@ -977,7 +977,7 @@ class TokenChecks(unittest.TestCase):
         check = lambda: token_writes("r", "o/r", TOKEN)  # noqa: E731
         found, calls = self.asked(check, answer(403), answer(410), answer(403))
         self.assertEqual((found.ok, found.note), (True, ""))
-        self.assertEqual([(c.args[0][5], c.kwargs["input"], c.kwargs["env"]["GH_TOKEN"]) for c in calls], [(f"repos/o/r/{what}", "{}", TOKEN) for what in ("labels", "pulls", "keys")])
+        self.assertEqual([(c.args[0][5], c.kwargs["stdin"], c.kwargs["env"]["GH_TOKEN"]) for c in calls], [(f"repos/o/r/{what}", "{}", TOKEN) for what in ("labels", "pulls", "keys")])
         found, _ = self.asked(check, answer(422), answer(201), answer(403))
         self.assertFalse(found.ok)
         self.assertIn("can write issues, pulls in o/r", found.detail)
@@ -1033,10 +1033,10 @@ class TokenChecks(unittest.TestCase):
             (Path(tmp) / ".git").mkdir()
             passed = Result("p", True)
             for repo, times in (({"path": tmp}, 0), ({"path": tmp, "auto_approve": []}, 0), ({"path": tmp, "auto_approve": ["work_item"]}, 1)):
-                with mock.patch("workshop.doctor.pipelines", return_value=(passed, [])), mock.patch("workshop.doctor.source_check", return_value=passed), mock.patch("workshop.doctor.github_repo", return_value="o/r"), mock.patch("workshop.doctor.subprocess.run", return_value=done()), mock.patch("workshop.doctor.Tools.file_at", return_value=None), mock.patch("workshop.doctor.ready_merges", return_value=passed) as asked:
+                with mock.patch("workshop.doctor.pipelines", return_value=(passed, [])), mock.patch("workshop.doctor.source_check", return_value=passed), mock.patch("workshop.doctor.github_repo", return_value="o/r"), mock.patch("workshop.doctor.subprocess.run", return_value=done()), mock.patch("workshop.doctor.bounded", return_value=done()), mock.patch("workshop.doctor.Tools.file_at", return_value=None), mock.patch("workshop.doctor.ready_merges", return_value=passed) as asked:
                     _repo("r", repo, {}, [])
                 self.assertEqual(asked.call_count, times, repo)
-            with mock.patch("workshop.doctor.pipelines", return_value=(passed, [])), mock.patch("workshop.doctor.source_check", return_value=passed), mock.patch("workshop.doctor.github_repo", return_value=""), mock.patch("workshop.doctor.subprocess.run", return_value=done()), mock.patch("workshop.doctor.Tools.file_at", return_value=None):
+            with mock.patch("workshop.doctor.pipelines", return_value=(passed, [])), mock.patch("workshop.doctor.source_check", return_value=passed), mock.patch("workshop.doctor.github_repo", return_value=""), mock.patch("workshop.doctor.subprocess.run", return_value=done()), mock.patch("workshop.doctor.bounded", return_value=done()), mock.patch("workshop.doctor.Tools.file_at", return_value=None):
                 found = {r.name: r.note for r in _repo("r", {"path": tmp, "auto_approve": ["work_item"]}, {}, [])}
             self.assertIn("no GitHub origin", found["r marking ready"])
 
@@ -1076,7 +1076,7 @@ class TokenChecks(unittest.TestCase):
             (Path(tmp) / ".git").mkdir()
             passed = Result("p", True)
             for slug, missing, times in (("o/r", (), 1), ("o/r", ("api.github.com",), 0), ("", (), 0)):
-                with mock.patch("workshop.doctor.pipelines", return_value=(passed, [])), mock.patch("workshop.doctor.source_check", return_value=passed), mock.patch("workshop.doctor.github_repo", return_value=slug), mock.patch("workshop.doctor.subprocess.run", return_value=done()), mock.patch("workshop.doctor.Tools.file_at", return_value=None), mock.patch("workshop.doctor.red_blocks", return_value=passed) as asked:
+                with mock.patch("workshop.doctor.pipelines", return_value=(passed, [])), mock.patch("workshop.doctor.source_check", return_value=passed), mock.patch("workshop.doctor.github_repo", return_value=slug), mock.patch("workshop.doctor.subprocess.run", return_value=done()), mock.patch("workshop.doctor.bounded", return_value=done()), mock.patch("workshop.doctor.Tools.file_at", return_value=None), mock.patch("workshop.doctor.red_blocks", return_value=passed) as asked:
                     found = {r.name: r for r in _repo("r", {"path": tmp, "merge": "admin"}, {}, [], missing=missing)}
                 self.assertEqual(asked.call_count, times)
                 if missing:
@@ -1101,7 +1101,7 @@ class TokenChecks(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / ".git").mkdir()
             passed = Result("p", True)
-            with mock.patch("workshop.doctor.pipelines", return_value=(passed, [])), mock.patch("workshop.doctor.source_check", return_value=passed), mock.patch("workshop.doctor.github_repo", return_value="o/r"), mock.patch("workshop.doctor.subprocess.run", return_value=done()), mock.patch("workshop.doctor.Tools.file_at", return_value=None):
+            with mock.patch("workshop.doctor.pipelines", return_value=(passed, [])), mock.patch("workshop.doctor.source_check", return_value=passed), mock.patch("workshop.doctor.github_repo", return_value="o/r"), mock.patch("workshop.doctor.subprocess.run", return_value=done()), mock.patch("workshop.doctor.bounded", return_value=done()), mock.patch("workshop.doctor.Tools.file_at", return_value=None):
                 return [r.name for r in _repo("r", {"path": tmp}, {}, [], token)]
 
     def test_a_repo_is_checked_only_with_a_token(self):

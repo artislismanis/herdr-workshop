@@ -191,6 +191,52 @@ for _ in range(30):
 PY
 }
 
+@test "each name setup is given is either listed or warned about, never both" {
+  stub_systemctl
+  python3 - "$REPO_ROOT/bin/win-bridge" <<'PY'
+import random, re, subprocess, sys
+pick, seen = random.Random(1500), set()
+names = ["github.com", "a-1.b", "example.com.", "none", "", "bad_host.example", "https://example.com/a", "*.example.com", "example.com:443", "bad host", "é.example", "x'); calc", "a,b", "two\nlines"]
+chars = "ab1.-_*:/ ,'é"
+for _ in range(30):
+    asked = pick.sample(names, pick.randint(1, 6)) + ["".join(pick.choices(chars, k=pick.randint(1, 6))) for _ in range(3)]
+    done = subprocess.run([sys.argv[1], "setup", *asked], check=True, capture_output=True, text=True)
+    plain = [n for n in asked if re.fullmatch(r"[A-Za-z0-9.-]+", n)]
+    line = next(line for line in done.stdout.splitlines() if "Links open on: " in line)
+    listed = line.split("Links open on: ")[1].removesuffix(".")
+    assert listed == (", ".join(plain) or "none"), (asked, line)
+    warned = [w for w in done.stderr.splitlines() if w.startswith("Left out ")]
+    for name in asked:
+        assert any(w.startswith(f"Left out {name!r}: ") for w in warned) == (name not in plain), (name, warned)
+    seen.add(bool(plain))
+assert True in seen, seen
+PY
+}
+
+@test "setup says why it left each name out, and links open on none when all are" {
+  stub_systemctl
+  run "$REPO_ROOT/bin/win-bridge" setup https://example.com/a '*.example.com' example.com:443 bad_host.example 'bad host' ''
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Links open on: none."* ]]
+  [[ "$output" == *"Left out 'https://example.com/a': a URL or a path"* ]]
+  [[ "$output" == *"Left out '*.example.com': a wildcard"* ]]
+  [[ "$output" == *"Left out 'example.com:443': a port or a colon"* ]]
+  [[ "$output" == *"Left out 'bad_host.example': it has an underscore"* ]]
+  [[ "$output" == *"Left out 'bad host': only letters, digits, dots and hyphens"* ]]
+  [[ "$output" == *"Left out '': it is empty"* ]]
+  [ -z "$(cat "$HOME/.config/win-bridge/hosts")" ]
+}
+
+@test "setup warns about a Jira host it can't save, when no name is given" {
+  stub_systemctl
+  mkdir -p "$HOME/.config/workshop"
+  printf '[jira]\nbase_url = "https://bad_host.example/jira"\n' >"$HOME/.config/workshop/config.toml"
+  run "$REPO_ROOT/bin/win-bridge" setup
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Links open on: github.com."* ]]
+  [[ "$output" == *"Left out 'bad_host.example': it has an underscore"* ]]
+}
+
 # A herdr that lists two workspaces and records what it's asked to focus.
 stub_herdr() {
   mkdir -p "$HOME/.local/bin"

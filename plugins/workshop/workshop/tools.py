@@ -3021,8 +3021,8 @@ class Tools:
             raise ToolError(f"claude failed: {failed}") from failed
         return claude_reply(done.stdout, done.stderr, model)
 
-    def start_command(self, command: str | list[str], work: Path, output: Path, finished: Path, then: str = "", limit: float = 0, stack_dump: int = 0, env: dict[str, str] | None = None, line: Path | None = None, full: bool = True) -> tuple[int, str]:
-        """Runs a repo's own command in the background, because it can outlast a tick. The exit code lands in finished, then the then command runs, which also runs once the command is past its limit in seconds. With line, it runs tests: it waits for its cores, and for the machine's line where it's a `full` suite, and that file gets the time it got them. Returns its process number and start time."""
+    def start_command(self, command: str | list[str], work: Path, output: Path, finished: Path, then: str = "", limit: float = 0, stack_dump: int = 0, env: dict[str, str] | None = None, line: Path | None = None, full: bool = True, runner: Sequence[str] = ()) -> tuple[int, str]:
+        """Runs a repo's own command in the background, because it can outlast a tick. The exit code lands in finished, then the then command runs, which also runs once the command is past its limit in seconds. With line, it runs tests: it waits for its cores, and for the machine's line where it's a `full` suite, and that file gets the time it got them. A runner goes in front of the command and runs inside that claim. Returns its process number and start time."""
         # Unbuffered, so the board shows Python's output as it comes, not in blocks at the end.
         extra = {"PYTHONUNBUFFERED": "1"} | (env or {})
         env = os.environ | extra
@@ -3033,7 +3033,7 @@ class Tools:
         with output.open("ab") as log:
             # What has a Principal use its token is dropped for the repo command alone: then is workshop, which keeps the login of its shell.
             path = f"PATH={shlex.quote(gh_login.past(env['PATH']))} " if gh_login.ours(env) and "PATH" in env else ""
-            run_it = f'env $4 {path}"$5" -E -B -P -c "$6" "$7" "$8" "$9" sh -c "$1"' if line else f'env $4 {path}sh -c "$1"'
+            run_it = f'env $4 {path}"$5" -E -B -P -c "$6" "$7" "$8" "$9" {shlex.join(runner)} sh -c "$1"' if line else f'env $4 {path}sh -c "$1"'
             # then has its own session, as stopping the command would otherwise stop an `advance` that waits for others: docs/reference/commands.md.
             wrapper = f'{run_it}; echo $? > "$2"; setsid sh -c "$3" >/dev/null 2>&1'
             held = [sys.executable, HOLD, str(Path(__file__).resolve().parents[1]), str(line), "1" if full else ""] if line else []
