@@ -471,7 +471,7 @@ def same_option(now: Now, one: Go, click: dict[str, Any]) -> bool:
         return True
     try:
         sent = settles(now.engine, now.engine.store.find(click["ref"]), one)
-    except STOPS:
+    except asks.UNREADABLE:
         return False
     return (sent["command"], asks.plain(sent["words"])) == (click["command"], asks.plain(click["words"]))
 
