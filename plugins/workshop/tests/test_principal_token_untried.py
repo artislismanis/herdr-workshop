@@ -22,7 +22,7 @@ class PrincipalUntried(unittest.TestCase):
 
         with mock.patch("workshop.doctor.github_repo", return_value="o/r"), mock.patch("workshop.doctor._call", side_effect=call), mock.patch("workshop.doctor.git_uses_token", return_value=doctor.Result("r git uses the Principal token", True)):
             found = list(doctor.lead_token_checks("r", Path("/r"), LEAD))
-        said = " ".join(f"{r.name} {r.note} {r.detail}" for r in found).lower()
+        said = " ".join(f"{r.name} {r.note} {r.detail} {' '.join(r.untested)}" for r in found).lower()
         self.assertIn("workflow", said, f"no Principal token result names the push under .github/workflows: {found}")
         self.assertRegex(said, r"\b(prs?|pull requests?)\b", f"no Principal token result names opening a PR: {found}")
 
