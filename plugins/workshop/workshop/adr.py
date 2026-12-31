@@ -289,16 +289,19 @@ def read(text: str) -> dict[str, Any]:
         return adr
     entries: list[list[str]] = []
     ended = False  # a comment at the left edge has ended a `|` or `>` value
+    after_left_comment = False  # with only comments and blank lines since
     for line in (front[1] or "").split("\n"):
         if key := KEY.match(line):
             entries.append([key[2], key[3]])
-            ended = False
+            ended = after_left_comment = False
         elif line.startswith("#"):
             ended = bool(entries) and entries[-1][1].lstrip().startswith(("|", ">"))
+            after_left_comment = True
         elif _bare(line) and (ended or not (entries and re.match(r"\s|-(?:\s|$)|\]", line))):
             adr["unread"] = True
-        elif entries and not ended:
+        elif entries and not ended and not (after_left_comment and line.lstrip().startswith("#")):
             entries[-1][1] += f"\n{line}"
+            after_left_comment = after_left_comment and not line.strip()
     keys = [key for key, _ in entries]
     own = [key for key in PATHS if key in keys]
     if own:
