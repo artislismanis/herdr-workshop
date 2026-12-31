@@ -327,6 +327,10 @@ CASES = {
         ],
     ),
     "not_installed": ([lambda w: w.missing.append("A fix")], [lambda w: None]),
+    "not_uploaded": (
+        [lambda w: (w.store.write("dashboards.json", {"down": {"since": 1}}), w.cfg.update(dashboards={}))],
+        [lambda w: w.cfg.update(dashboards={}), lambda w: w.store.write("dashboards.json", {"down": {"since": 1}})],
+    ),
     "old_plugins": ([lambda w: plugin(w, "1.1.0")], [lambda w: plugin(w, "1.0.0"), lambda w: plugin(w, "abc123")]),
     "unlabelled": ([lambda w: labels(w, "has no size label.")], [lambda w: labels(w, ""), lambda w: (labels(w, "x"), w.cfg["repos"]["r"].update(needs_labels=False))]),
     "queue": ([lambda w: (w.run_(), w.poll(("8", "queued"), ("9", "queued")))], [lambda w: (w.run_(), w.poll(("9", "queued"))), lambda w: (w.run_("9"), w.run_("8"), w.poll(("9", "queued")))]),

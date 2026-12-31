@@ -37,7 +37,7 @@ Read only, free to run: `status`, `needs-you`, `explain`, `list`, `stats`.
 
 Acts for the person or speaks for them. Run only on their go: `answer`, `retry`, `rethink`, `override`, `drop`, `tidy`, `approve`, `send-to`, `keep`, `merge`, `merge-listed`, `merge-cancel`, `merge-after`, `decide`, `ask`, `hold`, `note`, `published`, `claim`, `reset-auto`, `resume`, `start`, `queue`, `apply-edit`, `prepare`, `sweep`, `follow-up`, `pr`, `reply`, `rerequest`, `fix-ci`, `fix-conflict`, `finish`, `review` (it counts as the person's your-review) and `schedule` and `update` (it installs code on this machine).
 
-Spends tokens or changes state without speaking for anyone. Leave these to the timer and the board: `refresh`, `size`, `ci`, `pr-context`, `doctor` (without `--no-launch`), `sample`, `tick`, `advance`.
+Spends tokens or changes state without speaking for anyone. Leave these to the timer and the board: `refresh`, `size`, `ci`, `pr-context`, `doctor` (without `--no-launch`), `sample`, `tick`, `advance`, `upload-dashboards`. With `--replace` it writes over a change in Grafana. Run that on their go.
 
 Opens something on the person's screen. Run only when they ask: `talk`, `board`, `open-board`, `lead`.
 
