@@ -161,7 +161,9 @@ def write_private(path: Path, text: str) -> None:
 
 
 LIVE: set[subprocess.Popen[Any]] = set()  # commands in a session of their own, which Ctrl-C doesn't reach
-LIVE_LOCK = threading.Lock()
+LIVE_LOCK = threading.RLock()  # the SIGTERM handler takes it too, and the thread it interrupts can hold it
+STARTING = False  # the main thread is starting a command that isn't in LIVE yet
+HELD = False  # SIGTERM came while it was
 HALT = threading.Event()  # set where Ctrl-C came to the main thread while others were running checks
 
 
@@ -187,6 +189,23 @@ def own_group(process: subprocess.Popen[Any]) -> Iterator[None]:
             LIVE.discard(process)
 
 
+@contextlib.contextmanager
+def starting() -> Iterator[None]:
+    """For a block that starts a command and adds it to LIVE. SIGTERM ends this process only after the block."""
+    global STARTING
+    with LIVE_LOCK:
+        main = threading.current_thread() is threading.main_thread()
+        if main:
+            STARTING = True
+        try:
+            yield
+        finally:
+            if main:
+                STARTING = False
+                if HELD:
+                    signal.raise_signal(signal.SIGTERM)
+
+
 def halt() -> None:
     HALT.set()
     with LIVE_LOCK:
@@ -199,7 +218,12 @@ def ends_on_sigterm() -> Iterator[None]:
     """SIGTERM kills each command `run` waits on, then ends this process as it would by itself: features/call_limits.md."""
 
     def end(number: int, frame: object) -> None:
-        for process in LIVE.copy():  # no LIVE_LOCK, as this thread can hold it already
+        global HELD
+        if STARTING:  # waiting here would hang, as the start is what this handler interrupted
+            HELD = True
+            return
+        LIVE_LOCK.acquire()  # waits for a start on another thread, and is never released so no more begin
+        for process in LIVE.copy():
             _kill_group(process)
         signal.signal(number, signal.SIG_DFL)
         signal.raise_signal(number)
@@ -221,7 +245,9 @@ def _run_bounded(argv: tuple[str, ...], cwd: Path | str | None, stdin: str | Non
     with tempfile.TemporaryFile("w+", encoding=encoding, errors=errors) as out, tempfile.TemporaryFile("w+", encoding=encoding, errors=errors) as err, tempfile.TemporaryFile("w+", encoding=encoding) as given:
         given.write(stdin or "")
         given.seek(0)
-        process = subprocess.Popen(argv, cwd=cwd, stdin=None if plain_io and stdin is None else given, stdout=out, stderr=err, env=env, start_new_session=True)
+        with starting():
+            process = subprocess.Popen(argv, cwd=cwd, stdin=None if plain_io and stdin is None else given, stdout=out, stderr=err, env=env, start_new_session=True)
+            LIVE.add(process)
         with own_group(process):
             process.wait(timeout=timeout)
         out.seek(0)

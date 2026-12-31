@@ -16,7 +16,7 @@ from unittest import mock
 import test_asks
 from fakes import FakeThrottle, FakeTools
 from test_steers import GitHub, Jira, remark, said
-from workshop import stats
+from workshop import acting, stats
 from workshop.engine import Engine
 from workshop.features import asks, note, other_comments, question_guard
 from workshop.pipeline import load
@@ -449,8 +449,13 @@ class Yes(Case):
         code, why = question_guard.before(self.engine, self.cfg, {"tool_input": {"questions": [asked]}, "tool_use_id": "t2"})
         self.assertEqual((code, why), (0, ""))
         self.assertIn(SUM, question)
+        chat = self.tmp / "own.jsonl"
+        chat.touch()
+        sits = mock.patch.object(acting, "sessions", return_value=[("own", "/x")])
+        sits.start()
+        self.addCleanup(sits.stop)
         response = {"answers": {question: f"{answer} suggestion {number}"}}
-        return "\n".join(question_guard.after(self.engine, {"tool_use_id": "t2", "tool_response": response}))
+        return "\n".join(question_guard.after(self.engine, {"tool_use_id": "t2", "tool_response": response, "transcript_path": str(chat)}))
 
     def test_a_click_in_a_question_box_adds_it_while_a_run_is_live(self):
         self.tick()
@@ -460,6 +465,16 @@ class Yes(Case):
         code, _, err = self.run_main("decide", str(number), "1")
         self.assertEqual(code, 0, err)
         self.assert_added()
+
+    def test_after_a_no_of_the_person_the_click_adds_nothing(self):
+        self.tick()
+        number = str(self.only().number)
+        self.box("Add")
+        with (self.tmp / "own.jsonl").open("a", encoding="utf-8") as chat:
+            chat.write(json.dumps({"type": "user", "origin": {"kind": "human"}, "message": {"content": f"no {number}"}}) + "\n")
+        code, _, err = self.run_main("decide", number, "1")
+        self.assertEqual((code, len(self.suggestions())), (1, 1))
+        self.assertIn("The click there does not count, as the person said no after it", err)
 
     def test_a_click_to_leave_it_is_no_yes(self):
         self.tick()

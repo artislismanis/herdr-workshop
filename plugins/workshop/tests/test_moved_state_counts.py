@@ -60,7 +60,7 @@ class Meaning(Roles):
                 self.assertEqual((run.sender, run.sender_who, run.sent_by(run.sender)), (step, who, [step] * bool(step)))
                 self.assertTrue((self.files_of() / "ai-review.md").exists())
 
-    def test_a_click_from_before_the_move_counts_and_a_used_or_lapsed_one_never_comes_back(self):
+    def test_a_click_from_before_the_move_is_kept_and_a_used_or_lapsed_one_never_comes_back(self):
         kind = lambda word: {"kind": word, "ref": "shop/K-1", "title": "A", "rated": "", "stop": "", "card": "", "command": "queue", "words": "", "said": "Yes"}
         new = question_guard.file_of("work_item", "shop/K-1")
         old = new.replace("work_item-", "ticket-")
@@ -71,7 +71,7 @@ class Meaning(Roles):
                 self.write(old, kind("ticket") | {"at": time.time() - 60})
                 self.apply()
                 self.assertFalse((self.root / old).exists())
-                click = question_guard.saved(SimpleNamespace(store=Store(self.root), clock=time.time), "work_item", "shop/K-1")
+                click = question_guard.kept(SimpleNamespace(store=Store(self.root), clock=time.time), "work_item", "shop/K-1")
                 self.assertEqual(click.get("said"), "Yes")
                 if after == "used":
                     (self.root / new).unlink()

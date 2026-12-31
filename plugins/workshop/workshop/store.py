@@ -293,6 +293,7 @@ class Run:
     proof_laid: bool = False  # the worktree may hold proof_base, so nothing else may read or commit it until it's put back
     hidden_entries: list[dict[str, Any]] = field(default_factory=list)  # the hidden tests' manifest as the proof began, so a change between its runs can't swap one
     hidden_laid: list[str] = field(default_factory=list)  # every file a proof has copied a hidden test to, so it never writes over anyone else's
+    breaks: dict[str, Any] = field(default_factory=dict)  # of the script that breaks the changed lines: features/breaks.md
     hidden_notes: list[str] = field(default_factory=list)  # what about the hidden tests you're told under Needs you
     folder: str = field(default="", compare=False)  # where its files are, which the store sets on each load and save
     flagged_tests: list[str] = field(default_factory=list)  # the last proof's weakened test lines, as `path: line`

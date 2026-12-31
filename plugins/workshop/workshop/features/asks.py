@@ -277,6 +277,12 @@ def locked_state(engine: Engine, wrote: list[int] | None = None) -> Iterator[dic
     """Its own lock, as `needs-you` never waits for workshop's. Written only where it changed, and `wrote` then gets the time of the file."""
     with (Path(engine.store.root) / LOCK).open("w") as held:
         fcntl.flock(held, fcntl.LOCK_EX)
+        try:
+            check_idents(engine.store)
+        except UNREADABLE:
+            from . import typed_go  # here, as that file loads this one
+
+            typed_go.end_refused(engine)  # before the write below loses what a number stood for
         state = read_state(engine.store, STATE)
         before = json.dumps(state, sort_keys=True)
         yield mend(state)
@@ -1018,7 +1024,7 @@ def decide_one(engine: Engine, cfg: dict[str, Any], number: str, one: Found, cho
     if one.kind == "suggestion":
         from . import other_comments  # here, as that file loads this one
 
-        return other_comments.decide(engine, one, choice)
+        return other_comments.decide(engine, cfg, one, choice)
     if one.to_do:
         raise ToolError(f"No answer clears decision {number}, so nothing was sent. {one.to_do}")
     if one.run and (one.kind == "talk" or one.kind == "draft" and choice == "talk"):

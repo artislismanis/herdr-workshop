@@ -54,7 +54,7 @@ class Typed(Sessions):
         super().setUp()
         self.repos("r")
         self.numbers, self.asked, self.turn = {("o/r", "7"): OPEN, ("o/r", "1"): OPEN}, [], 0
-        self.chat = self.tmp / "chat.jsonl"
+        self.chat = self.transcript()
         self.chat.write_text(json.dumps(user("queue r/7")) + "\n", encoding="utf-8")  # an old message, which proves nothing new
         for patch in (mock.patch.object(typed_go, "github_repo", side_effect=lambda path: f"o/{path.name}"), mock.patch.object(Tools, "numbered", lambda _, slug, number: self.github(slug, number))):
             patch.start()
@@ -92,6 +92,17 @@ class Typed(Sessions):
 
     def line(self, said):
         return shlex.split(re.search(r"Run `(workshop .+?)` now", said, re.S)[1])[1:]
+
+    def counting(self):
+        """The item of each saved go that a command in this chat would take."""
+        engine = self.engine()
+        engine.clock = lambda: self.now
+        saved = [json.loads(path.read_text(encoding="utf-8")) for path in self.files()]
+        return sorted(go["ref"] for go in saved if question_guard.saved(engine, config(), go["kind"], go["ref"]))
+
+    def forget(self):
+        for path in self.files():
+            path.unlink()
 
     def ended(self, how="used"):
         return [e for e in self.store.history() if e["type"] == "go_ended" and e["how"] == how]
@@ -174,6 +185,7 @@ class Words(Typed):
         self.stop("1", stands="wait", step=1, reason="plan asks: Ask: Which?\nWhy now: Two fit.\nOption 1: Split it\nOption 2: Do not split it\nRecommendation: 1, it fits.\n")
         self.assertEqual(self.line(self.type("#1 do not split it"))[-1], "Do not split it")  # an option with a word of refusal is still that option
         self.stop("1", stands="wait", step=1, reason="plan asks: Ask: Split it?\nWhy now: It is big.\nOption 1: Yes\nOption 2: No\nRecommendation: 1, it fits.\n")
+        self.forget()
         self.assertEqual((self.type("#1 no").count("Run `"), self.files()), (0, []))  # a no, also where an option has that name
         self.stop("1", stands="wait", step=1, reason=f"plan asks: {boxes.TWO}{boxes.TWO.replace('table?', 'name?')}")
         self.assertIn("Nothing was saved", self.type("#1 Add a table"))
@@ -281,21 +293,20 @@ class Ends(Typed):
             change()
             self.assertIn("has changed since", self.run_main("approve", "1")[2])
 
-    def test_a_no_takes_back_each_unused_go_and_says_where_one_was_used(self):
+    def test_after_a_no_the_command_of_an_unused_go_is_refused(self):
         self.gate()
-        nos = ("no #7", "Not now #7", "don't merge #7", "do not queue r/7, it is late", "#7 no", "#7 not now, thanks", "Wait with r#7 and/or #8", "hold on.\nIs #7 ready?", "I can\u2019t see why #7 is late", "cancel https://github.com/o/r/issues/7")
-        for no in nos:
-            self.type("queue #7")
-            self.assertIn("Taken back: the go for `workshop queue r/7`", self.type(no), no)
-            self.refuses()
+        for no in ("no #7", "Not now #7", "don't merge #7", "do not queue r/7, it is late", "#7 no", "#7 not now, thanks", "Wait with r#7 and/or #8", "hold on.\nIs #7 ready?", "I can\u2019t see why #7 is late", "cancel https://github.com/o/r/issues/7"):
+            with self.subTest(no):
+                self.type("queue #7")
+                self.assertEqual((self.type(no), len(self.files())), ("", 1))
+                self.assertIn("The typed go there does not count, as the person said no after it", self.refuses())
         self.click(self.box(), "Accept it")
-        self.assertIn("workshop approve r/1", self.type("no #1"))
-        self.assertEqual([(e["key"], e["source"]) for e in self.ended("taken back")], [("7", "typed")] * len(nos) + [("1", "click")])
+        self.assertEqual(self.type("no #1"), "")
+        self.assertIn("The click there does not count, as the person said no after it", self.run_main("approve", "1")[2])
+        self.assertEqual(self.ended("taken back"), [])
         self.type("queue #7")
         self.queue()
-        self.assertIn("was used at", self.type("no #7"))
         self.assertIn("No go was saved", self.type("no #7, queue #8"))
-        self.assertEqual((self.files(), self.asked[-1]), ([], ("o/r", "7")))
         self.type("queue #7")
         self.assertEqual(self.line(self.type("send back #1: rename it\nand do not touch #7")), ["send-to", "r/1", "rename it\nand do not touch #7"])
         self.assertIn("another message", self.type("send back #1: rename it\nplease don't queue #7"))
@@ -336,7 +347,7 @@ class Ends(Typed):
         self.type("queue #7")
         engine = self.engine()
         engine.clock = lambda: self.now
-        click = question_guard.saved(engine, "work_item", "r/7")
+        click = question_guard.saved(engine, config(), "work_item", "r/7")
         with question_guard.using(engine, [click]):
             with self.assertRaisesRegex(ToolError, "used already"), question_guard.using(engine, [click]):
                 self.fail("both act")
@@ -354,11 +365,17 @@ class Ends(Typed):
     def fail_to_write(self):
         raise PermissionError("read-only")
 
-    def test_a_click_of_an_older_version_is_still_a_click(self):
+    def test_a_click_of_an_older_version_asks_for_a_new_one(self):
         self.gate()
         self.click(self.box(), "Accept it")
         [path] = self.files()
-        self.assertNotIn("source", json.loads(path.read_text(encoding="utf-8")))
+        click = json.loads(path.read_text(encoding="utf-8"))
+        self.assertNotIn("source", click)
+        path.write_text(json.dumps({key: value for key, value in click.items() if key not in ("transcript", "start")}), encoding="utf-8")
+        said = self.run_main("approve", "1")[2]
+        self.assertIn("The click there does not count, as it has no place in a transcript", said)
+        self.assertIn("Open a question box", said)
+        self.click(self.box(), "Accept it")
         self.assertEqual((self.run_main("approve", "1")[0], self.ended()[0]["source"]), (0, "click"))
 
     def test_a_typed_go_accepts_no_hooks_and_applies_no_protected_edit(self):
@@ -385,7 +402,7 @@ class Merged(test_without_me.TickMerges):
         self.closing = {}
         self.tools.numbered = lambda slug, number: self.prs.get(number, {})
         self.tools.closing = lambda slug, number: self.closing.get(number, [])
-        self.chat = self.root / "chat.jsonl"
+        self.chat = (self.root / "lead").with_suffix(".jsonl")
         for patch in (mock.patch.object(typed_go, "github_repo", return_value="o/r"), mock.patch.object(acting, "sessions", return_value=[("lead", str(self.engine.store.root / "principal"))])):
             patch.start()
             self.addCleanup(patch.stop)
@@ -983,26 +1000,30 @@ class Record(Typed):
                 self.assertEqual([(e["act"], f"{e['repo']}/{e['key']}", e["words"]) for e in self.ended()][-1], ("send-to", "r/1", text))
 
     def test_in_any_order_a_go_leads_to_one_act_and_only_with_its_proof(self):
-        """Rules that always hold, on made-up runs of the hook, lines of the transcript, takings back and commands."""
+        """Rules that always hold, on made-up runs of the hook, lines of the transcript, refusals and commands."""
         rolls = random.Random(16)
         saved = proven = used = False
         seen = 0
         for step in range(400):
-            act = rolls.choice(("say", "again", "prove", "schedule", "no", "queue", "queue"))
+            act = rolls.choice(("say", "again", "prove", "schedule", "no", "a machine says no", "queue", "queue"))
             if act == "say":
                 self.turn += 1
                 self.assertIn("is saved", self.heard("queue #7"))
-                saved, proven, used = True, False, False
-            elif act == "again" and self.turn and saved:
+                saved, proven, used = True, saved and proven and not used, False  # one that still counts stays
+            elif act == "again" and self.turn:
                 self.heard("queue #7")
+                saved = saved or not used
             elif act == "prove":
                 self.write(rolls.choice((user, mid_turn))("queue #7"))
                 proven = saved
             elif act == "schedule":
                 self.write(user("queue #7", None))
             elif act == "no":
-                self.heard("no #7")
+                self.assertEqual(self.heard("no #7"), "")
+                self.write(user("no #7"))
                 saved = proven = False
+            elif act == "a machine says no":
+                self.write(user("no #7, stop", {"kind": "task-notification"}))
             elif act == "queue":
                 counts = saved and proven and not used
                 self.assertEqual(self.queue() == "Queued r/7.", counts, step)

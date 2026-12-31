@@ -76,6 +76,12 @@ The board and the list read no labels. They have the highest risk from prepare o
 
 Where workshop can't work out the risk this way, the box has the same line as the list. That can be no line at all.
 
+A sweep has no work item, so workshop reads no labels for it. Its box has the risk from the list. Without one there, the box has this line:
+
+```text
+Risk: none, as a sweep has no work item to rate.
+```
+
 ### The background of a gate
 
 Workshop writes these lines from the files in the folder of the run. They go into [the short text](question_first.md#the-short-text) of the box, the board and `workshop needs-you`. A long `What it does` line is cut or left out there. The card from `a` cuts each line after a few rows.
