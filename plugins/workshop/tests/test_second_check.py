@@ -877,6 +877,83 @@ class SendsBack(Checks):
         self.tick()
         self.assertEqual(len(self.kinds("sent_to")), 1)
 
+    def fixed_by_hand(self, commit="two", by="person"):
+        """A not safe, then a send-back by hand whose builder has ended, with the run at qa."""
+        self.checked(NOT_SAFE, stands="finished")
+        run = self.run_()
+        self.tools.statuses[run.agent] = "idle"
+        self.engine.principal = by == "principal"
+        self.engine.send_to(run, "build", "fix the total")
+        self.engine.principal = False
+        run = self.run_()
+        run.step, run.phase = run.index_of("qa"), "prompted"
+        run.set_command(4242, "began")
+        self.engine.save(run)
+        self.tools.heads, self.tools.stopped_started = [commit], []
+
+    def test_no_send_back_where_a_send_back_by_hand_has_a_new_commit(self):
+        for by in ("person", "principal"):
+            with self.subTest(by):
+                self.setUp()
+                self.fixed_by_hand(by=by)
+                rounds = self.run_().rounds
+                self.tick()
+                run = self.run_()
+                self.assertEqual((run.current["id"], run.rounds, run.loops.get("second-check"), self.tools.stopped_started), ("qa", rounds, None, []))
+                run.step, run.phase = run.index_of("ai-review"), ""
+                self.engine.save(run)
+                self.tick()
+                self.assertEqual([e["sender"] for e in self.kinds("sent_to")], ["your-review"])
+
+    def test_the_fixed_commit_gets_a_check_and_the_merge_waits_for_its_safe(self):
+        self.fixed_by_hand()
+        self.tick()
+        run = self.run_()
+        run.set_command()
+        run.stands = "finished"
+        self.engine.save(run)
+        self.github("two")
+        self.tick()
+        (check,) = [r for r in self.checks() if not r.over and r.start == "two"]
+        self.assertEqual(self.held("two"), ("held", "its second check hasn't ended"))
+        (self.engine.store.files(check) / "check.md").write_text(SAFE, encoding="utf-8")
+        self.tools.statuses[check.step_agent] = "idle"
+        self.engine.advance(check)
+        self.assertEqual(self.held("two")[1], "")
+
+    def test_a_send_back_by_hand_with_no_commit_leaves_the_merge_held(self):
+        self.fixed_by_hand(commit="one")
+        self.tick()
+        self.assertEqual((self.run_().current["id"], self.kinds("sent_to")[-1]["sender"]), ("build", "second-check"))
+        self.assertEqual(second_check.bars(self.engine, self.cfg, "repo", URL, "one"), second_check.NOT_SAFE)
+
+    def test_a_new_commit_with_no_send_back_by_hand_still_goes_back_once(self):
+        self.checked(NOT_SAFE, stands="finished")
+        self.tools.statuses[self.run_().agent] = "idle"
+        self.tools.heads = ["two"]
+        self.tick()
+        self.tick()
+        self.assertEqual([e["sender"] for e in self.kinds("sent_to")], ["second-check"])
+
+    def test_a_send_back_for_an_unread_note_does_not_count(self):
+        self.checked(NOT_SAFE, stands="finished")
+        run = self.run_()
+        self.engine.store.event(run, "sent_to", step="build", by="note", who="", sender="note", verdict="REJECTED")
+        self.tools.statuses[run.agent] = "idle"
+        self.tools.heads = ["two"]
+        self.tick()
+        self.assertEqual(self.kinds("sent_to")[-1]["sender"], "second-check")
+
+    def test_a_send_back_by_hand_before_the_verdict_does_not_count(self):
+        run = self.delivery(stands="finished")
+        self.engine.store.event(run, "sent_to", step="build", by="board", who="person", sender="your-review", verdict="REJECTED")
+        self.tools.statuses[run.agent] = "idle"
+        self.tick()
+        self.report(NOT_SAFE)
+        self.tools.heads = ["two"]
+        self.tick()
+        self.assertEqual(self.kinds("sent_to")[-1]["sender"], "second-check")
+
     def test_a_finished_run_goes_back_while_its_your_review_agent_is_busy(self):
         self.checked(NOT_SAFE, stands="finished")
         self.tools.statuses[self.run_().agent] = "working"

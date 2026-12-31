@@ -189,6 +189,15 @@ The run goes back to `build` with the faults that block, and without the notes. 
 
 The builder can leave the code as it is. No new check then starts, and the PR waits for you. A check you drop leaves its PR waiting too.
 
+### Fixed before the send-back
+
+Workshop sends nothing back where both of these hold:
+
+- You or the Principal sent the run back after the verdict.
+- The local branch has a commit other than the one the check read.
+
+Workshop tests this when the send-back is due. Any new commit counts, even a clean merge of the base. The new commit gets its own check, and the merge waits for its `safe`. A send-back for an unread [note](note.md) does not count.
+
 ### A stopped check
 
 A check never carries on once it stops. Where it waits on a question, run `workshop answer check-<key> "<text>"`. Where it failed or its agent is at a prompt, run `workshop retry check-<key>` or `workshop override check-<key>`. `resume` and an answer in its pane do the same. The next tick then starts a new check in a fresh checkout. The new check does not see what you typed. Of the [retry rules](../../../../docs/reference/operator.md), only pane busy applies to a check.
