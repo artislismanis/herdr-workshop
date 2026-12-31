@@ -13,10 +13,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from workshop.backlog import SNAPSHOT  # noqa: E402
 from workshop.board import ANSWER, Ask, Board  # noqa: E402
 from workshop.engine import Engine  # noqa: E402
+from workshop.short import fitted  # noqa: E402
 from workshop.stats import stats, stats_data  # noqa: E402
 from workshop.store import Store  # noqa: E402
 from workshop.usage import stamp  # noqa: E402
-from board_fakes import pick_first, event, pr, run  # noqa: E402
+from board_fakes import joined, pick_first, event, pr, run  # noqa: E402
 from test_board_keys import Screen  # noqa: E402
 
 STOP = "2026-10-31T12:30:00Z"
@@ -187,7 +188,7 @@ class Logged(unittest.TestCase):
         self.assertEqual((found["what"], found["waited"], found["took"]), ("answered", 125.0, 25.0))
 
     def test_what_you_chose_is_first_other_own_or_talk(self):
-        self.assertEqual(self.answer()["chose"], "recommended")
+        self.assertEqual(self.answer()["chose"], "first")
         self.stop("1")
         self.assertEqual(self.answer(curses.KEY_DOWN, curses.KEY_DOWN, curses.KEY_DOWN)["chose"], "talk")
         self.stop("1")
@@ -202,6 +203,27 @@ class Logged(unittest.TestCase):
         self.board.begin_note(Ask("r/1", "Which?", (), (("A", "retry", ""), ("B", "retry", "b"), ("Talk", "talk", "")), "Say", "retry", counted=True, recommended=True))
         self.board.press(10)
         self.assertEqual(self.logged("board_ask")[-1]["chose"], "recommended")
+
+    def test_an_answer_logs_recommended_only_where_the_card_shows_the_mark(self):
+        """Many cards, with a short text and without one."""
+        rng = random.Random(1686)
+        seen = set()
+        for _ in range(200):
+            rows = rng.randint(1, 3)
+            recommended, short = rng.random() < 0.5, rng.random() < 0.7
+            labels = [f"Way {n}" for n in range(1, rows + 1)]
+            if recommended:
+                labels[0] += " (recommended)"
+            part = fitted("Which?", options=[(n, f"Way {n}") for n in range(1, rows + 1)], picked=rng.choice([None, 1]), reason=rng.choice(["", "It is quicker."])) if short else None
+            options = (*((label, "retry", "") for label in labels), ("Talk", "talk", ""))
+            self.board.begin_note(Ask("r/1", "Which?", (), options, "Say", "retry", counted=True, recommended=recommended, short=part))
+            drawn = "(recommended)" in joined(self.board.note(100))
+            self.assertEqual(self.board.choice is None, not drawn and rows > 1, (recommended, part))
+            pick_first(self.board)
+            self.board.press(10)
+            self.assertEqual(self.logged("board_ask")[-1]["chose"], "recommended" if drawn else "first", (recommended, part))
+            seen.add((short, drawn, recommended))
+        self.assertLessEqual({(True, True, True), (True, False, True), (True, False, False), (False, True, True), (False, False, False)}, seen)
 
     def test_a_card_that_offers_only_a_talk_logs_talk_and_no_options(self):
         self.board.begin_note(Ask("r/1", "Which?", (), (("Talk", "talk", ""),), "Answer", "answer", counted=True))

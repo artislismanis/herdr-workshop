@@ -32,7 +32,7 @@ from ..sources import failures, make_source, needs_labels, together
 from ..store import SNAPSHOT, TICK_HEALTH, TOP, Run, item_runs, read_jsonl, stamp, utc
 from ..tools import owner_repo, tracking_ref
 from ..without_me import UNREVIEWED
-from . import Command, install
+from . import Command, dashboards, install
 from .asks import held_up
 from .hide_tokens import hide
 from .plan_clash import merged
@@ -550,6 +550,11 @@ def not_installed(look: Look) -> Iterator[str]:
         yield f"{len(titles)} merged commits of workshop aren't installed: `{updates.command(updates.CHECKOUT)}`{f'. {why}' if why else ''}"
 
 
+def not_uploaded(look: Look) -> Iterator[str]:
+    if "dashboards" in look.cfg:
+        yield from dashboards.lines(look.engine.store, look.now)
+
+
 def version(text: Any) -> tuple[int, ...]:
     """Empty for what isn't a version, such as a commit id."""
     parts = str(text or "").split(".")
@@ -623,7 +628,7 @@ CHECKS: tuple[tuple[Callable[[Look], Iterator[str | ToolError]], str], ...] = (
     (send_backs, "which runs were sent back"), (growing, "whether a review's faults grow"), (rework, "how much rework there is"),
     (slow_step, "which steps are slow"), (cap, "how many runs are going"), (load_high, "how high the load is"),
     (early, "which passes came early"), (ready, "which PRs are ready to merge"), (unreviewed, "which PRs lack a review"), (not_installed, "whether workshop is installed"),
-    (old_plugins, "whether the plugins are installed"), (unlabelled, "which queued work items lack labels"),
+    (not_uploaded, "whether the dashboards are uploaded"), (old_plugins, "whether the plugins are installed"), (unlabelled, "which queued work items lack labels"),
     (queue, "what starts by itself"), (free_slot, "whether a slot is free"),
 )
 

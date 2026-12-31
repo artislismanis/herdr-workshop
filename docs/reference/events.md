@@ -9,6 +9,8 @@ status: draft
 
 Workshop appends one JSON object a line to `~/.local/state/workshop/events.jsonl`. `workshop events` prints each type with its meaning and fields. Workshop refuses to log a type that isn't listed. It also refuses one that lacks a needed field.
 
+Each upload of a dashboard logs `dashboard_uploaded`, under repo `workshop` and key `dashboards`. It has the `uid` and the `commit`. [The upload of dashboards](../../plugins/workshop/workshop/features/dashboards.md) says when one goes out.
+
 ## `machine`
 
 The load of one machine and the runs on it. A tick logs it every five minutes at most, under repo `workshop` and key `machine`. [The load of the machine](../../plugins/workshop/workshop/features/machine.md) says when a tick leaves a field out.

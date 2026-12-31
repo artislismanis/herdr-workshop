@@ -14,6 +14,7 @@ from ..boardview import Work
 from ..engine import Engine
 from ..events import NAME, NUMBER, Event, Field, ended_as
 from ..launch import work_of
+from ..learn import _escaped
 from ..outcomes import DAY
 from ..share import NOT_A_WORK_ITEM
 from ..stats import PR_RUN, _by, _causes, _machine_send_backs, _merges, _step_of, _stops, _work_item_of, _totals, _waits
@@ -34,7 +35,7 @@ EVENTS = {
         "2026-12-25",
         "The first tick of a UTC day worked out one row of the questions page. All rows are logged together, under `workshop` and `week`.",
         {
-            "question": Field("the panel: `finish`, `time`, `rework`, `stops` or `cost`", mark=NAME),
+            "question": Field("the panel: `finish`, `time`, `rework`, `late`, `stops` or `cost`", mark=NAME),
             "row": Field("its place in the panel, from 1", mark=NUMBER),
             "figure": Field("what it counts, which can be a step, a cause or a kind of stop, or `none` for a row with nothing to list", mark=NAME),
             "now": Field("the figure over the last 7 whole UTC days, null with no value", mark=NUMBER),
@@ -52,6 +53,7 @@ class Week:
     merged: int
     hours: float | None
     rounds: int
+    late: int  # faults found after the AI review passed
     unset: int  # send-backs with no cause
     unpriced: int
     paid: float  # on tries that merged
@@ -97,6 +99,11 @@ def _tries(log: list[dict[str, Any]], before: float) -> list[Try]:
     return [one for tries in found.values() for one in tries]
 
 
+def _traced(log: list[dict[str, Any]]) -> int:
+    """The reverts and follow-up fixes in the log, each once."""
+    return sum(len(_escaped(log, repo, 0)) for repo in {e["repo"] for e in log})
+
+
 def _week(log: list[dict[str, Any]], end: float, claimed: dict[tuple[str, str], float], work: Work) -> Week:
     """The work of the 7 days up to `end`. A try that ended in them brings all its rounds logged before `end`."""
     past = [e for e in log if spent_at(e) < end]
@@ -105,6 +112,8 @@ def _week(log: list[dict[str, Any]], end: float, claimed: dict[tuple[str, str], 
     first = {(m.repo, m.key): m.at for m in reversed(merges)}
     hours = [(at - claimed[work_item]) / 3600 for work_item, at in first.items() if work_item in claimed]
     spent = [e for e in events if e["type"] == "spent"]
+    returns = _machine_send_backs(events)
+    traced = _traced(past) - _traced([e for e in past if spent_at(e) < end - WEEK])  # so one logged in both weeks counts in its first
     causes = _causes(events)
     on_pr = {id(m.event): [e for e in m.spent if PR_RUN.fullmatch(e["key"])] for m in merges}
     ended = [one for one in _tries(log, end) if one.end and end - WEEK <= spent_at(one.end) < end]
@@ -113,7 +122,8 @@ def _week(log: list[dict[str, Any]], end: float, claimed: dict[tuple[str, str], 
     return Week(
         merged=len(first),
         hours=median(hours) if hours else None,
-        rounds=len(_machine_send_backs(events)),
+        rounds=len(returns),
+        late=traced + sum(e["by"] == "second-check" for e in returns),
         unset=sum(counts.get("unset", 0) for counts in causes.values()),
         unpriced=sum(e["usd"] is None for e in paid + lost),
         paid=_totals(paid)["usd"],
@@ -165,6 +175,7 @@ def rows(events: list[dict[str, Any]], now: float, work: Work) -> list[dict[str,
         "finish": [row("Merges a day", lambda week: week.merged / 7, True, fewer=True), row("Median hours to merge", lambda week: week.hours, True)],
         "time": top(lambda week: week.minutes, each=True),
         "rework": [row("Rounds for each merge", lambda week: week.each(week.rounds), True), *top(lambda week: week.causes), row("Rounds with no cause", lambda week: week.unset)],
+        "late": [row("Late faults for each merge", lambda week: week.each(week.late))],
         "stops": [row("Stops for each merge", lambda week: week.each(sum(week.stops.values())), True), *top(lambda week: week.stops)],
         "cost": [
             row("Spend for each merge", lambda week: week.each(week.paid), True),

@@ -213,6 +213,7 @@ class Run:
     noted_report: str = ""  # the hash of a reviewer's report once workshop added its wait for cores: features/second_check.md
     check_due: bool = False  # a merge found its PR needs a second check, which its start didn't show
     check_tried: str = ""  # the commit its last second check started on, so each gets one
+    check_refused: str = ""  # the commit GitHub's limit last refused a check of, so it's said once
     offered: bool = False  # its clean verdict was put to you as a merge offer
     found_late: bool = False  # a second AI review whose findings are on a card, as its PR merged before anything could act on them
     handed: bool = False  # its blocking finding went to a reply run
@@ -971,6 +972,10 @@ class Store:
         """The work items split off from this one at its sign-off, from the log, as agents can write the run's folder."""
         logged = [e for e in self.history() if e["type"] in ("part_filed", "split") and e["repo"] == repo and e["key"] == f"prep-{key}"]
         return list(dict.fromkeys(part for e in logged for part in (e["parts"] if e["type"] == "split" else [e["part"]])))
+
+    def dropped(self, repo: str, key: str) -> list[str]:
+        """The filed parts left out of the design at the last sign-off, from the log as `parts` is."""
+        return next((e["dropped"] for e in reversed(self.history()) if e["type"] == "signed_off" and "dropped" in e and e["repo"] == repo and e["key"] == f"prep-{key}"), [])
 
     def exists(self, repo: str, key: str) -> bool:
         return self.path(repo, key).exists()

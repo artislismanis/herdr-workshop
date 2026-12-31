@@ -11,6 +11,8 @@ The list takes `medium` and `high`, and anything else is a config error. Left ou
 
 A check starts once the last review passes and git holds all the work, on a run that is working or done. The last review is `security`, or `ai-review` without it. The run goes on to its PR and CI meanwhile. The check waits for a free slot, as any run does. A run [on hold](hold.md) gets no check until the hold ends. A run gets one verdict for each commit and PR.
 
+Where the [limit of GitHub](github_limit.md) refuses the start, later ticks try the same commit again. Workshop tells you once for that commit, and [the merge waits](#what-it-does-to-the-merge). A start that fails for any other reason is not tried again on that commit.
+
 No check starts while the run is fixing a conflict with its base. That lasts until workshop pushes the fix, after `qa` and any review due. On a PR out of draft, the push needs your go.
 
 A `restack` step holds the check until the step ends. A separate `fix-conflict` run does not hold the check of a finished run. While a conflict holds a check, `workshop explain` says so. A check already running when workshop finds the conflict goes on.

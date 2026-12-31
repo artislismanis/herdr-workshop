@@ -19,7 +19,7 @@ DASHBOARD = ROOT / "telemetry" / "delivery-dashboard.json"
 SPEND = ROOT / "telemetry" / "claude-code-dashboard.json"
 DOC = ROOT / "docs" / "how-to" / "see-delivery-over-time.md"
 PARTS = {
-    "Are we faster this week?": ["Work items merged", "Median hours from start to merge", "Times sent back per merged item", "Spend per merged item"],
+    "Are we faster this week?": ["Work items merged", "Median hours from start to merge", "Times sent back per merged item", "Late faults per merged item", "Spend per merged item"],
     "Where do the hours go?": ["Hours of all runs by day"],
     "Which step costs us most?": ["Steps by spend"],
     "Do reviews find real faults?": ["Share of reviews that sent work back", "Reviews by step and model"],
@@ -187,24 +187,48 @@ class Faster(unittest.TestCase):
         first = [e for n in range(2) for e in work_item(MONDAY - 10 * DAY + n, f"a{n}", 4.0) + back(MONDAY - 10 * DAY, f"a{n}", 1)]
         slow = MONDAY - 3 * DAY
         second = [*(e for n in range(2) for e in work_item(slow + n, f"b{n}", 2.0) + back(slow, f"b{n}", 3)), ev(slow, "claimed", "c"), spent(slow + 60, "c", 2.0), ev(slow + 5 * HOUR, "merged", "c")]
-        merged, hours, rounds, usd = self.week(*first, *second)
-        self.assertEqual((merged[0], hours[0], rounds[0], usd[0]), (3, 2, 2, 2))
+        merged, hours, rounds, late, usd = self.week(*first, *second)
+        self.assertEqual((merged[0], hours[0], rounds[0], late[0], usd[0]), (3, 2, 2, 0, 2))
         for (_, change), wanted in zip((merged, hours, rounds, usd), (0.5, 0, 1, -0.5), strict=True):
             self.assertAlmostEqual(change, wanted, 3)
 
+    def test_late_faults_are_second_check_send_backs_reverts_and_fixes_over_the_merges(self):
+        def back(at, key, sender):
+            return ev(at, "sent_to", key, step="build", by="check", sender=sender, verdict="NOT_SAFE")
+
+        before, this = MONDAY - 10 * DAY, MONDAY - 3 * DAY
+        first = [*work_item(before, "a"), back(before, "a", "second-check")]
+        second = [*work_item(this, "b"), *work_item(this + 1, "c"), back(this, "b", "second-check"), back(this, "b", "ai-review")]
+        second += [ev(this, "reverted", "a", pr="p/1", commit="abc"), ev(this, "followed_up", "b", pr="p/2", fix="p/3"), ev(this, "followed_up", "b", pr="p/2", fix="p/4"), ev(this, "reopened", "c", pr="p/5")]
+        _, _, rounds, late, _ = self.week(*first, *second)
+        self.assertEqual((rounds[0], late), (1, [2, 1]))  # 4 faults over 2 merges, up from 1 over 1
+
+    def test_one_revert_or_fix_logged_twice_counts_once(self):
+        at = MONDAY - 3 * DAY
+        twice = [ev(at + n, kind, "a", pr="p/1", **{field: by}) for n in range(2) for kind, field, by in (("reverted", "commit", "abc"), ("followed_up", "fix", "p/2"))]
+        self.assertEqual(self.week(*work_item(at, "a"), *twice)[3], [2, None])
+
+    def test_the_texts_say_how_to_read_the_two_figures_and_what_is_not_counted(self):
+        together = "Both down means better code. Send-backs down with late faults up means the review got softer."
+        for title in (FASTER[2], SHARE):
+            self.assertIn(together, panels()[title]["description"])
+        said = panels()[FASTER[3]]["description"]
+        for words in ("only by a revert or a follow-up fix within 14 days", "Other bugs are not counted.", "counts those send-backs too"):
+            self.assertIn(words, said)
+
     def test_a_week_with_nothing_before_has_a_blank_change_and_no_merges_is_no_figure(self):
-        self.assertEqual(self.week(*work_item(MONDAY - DAY, "a")), [[1, None], [2, None], [0, None], [1, None]])
-        self.assertEqual(self.week(*work_item(MONDAY - 9 * DAY, "a")), [[0, -1], None, None, None])
+        self.assertEqual(self.week(*work_item(MONDAY - DAY, "a")), [[1, None], [2, None], [0, None], [0, None], [1, None]])
+        self.assertEqual(self.week(*work_item(MONDAY - 9 * DAY, "a")), [[0, -1], None, None, None, None])
 
     def test_an_old_line_or_two_machines_give_no_figure(self):
         log = work_item(MONDAY - DAY, "a")
         self.assertIsNotNone(self.week(*log, now=self.NOW + 2 * DAY - 1)[0])
-        self.assertEqual(self.week(*log, now=self.NOW + 2 * DAY), [None] * 4)
+        self.assertEqual(self.week(*log, now=self.NOW + 2 * DAY), [None] * 5)
         lines = [sent("week_figure", "week", self.NOW, **row) | {"host": host} for host in "ab" for row in week_figures.rows(log, self.NOW, WORK)]
         self.assertEqual(figures(FASTER[0], lines, now=self.NOW), [])
 
     def test_the_range_is_fixed_and_each_figure_is_a_row_of_the_six_questions(self):
-        for title, (question, row) in zip(FASTER, (("finish", 1), ("finish", 2), ("rework", 1), ("cost", 1)), strict=True):
+        for title, (question, row) in zip(FASTER, (("finish", 1), ("finish", 2), ("rework", 1), ("late", 1), ("cost", 1)), strict=True):
             panel = panels()[title]
             self.assertEqual((panel["type"], panel["timeFrom"], panel["fieldConfig"]["defaults"]["noValue"]), ("stat", "2d", "No figure"))
             for target in panel["targets"][:3]:

@@ -27,7 +27,7 @@ from .pipeline import RISKS, SECTIONS, SIZES, STAGES, state_root
 from .quarantine import label_for, refusal
 from .review import fenced
 from .shell import ToolError, run, run_json
-from .steers import GONE, Said, comment_parts, comment_prefix, gh_name, steers as steered
+from .steers import GONE, Said, comment_parts, comment_prefix, gh_name, joined, steers as steered
 from .tools import WRITERS, Tools
 from .store import stamp
 
@@ -462,7 +462,7 @@ class GitHubSource:
             comments = comment_parts(said, self._steering(me), me.casefold(), (comment_prefix(),))
         else:
             comments = []
-        body = "\n\n".join([i["body"], *comments])
+        body = joined([i["body"], *comments])
         return WorkItem(key, i["title"], body, i["url"], bug=any(n["name"].lower() == "bug" for n in i.get("labels", [])), description=i["body"])
 
     def myself(self, key: str) -> str:
@@ -800,7 +800,7 @@ class JiraSource:
             left = len(_section_files(files)) - len(self._steered(files))
             said = [self._said(key, c) for c in comments]
             parts = comment_parts(said, self._steering(), self.me, self._marks(), left) if said or left else []
-        body = "\n\n".join([f.get("description") or "", *self._sections(attached), *parts])
+        body = joined([f.get("description") or "", *self._sections(attached), *parts])
         bug = (f.get("issuetype") or {}).get("name", "").lower() == "bug"
         return WorkItem(key, f["summary"], body, f"{self.base}/browse/{key}", bug=bug, design_file=attached.get("design.md", ""), requirements_file=attached.get("requirements.md", ""), description=f.get("description") or "")
 
