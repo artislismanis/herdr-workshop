@@ -10,7 +10,7 @@ from typing import Any, Callable
 
 from . import old_names
 from .reason_codes import listed_word
-from .review import section
+from .review import section, uncommented
 
 ID = r"[\w-]+"  # a session id that is safe in a file name
 PRINCIPAL_TAB = "Principal"
@@ -202,19 +202,19 @@ def approvals_source(path: Path | None = None, repo: str = "") -> Path | None:
 
 def keeps_skills(path: Path | None, repo: str, work: Path) -> bool:
     """Whether the worktree or your workflow choices rely on skills, which `--disable-slash-commands` takes away."""
-    return any((work / ".claude" / folder).is_dir() for folder in ("skills", "commands")) or workflow_source(path, repo) is not None
+    return any((work / ".claude" / folder).is_dir() for folder in ("skills", "commands")) or bool(workflow_choices(path, repo))
 
 
 def workflow_choices(path: Path | None = None, repo: str = "") -> str:
-    """Your workflow choices as a step's prompt carries them, or nothing without a workflow.md. With two files, each sits under a heading and the later wins."""
-    files = workflow_files(path, repo)
-    if not files:
+    """Your workflow choices as a step's prompt carries them, or nothing where no workflow.md has any. Where two files have choices, each sits under a heading and the later wins."""
+    held = [(file, text) for file in workflow_files(path, repo) if (text := uncommented(file.read_text(encoding="utf-8")).strip())]
+    if not held:
         return ""
-    read = lambda file: file.read_text(encoding="utf-8").strip()  # noqa: E731
     rules = "Where one applies to this step, follow it over the repo's guidance and the general advice above. It can't change the rules for this step that follow"
-    if len(files) == 1:
-        return f"The person's workflow choices for this repo, from `{files[0]}`. {rules}:\n\n{read(files[0])}"
-    parts = "\n\n".join(f"# From `{file}`\n\n{read(file)}" for file in files)
+    if len(held) == 1:
+        file, text = held[0]
+        return f"The person's workflow choices for this repo, from `{file}`. {rules}:\n\n{text}"
+    parts = "\n\n".join(f"# From `{file}`\n\n{text}" for file, text in held)
     return f"The person's workflow choices for this repo, from two files: the first for every repo, the second for this repo. Where they clash, the second wins. {rules}:\n\n{parts}"
 
 

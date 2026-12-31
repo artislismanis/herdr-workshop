@@ -51,6 +51,9 @@ FOLD = re.compile(r"^<details><summary>(.*)</summary>\s*$")  # the line that ope
 TAG = re.compile(r"<(/?)details\b", re.IGNORECASE)
 CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)")
 ITEM = re.compile(r"^( {0,3})(?:[-*+]|\d{1,9}[.)])\s+\S")
+MARK = re.compile(f"{CODE_SPAN.pattern}|<!--")  # whichever starts first wins
+FILL = "\0"
+IN_LINE = re.compile(r"[^\r\n\v\f\x1c-\x1e\x85\u2028\u2029]")  # any character that doesn't end a line for `splitlines`
 COUNTED = {"departures", "known gaps", "old faults", "protected files"}  # sections whose fold gives a count, even with a line of prose above the list
 TESTS = "Tests and acceptance criteria"  # what the fold of the section with that table is called
 LONGEST_TITLE = 60  # characters of a first line in the title of a fold
@@ -189,6 +192,40 @@ def fenced(lines: list[str]) -> dict[int, bool]:
         elif fence:
             found[number] = True
     return found
+
+
+class HtmlComments(NamedTuple):
+    spans: list[tuple[int, int]]  # the start and end of each comment
+    filled: str  # the text with FILL over each comment but its line ends, so places match
+    open: bool  # a `<!--` has no `-->` after it
+
+
+def html_comments(text: str) -> HtmlComments:
+    """The HTML comments of a Markdown text. A `<!--` in a code block or between backticks is text. One with no `-->` after it hides nothing."""
+    spans: list[tuple[int, int]] = []
+    filled, at = text, 0
+    while (start := _opening(filled, at)) is not None and (end := text.find("-->", start + 2)) >= 0:
+        at = end + 3
+        spans.append((start, at))
+        filled = filled[:start] + IN_LINE.sub(FILL, filled[start:at]) + filled[at:]  # so a fence or backtick in a comment counts for nothing
+    return HtmlComments(spans, filled, start is not None)
+
+
+def _opening(text: str, at: int) -> int | None:
+    """The place of the next `<!--` outside code, from `at` on."""
+    code, offset = fenced(text.splitlines()), 0
+    for number, line in enumerate(text.splitlines(keepends=True)):
+        if number not in code and offset + len(line) > at:
+            for mark in MARK.finditer(line, max(at - offset, 0)):
+                if mark[0] == "<!--":
+                    return offset + mark.start()
+        offset += len(line)
+    return None
+
+
+def uncommented(text: str) -> str:
+    """The text without its comments, their line ends kept."""
+    return html_comments(text).filled.replace(FILL, "")
 
 
 def headings(lines: list[str]) -> list[tuple[int, int, str]] | None:
