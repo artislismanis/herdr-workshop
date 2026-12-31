@@ -132,6 +132,20 @@ The go is for the PR you name. In a stack, each layer below needs its own go or 
 
 A new commit ends the go, a conflict fix by workshop too. An update that workshop made from the base doesn't, where its files are those of a clean merge. A new typed go lifts an earlier `workshop merge-cancel`. To end a merge that waits for its checks, use `merge-cancel`, as `no #12` takes back an unused go alone.
 
+### An update from the base after you type a merge
+
+The tick can bring the branch up to date before the Principal uses your go. Where that update is a clean merge, your go still counts. A second check that said `safe` before it counts too.
+
+The command of the Principal saves your merge. It goes in by itself once the checks of the updated commit pass:
+
+- The list of checks has to hold each required check. An empty list passes only where the commit before the update had no checks either.
+- Workshop marks a draft ready once those checks pass. The merge then waits for the checks this starts.
+- No new second check starts while the merge waits.
+- A failed check ends the merge, and so does a commit by anyone else. You get a notice.
+- Where git can't compare the files of the update, the command merges nothing. Your go stays, so the Principal can run it again.
+
+This is for the PR you name. A lower PR in its stack needs a second check of its own new commit.
+
 ### What proves you typed it
 
 Claude Code marks each message in the transcript of the chat with who sent it. The command reads what came after the hook ran. It needs the same words there, in a message with the mark of a person. A scheduled prompt, a task notice, a helper or another session has another mark or none. Where the proof is missing, the command refuses. For a queue or a gate, it says to open the question box. For a merge, type the go again or press `M`.
