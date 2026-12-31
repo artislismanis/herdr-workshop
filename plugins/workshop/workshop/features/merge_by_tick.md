@@ -260,7 +260,7 @@ While [a trial](merge_together.md#while-a-trial-runs) runs in the repo, workshop
 
 A go at any other commit is refused as moved. It is refused even where the tick itself moved the head. Where GitHub can't be reached, the go isn't taken, so give it again. After either refusal, the merge of the tick waits as before. A go refused later leaves the PR to the next tick. Where the tick had updated the branch, it leaves the PR to the Principal unless a review passed on the new head.
 
-A go you type in the Principal chat also counts after a clean update by the tick. [What happens to it then](typed_go.md#an-update-from-the-base-after-you-type-a-merge) has the rest.
+A go you type in the Principal chat also counts after a clean update by the tick. The merge then [waits for the checks of the updated commit](typed_go.md#an-update-from-the-base-after-you-type-a-merge).
 
 `merge-listed` reads the head of every PR the tick waits on before it ends any of those merges. Where GitHub is offline then, it keeps the list for your next go. Once it takes your go, the run that listed the PRs gets an answer.
 

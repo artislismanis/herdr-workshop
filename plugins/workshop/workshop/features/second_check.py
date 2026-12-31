@@ -18,7 +18,7 @@ from ..review import with_gaps
 from ..said import PERSON, PRINCIPAL
 from ..shell import limited_by
 from ..store import Run, read_state
-from ..without_me import merged_together, risk_now, same_code, updated_from, updates_under
+from ..without_me import merged_together, risk_now, updated_from, updates_under
 
 RISKS_LISTED = ("medium", "high")
 SENDER = "second-check"  # who a send-back is from, which is no step of the pipeline it goes back into
@@ -103,28 +103,30 @@ def holds(engine: Engine, run: Run, head: str) -> str:
 
 
 def refusal(engine: Engine, cfg: dict[str, Any], name: str, url: str, head: str, carried: str = "", mark: bool = True) -> str:
-    """Why a merge with no person of url, at head, waits on a second check, or nothing. Only a safe of that commit lifts it, or of `carried`, which head only adds the base to. On a typed go, so does one of an earlier commit that head only adds updates by workshop to. mark is as in _unrecorded()."""
+    """Why a merge with no person of url, at head, waits on a second check, or nothing. Only a safe of that commit lifts it, or of `carried`, which head only adds the base to. mark is as in _unrecorded()."""
     if not listed(cfg, name):
         return ""
     if why := _broken(engine):
         return f"{url} waits for you: {why}. {YOURS}."
     for layer in merged_together(engine, url):  # GitHub merges the PRs below this one along with it
         mine = pr_key(layer) == pr_key(url)
-        if mine and pr_key(url) in engine.typed and (was := checked_head(engine, url)) not in ("", head, carried) and same_code(engine, cfg, name, url, was, head):
-            carried = was
         if why := _bars(engine, cfg, name, layer, (lambda: head) if mine else (lambda: engine.tools.checks(layer)[0]), carried if mine else "") or (_barred_under(engine, url, head) if mine and pr_key(url) in engine.typed else "") or _unrecorded(engine, cfg, name, layer, mark):
             return f"{layer} waits for you: {why}. {YOURS}."
     return ""
 
 
-def checked_head(engine: Engine, url: str) -> str:
-    """The commit the last second check of the PR judged, or nothing."""
-    return "" if _broken(engine) else second_verdicts(engine.store).get(pr_key(url), {}).get("head", "")
+def checked_head(engine: Engine, cfg: Mapping[str, Any], name: str, url: str, head: str) -> str:
+    """The commit the last second check of the PR judged, or nothing where that check counts for head."""
+    if not listed(cfg, name) or _broken(engine):
+        return ""
+    judged = second_verdicts(engine.store).get(pr_key(url), {}).get("head", "")
+    return "" if judged in updated_from(engine, url, head) else judged
 
 
 def _barred_under(engine: Engine, url: str, head: str) -> str:
     """NOT_SAFE where a commit that updates by workshop led to head from was judged so, or nothing. It stops at the commit the last check of the PR judged."""
-    barred, judged = _barred(second_verdicts(engine.store)), checked_head(engine, url)
+    said = second_verdicts(engine.store)
+    barred, judged = _barred(said), said.get(pr_key(url), {}).get("head")
     if not barred or judged == head:
         return ""
     for _, before, _ in updates_under(engine, url, head):

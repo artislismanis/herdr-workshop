@@ -493,7 +493,7 @@ class Merged(test_without_me.TickMerges):
                         self.ticks()
                     elif merges:
                         self.go()
-                        self.ticks()  # the log has no line of this update, so the merge waits first
+                        self.ticks()  # the go is for the commit before the update, so the merge waits first
                     else:
                         self.refuses("has a new commit.*question box")
                     self.landed(merges)
