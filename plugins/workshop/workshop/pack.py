@@ -20,6 +20,7 @@ from .shell import ToolError
 CAP = 40_000  # characters, so one `Read` takes it whole
 SECONDS = 10
 CUT_ROOM = 2_500
+PATTERN = 16_000  # characters of names in one pattern, as `git grep -P` refuses about 32,000
 LONG = 3_000  # a longer caller or test is shown around the line that matters
 NEAR = 10
 NAMED = 12  # source files one line of the cut list names
@@ -74,6 +75,23 @@ class Block:
     text: str
 
 
+def file_diffs(diff: str) -> list[str]:
+    return [chunk for chunk in re.split(r"(?m)^(?=diff --git )", diff) if chunk]
+
+
+def alternations(words: Sequence[str]) -> list[str]:
+    """The words as `a|b|c`, split to fit `PATTERN`. A longer word gets its own part."""
+    parts: list[list[str]] = [[]]
+    size = 0
+    for word in map(re.escape, words):
+        if parts[-1] and size + len(word) > PATTERN:
+            parts.append([])
+            size = 0
+        parts[-1].append(word)
+        size += len(word) + 1
+    return ["|".join(part) for part in parts]
+
+
 class Tree:
     """One git tree, less the paths that stay out."""
 
@@ -81,6 +99,7 @@ class Tree:
         self.work, self.tree, self.deadline = work, tree, deadline
         self.skip = [f":(exclude,literal){path}" for path in skip]
         self.parsed: dict[str, tuple[list[str], list[Function], ast.AST] | None] = {}
+        self.texts: dict[str, str | None] = {}  # None where `read` gives nothing
 
     def git(self, *args: str, stdin: bytes | None = None, ok: tuple[int, ...] = (0,)) -> str:
         left = self.deadline - time.monotonic()
@@ -99,24 +118,44 @@ class Tree:
     def read(self, paths: Iterable[str]) -> dict[str, str]:
         """The text of each path the tree has, less binary files and ones past `BIG_FILE`."""
         wanted = [path for path in dict.fromkeys(paths) if "\n" not in path]
-        if not wanted:
-            return {}
-        left = self.deadline - time.monotonic()
-        try:
-            done = subprocess.run(["git", "cat-file", "--batch"], cwd=self.work, input="".join(f"{self.tree}:{p}\n" for p in wanted).encode(), capture_output=True, timeout=max(left, 0.01))
-        except subprocess.TimeoutExpired:
-            raise OutOfTime() from None
-        if done.returncode:
-            raise ToolError(f"git cat-file failed: {done.stderr.decode(errors='replace').strip()}")
-        found, out, at = {}, done.stdout, 0
-        for path in wanted:
-            end = out.index(b"\n", at)
-            head, at = out[at:end].split(), end + 1
-            if len(head) != 3 or not head[2].isdigit():
-                continue
-            body, at = out[at : at + int(head[2])], at + int(head[2]) + 1
-            if head[1] == b"blob" and len(body) <= BIG_FILE and b"\0" not in body:
-                found[path] = body.decode(errors="replace")
+        if unread := [path for path in wanted if path not in self.texts]:
+            left = self.deadline - time.monotonic()
+            try:
+                done = subprocess.run(["git", "cat-file", "--batch"], cwd=self.work, input="".join(f"{self.tree}:{p}\n" for p in unread).encode(), capture_output=True, timeout=max(left, 0.01))
+            except subprocess.TimeoutExpired:
+                raise OutOfTime() from None
+            if done.returncode:
+                raise ToolError(f"git cat-file failed: {done.stderr.decode(errors='replace').strip()}")
+            out, at = done.stdout, 0
+            for path in unread:
+                end = out.index(b"\n", at)
+                head, at = out[at:end].split(), end + 1
+                self.texts[path] = None
+                if len(head) != 3 or not head[2].isdigit():
+                    continue
+                body, at = out[at : at + int(head[2])], at + int(head[2]) + 1
+                if head[1] == b"blob" and len(body) <= BIG_FILE and b"\0" not in body:
+                    self.texts[path] = body.decode(errors="replace")
+        return {path: text for path in wanted if (text := self.texts[path]) is not None}
+
+    def changes(self, since: str) -> list[tuple[list[str], str, str, str]]:
+        """Each file that differs from the tree `since`.
+
+        Each item holds the fields of its `--raw` line, the old path, the new path and its `-U0` diff. A path is empty on the side that lacks the file.
+        """
+        out = self.git("diff", "--raw", "-z", "-p", "-U0", "-M", "--no-color", "--no-ext-diff", "--no-textconv", "--submodule=short", since, self.tree, "--", *self.skip)
+        raw, _, patch = out.partition("\0\0")
+        said, chunks = iter(raw.split("\0") if raw else []), iter(file_diffs(patch))
+        found = []
+        for line in said:
+            head, path = line.split(), next(said)
+            status = head[-1][0]
+            was, now = "" if status == "A" else path, "" if status == "D" else path
+            if status in "RC":
+                now = next(said)
+            # a change of type has two diffs: the path removed, then added
+            halves = 2 if status not in "AD" and head[0][1:3] != head[1][:2] else 1
+            found.append((head, was, now, "".join(next(chunks) for _ in range(halves))))
         return found
 
     def grep(self, *args: str, paths: Sequence[str] = (".",)) -> list[list[str]]:
@@ -126,15 +165,22 @@ class Tree:
             return [[name.partition(":")[2]] for name in out.split("\0") if name]
         return [[fields[0].partition(":")[2], *fields[1:]] for line in out.split("\n") if len(fields := line.split("\0", 2)) == 3]
 
+    def grep_any(self, words: Sequence[str], pattern: str, *args: str, paths: Sequence[str] = (".",)) -> list[list[str]]:
+        """`grep` for `pattern` with the words in its `{}`. Long lists take several searches. Each hit is given once."""
+        found = {}
+        for either in alternations(words):
+            for hit in self.grep(*args, "-e", pattern.replace("{}", either), paths=paths):
+                found[tuple(hit[:2])] = hit
+        return list(found.values())
+
     def grep_words(self, words: Sequence[str]) -> list[list[str]]:
         """Each line that holds one of these as a whole word."""
-        # One pattern, as `-F` slows with each word it is given. Not `\b`, which misses a `$` at the edge of a name.
-        one = f"(?<![A-Za-z0-9_])(?:{'|'.join(map(re.escape, words))})(?![A-Za-z0-9_])"
+        # Many words to a pattern, as `-F` slows with each word. Not `\b`, which misses a `$` at the edge of a name.
         try:
-            return self.grep("-n", "-P", "-e", one)
+            return self.grep_any(words, "(?<![A-Za-z0-9_])(?:{})(?![A-Za-z0-9_])", "-n", "-P")
         except OutOfTime:
             raise
-        except (ToolError, OSError):  # a `git` with no PCRE, or too many words for one pattern
+        except (ToolError, OSError):  # a `git` with no PCRE, or one word too long for any pattern
             return self.grep("-n", "-w", "-F", *(arg for word in words for arg in ("-e", word)))
 
     def python(self, paths: Iterable[str]) -> dict[str, tuple[list[str], list[Function], ast.AST] | None]:
@@ -319,13 +365,14 @@ def gather(old: Tree, new: Tree, files: list[tuple[str, str, str]], notes: list[
     before, after = old.python(was for _, was, _ in python if was), new.python(now for _, _, now in python if now)
     texts = new.read(now for _, _, now in files if now and not now.endswith(".py"))
     earlier = old.read(was for _, was, now in files if was and not (now or was).endswith(".py"))
+    diffs = {now: diff for _, was, now, diff in new.changes(old.tree) if was and now}
     for status, was, now in files:
         path = now or was
         if status == "D":
             notes.append(f"`{was}` is deleted.")
         read_old, read_new = was in before or was in earlier, now in after or now in texts
         if read_old and read_new:
-            ranges = changed_lines(new.git("diff", "-U0", "--no-ext-diff", "--no-textconv", f"{old.tree}:{was}", f"{new.tree}:{now}"))
+            ranges = changed_lines(diffs[now])
         else:  # with one side to read, all of it counts as changed
             ranges = ([(1, 10**9)] if read_old else [], [(1, 10**9)] if read_new else [])
         if path.endswith(".py"):
@@ -447,8 +494,8 @@ def callees(new: Tree, calls: dict[str, set[str]], modules: dict[str, set[str]],
     try:
         wanted = {name for name in calls if searched(name) and name.isidentifier()}
         if wanted:
-            pattern = rf"(def|class)[[:space:]]+({'|'.join(sorted(wanted))})([^A-Za-z0-9_]|$)"
-            parsed = new.python(path for path, *_ in new.grep("-l", "-E", "-e", pattern, paths=("*.py",)))
+            defining = new.grep_any(sorted(wanted), r"(def|class)[[:space:]]+({})([^A-Za-z0-9_]|$)", "-l", "-E", paths=("*.py",))
+            parsed = new.python(path for path, *_ in defining)
             for path, file in parsed.items():
                 if not file:
                     continue
@@ -550,7 +597,7 @@ def build(work: Path, before: str, after: str, skip: Sequence[str] = (), cap: in
         files.append((status, was, now))
     files.sort(key=lambda file: rank(file[2] or file[1]))
     diff = new.git("diff", *options, before, after, "--", ".", *new.skip)
-    chunks = [chunk for chunk in re.split(r"(?m)^(?=diff --git )", diff) if chunk]
+    chunks = file_diffs(diff)
     chunks.sort(key=lambda chunk: rank(chunk.partition("\n")[0].rpartition(" b/")[2]))
     notes: list[str] = []
     sections: dict[str, list[Block]] = {title: [] for title, _ in SHARES[1:]}
