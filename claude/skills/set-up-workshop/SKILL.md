@@ -49,7 +49,9 @@ gh auth status
 
 Read `pins` in the clone. It lists the oldest herdr, wt, hunk and gh that work. Python must be 3.11 or newer.
 
-With a tool missing or too old, name each one with its link. Then stop: install nothing until the user has it. Where `gh` isn't logged in, ask the user to run `gh auth login`.
+With `herdr`, `wt`, `gh`, `git`, Claude Code or Python missing or too old, name each one with its link. Then stop: install nothing until the user has it. Where `gh` isn't logged in, ask the user to run `gh auth login`.
+
+Only the full workbench needs `hunk` and `jq`. With one missing, name it with its link and go on. Do the same where `hunk` is too old.
 
 | Tool | Link |
 |---|---|
@@ -77,6 +79,8 @@ for skill in set-up-workshop workshop-config use-workshop; do
   cmp "<clone>/claude/skills/$skill/SKILL.md" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/$skill/SKILL.md"
 done
 ```
+
+Run no install of the full workbench while `hunk` or `jq` is missing, or `hunk` is old. A half done install then waits for the tool. A new user picks the plugin alone or gets the tool first.
 
 Take the first line that fits:
 
@@ -111,6 +115,7 @@ This adds the `workshop` command and the skills. It leaves the user's own setup 
 
 - No setup hook for a new worktree. It gets no packages and no `.env`, so tests may fail.
 - No `hunk-pr-notes` or `hunk-pr-push`. The user can't review a PR or post a review of it.
+- With `hunk` missing or too old, reviews don't open in a pane. The user reads each draft PR on GitHub.
 - No timer files, so `workshop schedule` has nothing to turn on.
 - No herdr keyboard shortcuts, `wt-open`, hunk settings or rule for Claude.
 - No `annotate` plugin for herdr. A draft work item doesn't open beside the chat. Claude gives its path instead.

@@ -148,6 +148,18 @@ class SetUpSkill(unittest.TestCase):
         for lack in ("No setup hook", "`hunk-pr-notes`", "`hunk-pr-push`", "`workshop schedule` has nothing to turn on", "`annotate`", "`workshop update`"):
             self.assertIn(lack, alone)
 
+    def test_the_plugin_alone_installs_without_hunk_or_jq(self):
+        tools = section("1. Tools")
+        [stops] = re.findall(r"^With (.+?) missing or too old, name each one", tools, re.M)
+        self.assertEqual(re.findall(r"`(\w+)`|(Claude Code|Python)", stops),
+                         [("herdr", ""), ("wt", ""), ("gh", ""), ("git", ""), ("", "Claude Code"), ("", "Python")])
+        self.assertIn("Only the full workbench needs `hunk` and `jq`. With one missing, name it with its link and go on.", tools)
+        self.assertIn("reviews don't open in a pane", section("Plugin alone"))
+
+    def test_no_full_workbench_without_hunk_or_jq(self):
+        before_the_cases = section("2. Install").split("Take the first line that fits:")[0]
+        self.assertIn("Run no install of the full workbench while `hunk` or `jq` is missing, or `hunk` is old.", before_the_cases)
+
     def test_each_change_waits_for_a_yes(self):
         rules = section("How to run each step")
         self.assertIn("Get a yes before you install, create a label or edit an issue. Get one before the full `workshop doctor` or the start of a work item too.", rules)
