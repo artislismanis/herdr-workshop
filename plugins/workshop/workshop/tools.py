@@ -1684,7 +1684,7 @@ class Tools:
         """A Claude session to talk things through with, in a tab beside the board. A second press goes back to it. `fresh` opens a new chat from the handover and closes the old tab. A `work_items` tag lets it close and comment, and starts its comments with that tag. `remote_control` lets the person reach it from a phone."""
         if fresh and not handed_over(home):
             raise ToolError(f"Write {handover()} first, as the fresh chat starts from it.")
-        if not board_open:  # a second start would be typed into the board as keys: docs/reference/board.md
+        if not board_open:
             self.open_board()
         space = next(s["workspace_id"] for s in run_json("herdr", "workspace", "list")["result"]["workspaces"] if s.get("label") == BOARD)
         old = [tab["tab_id"] for tab in run_json("herdr", "tab", "list", "--workspace", space)["result"]["tabs"] if tab["label"] == PRINCIPAL_TAB]
