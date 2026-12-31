@@ -321,9 +321,9 @@ def show_list(cfg: dict[str, Any], as_json: bool) -> None:
         print(json.dumps({"repos": found}, indent=2))
 
 
-def open_principal(engine: Engine, cfg: dict[str, Any], prefix: str, fresh: bool = False) -> None:
+def open_principal(engine: Engine, cfg: dict[str, Any], prefix: str, fresh: bool = False, **opened: bool) -> None:
     chat = role_settings(cfg, "principal")
-    engine.tools.open_principal(engine.store.state_path("principal"), chat.get("mcp", []), chat.get("allow", []), chat.get("name", tools.PRINCIPAL_TAB), prefix if "work_items" in acts_of(cfg) else "", fresh=fresh, remote_control=chat.get("remote_control", False))
+    engine.tools.open_principal(engine.store.state_path("principal"), chat.get("mcp", []), chat.get("allow", []), chat.get("name", tools.PRINCIPAL_TAB), prefix if "work_items" in acts_of(cfg) else "", fresh=fresh, remote_control=chat.get("remote_control", False), **opened)
 
 
 def show_refresh(cfg: dict[str, Any], store: Store) -> None:

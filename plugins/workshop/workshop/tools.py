@@ -1648,7 +1648,7 @@ class Tools:
         run("herdr", "pane", "run", made["result"]["root_pane"]["pane_id"], f"exec {Path.home()}/.local/bin/workshop board")
         self._to_top(made["result"]["workspace"]["workspace_id"])
 
-    def open_workspace(self, principal: Callable[[], None]) -> None:
+    def open_workspace(self, principal: Callable[..., None]) -> None:
         """Open the board, the Principal and a shell: docs/reference/board.md."""
         self.open_board()
         space, front = next((s["workspace_id"], s.get("active_tab_id")) for s in run_json("herdr", "workspace", "list")["result"]["workspaces"] if s.get("label") == BOARD)
@@ -1658,7 +1658,7 @@ class Tools:
         failed = None
         if PRINCIPAL_TAB not in labels:
             try:
-                principal()
+                principal(board_open=True)
             except (ToolError, OSError) as why:
                 failed = why
             run("herdr", "tab", "focus", front)
@@ -1680,11 +1680,12 @@ class Tools:
             run("herdr", "tab", "focus", tab)
         run("herdr", "pane", "run", pane, f"exec {Path.home()}/.local/bin/workshop board")
 
-    def open_principal(self, home: Path, servers: list[str] | None = None, allow: list[str] | None = None, name: str = PRINCIPAL_TAB, work_items: str = "", fresh: bool = False, remote_control: bool = False) -> None:
+    def open_principal(self, home: Path, servers: list[str] | None = None, allow: list[str] | None = None, name: str = PRINCIPAL_TAB, work_items: str = "", fresh: bool = False, remote_control: bool = False, board_open: bool = False) -> None:
         """A Claude session to talk things through with, in a tab beside the board. A second press goes back to it. `fresh` opens a new chat from the handover and closes the old tab. A `work_items` tag lets it close and comment, and starts its comments with that tag. `remote_control` lets the person reach it from a phone."""
         if fresh and not handed_over(home):
             raise ToolError(f"Write {handover()} first, as the fresh chat starts from it.")
-        self.open_board()
+        if not board_open:  # a second start would be typed into the board as keys: docs/reference/board.md
+            self.open_board()
         space = next(s["workspace_id"] for s in run_json("herdr", "workspace", "list")["result"]["workspaces"] if s.get("label") == BOARD)
         old = [tab["tab_id"] for tab in run_json("herdr", "tab", "list", "--workspace", space)["result"]["tabs"] if tab["label"] == PRINCIPAL_TAB]
         if old and not fresh:
