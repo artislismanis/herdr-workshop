@@ -25,7 +25,7 @@ class Keeps(Case):
 
         return mock.patch.object(self.tools, "prompt", side_effect=fails)
 
-    def sent_back(self):
+    def stopped_at_build(self):
         """`build` sent back by `ai-review`, and its prompt fails."""
         run = self.to_verify()
         with self.fail_send("build"):
@@ -44,13 +44,13 @@ class Keeps(Case):
         self.assertFalse(run.work_item_changed)
 
     def test_a_retry_points_a_fresh_agent_at_the_last_report(self):
-        run = self.engine.retry(self.sent_back())
+        run = self.engine.retry(self.stopped_at_build())
         self.assertEqual(run.stands, "working", run.reason)
         self.assertIn(EARLIER, self.tools.prompts[-1][1])
         self.assertIn("build-1.md", self.tools.prompts[-1][1])
 
     def test_a_pass_by_hand_leaves_no_findings_or_sender(self):
-        run = self.engine.accept(self.sent_back())
+        run = self.engine.accept(self.stopped_at_build())
         self.assertEqual((run.current["id"], run.stands), ("ai-review", "working"), run.reason)
         self.assertEqual(run.prompted_with[:2], ["", ""])  # what the next agent step was prompted with
 
