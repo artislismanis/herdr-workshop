@@ -223,7 +223,7 @@ The step to format 3 takes the names of fields, values, files and folders from `
 
 - `lead.json` in the folder of a run, which becomes `operator.json`. Its key `park` becomes `stop_count`
 - `lead-proposals.json`, `lead-cost.json` and `wait-lead.json`, which take the names of the Operator and the Principal
-- The clicks of a question box, in `agent-settings/goes/`. A click still counts for its 24 hours
+- The clicks of a question box, in `agent-settings/goes/`. A click keeps its 24 hours. A click from a version that saved no place in a transcript doesn't count, so click again
 - The note beside each test copy, in `~/.herdr/worktrees/test-copies/`
 
 The folder `lead/` moves whole and becomes `principal/`, and [no old chat opens](#the-chat-of-the-principal-in-a-move) after that.

@@ -106,6 +106,8 @@ def in_use(files: Path) -> set[str]:
 
 
 TASK_ID = re.compile(r"<task-id>(\w+)</task-id>")
+TEAMMATE = "Another Claude session sent a message:\n<teammate-message "  # how Claude Code opens one, which has no mark
+TEAMMATE_END = "\nThis came from another Claude session"  # and the line it ends with
 
 
 DENIED = re.compile(r"^Permission to use Bash with command .* has been denied\.$", re.DOTALL)
@@ -327,18 +329,33 @@ def entries(path: Path, holding: tuple[str, ...] = (), start: int = 0) -> Iterat
             yield entry
 
 
-def _typed(entry: dict[str, Any]) -> str:
-    """The text of a message a person typed, or nothing. One typed while a turn runs is an attachment."""
+def _sent(entry: dict[str, Any]) -> tuple[str, str]:
+    """Who sent a message, as `human`, `machine` or nothing where it has no mark, and its text, each block on a line of its own. One sent while a turn runs is an attachment, which holds the marks itself."""
     queued = entry.get("type") == "attachment"
     said = fields(entry.get("attachment") if queued else entry)
-    if not (queued or entry.get("type") == "user") or entry.get("isSidechain") or fields(said.get("origin")).get("kind") != "human":
-        return ""
-    return plain(said.get("prompt") if queued else fields(said.get("message")).get("content")).strip()
+    if not (queued or entry.get("type") == "user") or entry.get("isSidechain"):
+        return "", ""
+    text = plain(said.get("prompt") if queued else fields(said.get("message")).get("content"), "\n").strip()
+    kind = fields(said.get("origin")).get("kind")
+    machine = kind or said.get("isMeta") or said.get("isCompactSummary") or said.get("promptSource") == "system" or _teammate(text)
+    return "human" if kind == "human" else "machine" if machine else "", text
 
 
-def typed_after(path: Path, start: int) -> list[str]:
-    """Each message a person typed that comes after this many bytes of the transcript."""
-    return [said for entry in entries(path, ('"human"',), start) if (said := _typed(entry))]
+def _teammate(text: str) -> bool:
+    """Whether the whole of this text is a message from a teammate agent. Words on a line after its end can be the person's, as Claude Code can join messages."""
+    return text.startswith(TEAMMATE) and "\n" not in text.split(TEAMMATE_END, 1)[-1]
+
+
+def _typed(entry: dict[str, Any]) -> str:
+    """The text of a message with the mark of a person, or nothing."""
+    who, said = _sent(entry)
+    return said if who == "human" else ""
+
+
+def typed_after(path: Path, start: int) -> list[tuple[str, bool]]:
+    """Each message after this many bytes of the transcript that no machine sent, and whether it has the mark of a person."""
+    found = (_sent(entry) for entry in entries(path, ('"user"', '"attachment"'), start))
+    return [(said, who == "human") for who, said in found if said and who != "machine"]
 
 
 def _queued(entry: dict[str, Any], held: list[tuple[str, float]]) -> None:
@@ -415,10 +432,10 @@ def blocks(entry: dict[str, Any]) -> Iterator[dict[str, Any]]:
         yield from (block for block in content if isinstance(block, dict))
 
 
-def plain(content: object) -> str:
-    """A message's own text, leaving out tool results."""
+def plain(content: object, between: str = "") -> str:
+    """A message's own text, leaving out tool results. `between` goes between its blocks."""
     if isinstance(content, list):
-        return "".join(str(block.get("text", "")) for block in map(fields, content) if block.get("type") == "text")
+        return between.join(str(block.get("text", "")) for block in map(fields, content) if block.get("type") == "text")
     return content if isinstance(content, str) else ""
 
 
