@@ -133,7 +133,7 @@ class Tonight(unittest.TestCase):
 
     def test_a_merge_ahead_has_the_link_of_a_pr_that_is_open(self):
         self.save("1", at="ci", cell="S-high", pr=PR)
-        self.assertEqual(self.tonight()["ahead"], [{"ref": "r/1", "steps": ["merge"], "may": [], "pr": PR}])
+        self.assertEqual(self.tonight()["ahead"], [{"ref": "r/1", "title": "", "link": "", "steps": ["merge"], "may": [], "pr": PR}])
         self.assertIn(PR, self.run_main("needs-you", "--tonight").split())
 
     def test_a_pr_that_has_ended_has_no_step_to_come_on_it(self):

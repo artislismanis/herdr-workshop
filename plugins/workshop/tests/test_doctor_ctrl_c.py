@@ -91,10 +91,8 @@ class NothingMoreStarts(unittest.TestCase):
         self.fake("github_repo", lambda path: "o/r")
         self.fake("folder_gone", lambda source: "")
         self.fake("make_source", self.counted("source", lambda *args: mock.Mock(ready=lambda: [])))
-        real, call = subprocess.run, self.counted("call", lambda argv: subprocess.CompletedProcess(argv, 1, "", "no"))
-        patch = mock.patch.object(module.subprocess, "run", lambda argv, **how: call(argv) if "env" in how else real(argv, **how))  # only _call names env
-        patch.start()
-        self.addCleanup(patch.stop)
+        call = self.counted("call", lambda argv: subprocess.CompletedProcess(argv, 1, "", "no"))
+        self.fake("bounded", lambda argv, *rest, **how: call(argv))  # only _call uses it
         self.fake("run_json", self.counted("gh", lambda *argv, **how: [] if "label" in argv else {"login": "me"}))
         self.fake("script", self.counted("preflight", lambda command: "true"))
         for name in ("repo_trusted", "pipelines", "old_pipelines", "left_out", "prompts", "workflow", "standards_in_use", "worktree_files", "repo_settings"):

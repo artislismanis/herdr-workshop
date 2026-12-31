@@ -6,7 +6,7 @@ from itertools import groupby
 from statistics import median
 from typing import Any, NamedTuple
 
-from ..boardview import Line, Span, cell, columns, number_of, plain, rule, wrapped
+from ..boardview import Line, Span, cell, columns, number_of, plain, rule, work_item_cell, wrapped
 from ..events import ended_as
 from ..outcomes import Merged
 from ..shadow import claims
@@ -111,10 +111,12 @@ def fitted(wide: str, narrow: str, width: int) -> str:
 
 
 def named(repo: str, rest: str, room: int, title: str = "") -> str:
-    """`rest`, the work item and PR, stays whole as it tells two lines apart. The title gets only the room the name leaves."""
+    """The repo and the title give way first, as `rest` tells two lines apart. A key too long for the line is cut, and the PR number stays."""
     if columns(repo + rest) > room:
         kept = room - columns(rest)
         repo = cell(repo, kept).rstrip() if kept > 0 else ""
+        if kept < 0 and " #" in rest:
+            rest = work_item_cell(rest, room).rstrip()
     name = repo + rest
     left = room - columns(name) - 1
     return f"{name} {cell(title, left).rstrip()}" if title and left > 1 else name

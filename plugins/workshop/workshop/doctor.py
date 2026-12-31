@@ -33,7 +33,7 @@ from .quarantine import label_for, standing
 from .publishers import publishers, warnings as publisher_warnings
 from .schedule import TIMER
 from .scoring import scorers
-from .shell import GITHUB_HOST, HALT, ToolError, dns_failure, halt, herdr_run, herdr_socket, hosts, jira_host, on_screen, own_group, run, run_json, unresolved
+from .shell import GITHUB_HOST, HALT, ToolError, bounded, dns_failure, halt, herdr_run, herdr_socket, hosts, jira_host, on_screen, own_group, run, run_json, unresolved
 from .sources import JiraSource, MultiSource, PrepareSource, bad_sources, folder_gone, make_source, owner
 from .store import FORMAT, Store, UnknownFormat, Unreadable, read_jsonl, read_run
 from .tools import LOCAL_SETTINGS, PREFLIGHT_SECONDS, RECORDED, SESSION_HOOK, Launch, Tools, agent_settings, claude_settings, launch_profile, clean_env, script, slug, temp_folder, token_env, tracking_ref
@@ -661,8 +661,8 @@ def _call(argv: list[str], cwd: Path | None = None, token: str = "", stdin: str 
     env = (clean_env(token_env(token)) | gh_login.git_asks("!gh auth git-credential") if token else os.environ) | {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}
     _go_on()
     try:
-        return subprocess.run(argv, cwd=cwd, env=env, input=stdin, capture_output=True, text=True, timeout=TOKEN_SECONDS)
-    except (OSError, subprocess.TimeoutExpired) as failed:
+        return bounded(tuple(argv), cwd, env=env, stdin=stdin, timeout=TOKEN_SECONDS, plain_io=False)
+    except (OSError, ToolError) as failed:
         return subprocess.CompletedProcess(argv, 1, "", str(failed))
 
 

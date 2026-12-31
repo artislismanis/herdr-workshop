@@ -4,7 +4,7 @@
 
 - `Waits on you now` holds each [open decision](asks.md) the Principal does not settle. Each has the number it has in `workshop needs-you`. Answer with `workshop decide <number> <choice>`. Where no answer clears one, `decide` names the key or command. Each merge has its full link.
 - `With the Principal` holds each decision [the Principal settles](asks.md#who-settles-each-one). With no Principal chat, those are under `Waits on you now`.
-- `Will wait on you` holds live runs and queued work items. Each has a step ahead that needs you, and the list names it.
+- `Will wait on you` holds live runs and queued work items. Each has a step ahead that needs you, and the list names it. Under each are its title and full link, where workshop has saved them.
 
 The list leaves out [settled runs](../../../../docs/reference/board.md#settled-and-snoozed-runs). The command starts nothing and answers nothing. `--json` gives the same list under `decisions` and `ahead`. The Principal brings you the list each evening.
 

@@ -128,7 +128,7 @@ class PassedThenFailed(Reviewed):
         self.tools.replies = ["1 | test | the plan moved on"]
         run = self.red(run, 1, 0)
         run = self.engine.accept(self.finish_agent(run, run.step_agent, "acceptance-tests", "VERDICT: BLOCKED\n"))
-        self.assertEqual((self.passed(run), run.phase), ([LOCKED, STAYS], "proof-hidden-0"))
+        self.assertEqual((self.passed(run), run.phase), ([LOCKED, STAYS], "proof-hidden"))
         self.tools.replies = ["1 | code | no lock"]
         self.red(run, 1, 0)
         self.assertEqual(self.answers(), [(1, "test"), (1, "code")])
@@ -234,9 +234,7 @@ class Properties(Reviewed):
 
         self.tools.replies = [reply, ""]
         target, name, stand_in = (self.tools, "claude", claude) if cut == "claude" else (self.engine.store, "event", logged)
-        log, finished = hidden.command_file(self.kept(), "proof-hidden-1", "log"), self.records() / "proof-hidden-1.exit"
-        log.write_text(f"{LOG}\n", encoding="utf-8")
-        finished.write_text(f"{codes[1]}\n", encoding="utf-8")
+        self.stand_in("hidden-1", codes[1], LOG)
         if cut:
             with patch.object(target, name, stand_in):
                 try:
@@ -248,8 +246,7 @@ class Properties(Reviewed):
             self.tools.replies = [reply, ""]
             run = self.engine.advance(self.engine.store.load("repo", "DE-1"))
         while run.phase.startswith("proof-"):  # a tick killed after a save starts the tests again
-            side = int(run.phase.removeprefix("proof-hidden-"))
-            run = self.ran(run, f"hidden-{side}", codes[side], LOG)
+            run = self.ran(self.ran(run, "hidden-0", codes[0], LOG), "hidden-1", codes[1], LOG)
         return run.current["id"], run.stands, run.hidden_failed_before, [one["line"] for one in run.hidden_passed_before], run.hidden_rewrites, set(self.answers())
 
 

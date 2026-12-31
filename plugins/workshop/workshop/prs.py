@@ -41,6 +41,11 @@ def searches(scope: str, now: float) -> dict[str, tuple[str, int]]:
     }
 
 
+def full(prs: list[dict[str, Any]]) -> bool:
+    """Whether your open PRs fill their search, so GitHub may hold more."""
+    return sum(pr.get("mine", False) and pr.get("state") != "merged" for pr in prs) >= MINE
+
+
 def latest_reviews(pr: dict[str, Any]) -> dict[str, dict[str, Any]]:
     """Each person's standing review. As on GitHub, a later comment doesn't clear an approval or a block. Bots advise, and dismissed or unsent reviews don't count. Nor does the author's own, which GitHub records for each reply to a thread."""
     found: dict[str, dict[str, Any]] = {}

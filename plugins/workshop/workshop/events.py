@@ -338,7 +338,7 @@ EVENTS = {
             "size": Field("`S`, `M` or `L` as chosen at prepare, empty if none was", "2026-11-30", mark=NAME),
         },
     ),
-    "signed_off": Event("2026-11-01", "A section you agreed was written on the work item.", {"step": STEP, "section": Field("the section's heading")}),
+    "signed_off": Event("2026-11-01", "A section you agreed was written on the work item.", {"step": STEP, "section": Field("the section's heading")}, {"dropped": Field("the keys of the filed parts the design leaves with no PR, which don't queue with the work item. A sign-off that settles no design carries the last list", "2026-12-30", mark=ID)}),
     "sized": Event(
         "2026-11-30",
         "A new work item was given a size as its preparing began, or `workshop rate` settled one. A line from `workshop rate` has the work item's key with no `prep-` in front.",

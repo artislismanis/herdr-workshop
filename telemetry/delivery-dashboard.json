@@ -157,7 +157,7 @@
         "justifyMode": "auto",
         "text": { "titleSize": 12, "valueSize": 32 }
       },
-      "gridPos": { "x": 0, "y": 1, "w": 6, "h": 5 }
+      "gridPos": { "x": 0, "y": 1, "w": 5, "h": 5 }
     },
     {
       "id": 3,
@@ -228,12 +228,12 @@
         "justifyMode": "auto",
         "text": { "titleSize": 12, "valueSize": 32 }
       },
-      "gridPos": { "x": 6, "y": 1, "w": 6, "h": 5 }
+      "gridPos": { "x": 5, "y": 1, "w": 5, "h": 5 }
     },
     {
       "id": 4,
       "title": "Times sent back per merged item",
-      "description": "Over the last 7 whole days in UTC, whatever range you pick. Less is better.",
+      "description": "Over the last 7 whole days in UTC, whatever range you pick. Read it with Late faults per merged item. Both down means better code. Send-backs down with late faults up means the review got softer.",
       "type": "stat",
       "datasource": { "type": "loki", "uid": "loki" },
       "timeFrom": "2d",
@@ -299,7 +299,78 @@
         "justifyMode": "auto",
         "text": { "titleSize": 12, "valueSize": 32 }
       },
-      "gridPos": { "x": 12, "y": 1, "w": 6, "h": 5 }
+      "gridPos": { "x": 10, "y": 1, "w": 5, "h": 5 }
+    },
+    {
+      "id": 17,
+      "title": "Late faults per merged item",
+      "description": "Over the last 7 whole days in UTC, whatever range you pick. Less is better. It counts second check send-backs, reverts and follow-up fixes. Times sent back per merged item counts those send-backs too. The log traces a bug to its change only by a revert or a follow-up fix within 14 days of the merge. Other bugs are not counted.",
+      "type": "stat",
+      "datasource": { "type": "loki", "uid": "loki" },
+      "timeFrom": "2d",
+      "hideTimeOverride": true,
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "loki", "uid": "loki" },
+          "expr": "last_over_time({service_name=\"workshop\"} | type=\"week_figure\" | host=~\"$host\" | question=\"late\" | row=\"1\" | label_format now=`{{ if .now }}{{ .now }}{{ else }}-1{{ end }}` | unwrap now [2d]) by (host) or label_replace(vector(0), \"host\", \"-\", \"\", \"\")",
+          "queryType": "instant",
+          "legendFormat": "",
+          "hide": true
+        },
+        {
+          "refId": "B",
+          "datasource": { "type": "loki", "uid": "loki" },
+          "expr": "last_over_time({service_name=\"workshop\"} | type=\"week_figure\" | host=~\"$host\" | question=\"late\" | row=\"1\" | label_format before=`{{ if .before }}{{ .before }}{{ else }}-1{{ end }}` | unwrap before [2d]) by (host) or label_replace(vector(0), \"host\", \"-\", \"\", \"\")",
+          "queryType": "instant",
+          "legendFormat": "",
+          "hide": true
+        },
+        {
+          "refId": "C",
+          "datasource": { "type": "loki", "uid": "loki" },
+          "expr": "last_over_time({service_name=\"workshop\"} | type=\"week_figure\" | host=~\"$host\" | label_format ts=`{{ __timestamp__ | unixEpoch }}` | unwrap ts [2d]) by (host) or label_replace(vector(0), \"host\", \"-\", \"\", \"\")",
+          "queryType": "instant",
+          "legendFormat": "",
+          "hide": true
+        },
+        {
+          "refId": "D",
+          "datasource": { "type": "__expr__", "uid": "__expr__" },
+          "type": "sql",
+          "expression": "SELECT A.__value__ AS `Last 7 whole days`, CASE WHEN B.__value__ > 0 THEN A.__value__ / B.__value__ - 1 END AS `Change from the week before` FROM A JOIN B ON B.host = A.host JOIN C ON C.host = A.host WHERE A.host <> '-' AND A.__value__ >= 0 AND C.__value__ > UNIX_TIMESTAMP() - 172800 AND (SELECT COUNT(*) FROM A WHERE host <> '-') = 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "noValue": "No figure", "unit": "short", "decimals": 2 },
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "Change from the week before" },
+            "properties": [
+              { "id": "noValue", "value": " " },
+              { "id": "unit", "value": "percentunit" },
+              { "id": "decimals", "value": 0 },
+              { "id": "thresholds", "value": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "orange", "value": 0.000001 }] } }
+            ]
+          },
+          {
+            "matcher": { "id": "byName", "options": "Last 7 whole days" },
+            "properties": [
+              { "id": "color", "value": { "mode": "fixed", "fixedColor": "text" } }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "/.*/", "values": false },
+        "textMode": "value_and_name",
+        "colorMode": "value",
+        "graphMode": "none",
+        "orientation": "vertical",
+        "justifyMode": "auto",
+        "text": { "titleSize": 12, "valueSize": 32 }
+      },
+      "gridPos": { "x": 15, "y": 1, "w": 5, "h": 5 }
     },
     {
       "id": 5,
@@ -370,7 +441,7 @@
         "justifyMode": "auto",
         "text": { "titleSize": 12, "valueSize": 32 }
       },
-      "gridPos": { "x": 18, "y": 1, "w": 6, "h": 5 }
+      "gridPos": { "x": 20, "y": 1, "w": 4, "h": 5 }
     },
     {
       "id": 6,
@@ -562,7 +633,7 @@
     {
       "id": 11,
       "title": "Share of reviews that sent work back",
-      "description": "Of all review rounds that began that day",
+      "description": "Of all review rounds that began that day. Read it with Late faults per merged item. Both down means better code. Send-backs down with late faults up means the review got softer.",
       "type": "timeseries",
       "datasource": { "type": "loki", "uid": "loki" },
       "targets": [
