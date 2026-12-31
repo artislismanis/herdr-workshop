@@ -23,11 +23,11 @@ Opening the board costs no tokens or API calls. It reads run files, the event lo
 
 An idle Principal chat still counts as running. That puts [its decisions](../../plugins/workshop/workshop/features/asks.md#who-settles-each-one) under With the Principal.
 
-A run under With the Principal can stop for an answer or a gate. You get a desktop notice then, unless the Principal is [at work](../../plugins/workshop/workshop/features/principal_wait.md#who-is-told-of-a-wait). No later notice or reminder follows for that run.
+A run under With the Principal can stop for an answer or a gate. It can also stop after a [fresh read](../../plugins/workshop/workshop/features/fresh_read.md#the-stop). Each stop sends you one desktop notice, unless the Principal is [at work](../../plugins/workshop/workshop/features/principal_wait.md#who-is-told-of-a-wait). No reminder follows while the run stays under With the Principal.
 
 Where the Principal can't start, the board and `CLI` still open. A notice gives the reason.
 
-The bottom line of the board says when the installed workshop is behind `main`, from a look the `workshop sample` timer takes once a day, with the schedule on or off. Then `u` runs [`workshop update`](commands.md#commands), and the footer offers it only then. A refusal or a going back shows its reason until you press a key. `q` waits while an update runs. After an update the line says to quit and reopen the board, as the open one runs the old code. After a notification that something needs you, it opens on Now with that item picked. A click on the notification does nothing, so its text names the key.
+The bottom line of the board says when the installed workshop is behind `main`, from a look the `workshop sample` timer takes once a day, with the schedule on or off. Then `u` runs [`workshop update`](commands.md#commands), and the footer offers it only then. A refusal or a going back shows its reason until you press a key. `q` waits while an update runs. After an update the line says to quit and reopen the board, as the open one runs the old code. After a notification that something needs you, it opens on Now with that item picked. After a notice for a run under With the Principal, it opens on Now with nothing picked. A click on the notification does nothing, so its text names the key.
 
 In the footer, the `s` key reads `s as a list` and the `L` key reads `L chat`. On a row, each key in the footer has one use. Its words say which.
 

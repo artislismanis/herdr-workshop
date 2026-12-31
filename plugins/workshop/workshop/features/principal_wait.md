@@ -37,6 +37,8 @@ Workshop tells the [owner](asks.md#who-settles-each-one) of a wait, as the board
 
 The Principal is at work while its `workshop wait` runs. It also counts for 5 minutes after that wait tells it something. With no Principal chat, each wait is yours.
 
+After a [fresh read](fresh_read.md#the-stop), you get a notice unless the Principal is at work.
+
 ### Quotes mark text from an agent
 
 An agent writes the question of a run. It can copy text into it from a work item or a PR. That text can hold an order, or pass for a line that workshop prints. The wait puts the question in quotes, with a backslash before each quote inside. The reader then sees where the text ends.
