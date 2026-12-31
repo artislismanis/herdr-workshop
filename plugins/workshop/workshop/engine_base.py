@@ -8,6 +8,7 @@ import shutil
 from bisect import bisect_right
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import suppress
+from functools import cache
 from itertools import count, product, takewhile
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -228,10 +229,16 @@ SECOND_CHECK = "second-check.md"  # in the delivery's run folder: features/secon
 SECOND_VERDICTS = "second-checks.json"  # by verdict_key: url, head, verdict, findings, acted, notes and listed, and checking while a check has given none. By commit_key: a not safe. features/second_check.md
 
 
+@cache  # the decision list asks about each link many times over
 def pr_key(url: str) -> str:
     """Owner, repo and number of a PR link, so each spelling of it gives one key. Nothing for other text."""
     found = re.search(r"([^/]+/[^/]+)/pull/0*([0-9]+)/?$", url)
     return f"{found[1].lower()}#{found[2]}" if found else ""
+
+
+def same_pr(saved: str, url: str) -> bool:
+    """Whether a run's saved link is for this PR, however it is spelled. Text pr_key() can't read matches itself alone, and a blank matches nothing."""
+    return bool(saved) and (saved == url or pr_key(saved) == pr_key(url) != "")
 
 
 def typed_on(entry: dict[str, Any] | None, key: str) -> dict[str, str]:

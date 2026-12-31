@@ -703,10 +703,12 @@ TOP = "top.json"  # {"item": "repo/key"}, the top item
 
 def item_runs(runs: list[Run], name: str, key: str) -> tuple[Run | None, list[Run]]:
     """The own run of the work item `name/key`, and the live ones that help it: a check of it, or one on its PR. `workshop focus` and the pool of cores both count these."""
-    own = next((run for k in (key, f"prep-{key}") for run in runs if (run.repo, run.key) == (name, k)), None)
+    from .engine_base import same_pr  # here, as engine_base imports this file
+
+    own =next((run for k in (key, f"prep-{key}") for run in runs if (run.repo, run.key) == (name, k)), None)
     if not own:
         return None, []
-    return own, [r for r in runs if r.repo == name and r is not own and not r.over and (r.check_of == key or r.on_a_pr and own.pr and r.pr == own.pr)]
+    return own, [r for r in runs if r.repo == name and r is not own and not r.over and (r.check_of == key or r.on_a_pr and same_pr(r.pr, own.pr))]
 
 
 def copies() -> Path:

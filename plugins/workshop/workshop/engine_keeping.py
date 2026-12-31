@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from . import workstreams
-from .engine_base import APPROVALS, CI_LIVE, CI_MINUTES, CI_NONE, CI_SETTLE, COPILOT_MINUTES, FAILED_CHECKS, MERGING, MOVED, PROMPTED, PUSHES, Stop, RESTACKS, RESTACK_STEP, STOPS, UNMERGED, UPDATES, WATCH, check_lines, ci_state, unfinished
+from .engine_base import APPROVALS, CI_LIVE, CI_MINUTES, CI_NONE, CI_SETTLE, COPILOT_MINUTES, FAILED_CHECKS, MERGING, MOVED, PROMPTED, PUSHES, Stop, RESTACKS, RESTACK_STEP, STOPS, UNMERGED, UPDATES, WATCH, check_lines, ci_state, pr_key, same_pr, unfinished
 from .pipeline import load
 from .reason_codes import word_of
 from .review import section
@@ -116,11 +116,11 @@ class Keeping:
 
     def other_run(self, run: Run) -> bool:
         """Whether another live run is on this one's PR, perhaps in the same checkout. A merge offer isn't at work on it: a push ends the offer."""
-        return bool(run.pr) and any(r.pr == run.pr and (r.repo, r.key) != (run.repo, run.key) and not r.over and r.stands != "finished" and not r.offered for r in self.store.all())
+        return bool(run.pr) and any(same_pr(r.pr, run.pr) and (r.repo, r.key) != (run.repo, run.key) and not r.over and r.stands != "finished" and not r.offered for r in self.store.all())
 
     def writers_on(self, run: Run) -> list[Run]:
         """Each fix or reply that holds the checkout of this run's PR. Finished replies with something to send hold it until it's sent, as your go commits."""
-        return [r for r in self.store.all() if r.repo == run.repo and r.pr == run.pr and r.key != run.key and not r.over and (r.owes_replies or r.fixing and r.stands != "finished")]
+        return [r for r in self.store.all() if r.repo == run.repo and same_pr(r.pr, run.pr) and r.key != run.key and not r.over and (r.owes_replies or r.fixing and r.stands != "finished")]
 
     def writer_on(self, run: Run) -> bool:
         return bool(self.writers_on(run))
@@ -128,7 +128,7 @@ class Keeping:
     def _end_review(self, repo: str, pr: str, delivery: Run | None = None) -> None:
         """A run about to write ends the second AI review in its checkout, and the tick starts it again on the head the writer leaves. One that changed a file stops for you instead."""
         for review in self.store.all():
-            if not review.independent or review.check_of or (review.repo, review.pr) != (repo, pr) or review.over or review.offered or review.stands not in ("working", "wait"):
+            if not review.independent or review.check_of or review.repo != repo or not same_pr(review.pr, pr) or review.over or review.offered or review.stands not in ("working", "wait"):
                 continue
             step = review.current
             self._let_go(review, keep=False)
@@ -203,10 +203,10 @@ class Keeping:
 
     def _pr_checkout(self, run: Run) -> tuple[Path, str]:
         """A PR workshop delivered keeps its checkout until it lands, so a fix works there. Your own checkout is never taken over."""
-        held = next((r for r in self.store.all() if run.fixing and r.repo == run.repo and r.key != run.key and r.pr == run.pr and r.worktree and Path(r.worktree).is_dir()), None)
+        held = next((r for r in self.store.all() if run.fixing and r.repo == run.repo and r.key != run.key and same_pr(r.pr, run.pr) and r.worktree and Path(r.worktree).is_dir()), None)
         if held:
             return Path(held.worktree), held.branch
-        path, branch = self.tools.pr_worktree(Path(run.repo_path), run.pr.rsplit("/", 1)[-1], run.base)
+        path, branch = self.tools.pr_worktree(Path(run.repo_path), pr_key(run.pr).partition("#")[2] or run.pr.rsplit("/", 1)[-1], run.base)
         if path.resolve() == Path(run.repo_path).resolve():
             raise Stop(f"{branch} is checked out in {run.repo_path}. Switch that checkout to another branch, then try again.", "changed", word="checked-out")
         return path, branch
@@ -232,7 +232,7 @@ class Keeping:
             return False  # GitHub hasn't caught up with a merge that's in
         files = self.tools.clashing(work, tip)
         named = f" in {', '.join(files)}" if files else ""
-        if run.below or any(r.below for r in self.store.all() if r.repo == run.repo and r.pr == run.pr):
+        if run.below or any(r.below for r in self.store.all() if r.repo == run.repo and same_pr(r.pr, run.pr)):
             if self.clock() > deadline:
                 raise Stop(f"A conflict needs your call: the PR still clashes with {run.base}, the branch below it{named}, and restack hasn't moved it.", "conflict", word="conflict-call")
             return True
@@ -507,7 +507,7 @@ class Keeping:
 
     def _stacked(self, run: Run) -> bool:
         """Whether the PR is a layer of a stack: a run on it sits on another, another sits on it, or GitHub lists it in a stack. A failed read counts as a stack."""
-        keys = {r.key for r in self.store.all() if r.pr == run.pr}
+        keys = {r.key for r in self.store.all() if same_pr(r.pr, run.pr)}
         if any(r.repo == run.repo and (r.key in keys and r.below or r.below in keys) for r in self.store.all()):
             return True
         try:

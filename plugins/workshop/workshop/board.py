@@ -26,7 +26,7 @@ from .launch import load_held
 from .operator import asked_of, left, question, suggestion
 from .engine import APPROVALS, CI_LIVE, STOPS, SWEEP_EVERY, SWEEPS, Engine
 from .card import RECOMMENDED, joined, spell
-from .engine_base import BASES, BESIDE, CANCELLED, DROPPED, TICK_MERGES, MERGED_PRS, MERGING, PR_BODY, VERDICTS, at_gate, usual
+from .engine_base import BASES, BESIDE, CANCELLED, DROPPED, TICK_MERGES, MERGED_PRS, MERGING, PR_BODY, VERDICTS, at_gate, same_pr, usual
 from .engine_interventions import NOTES_CLOSED
 from .merging import saved_tick_merges
 from .pipeline import RISKS
@@ -767,7 +767,7 @@ class Board:
             return pull_story(pr, None, "", "", "", [], width, lost=self.lost(pr))
         events = self.events_of(run)
         stopped = self.stop_report(run)
-        on_it = {(r.repo, r.key) for r in self.runs if r.pr == pr["url"]}  # a fix has ended by the time you read what it pushed
+        on_it = {(r.repo, r.key) for r in self.runs if same_pr(r.pr, pr["url"])}  # a fix has ended by the time you read what it pushed
         pushed = [e for e in self.events if e["type"] == "pushed" and "issue" in e and (e["repo"], e["key"]) in on_it]
         return pull_story(pr, run, self.advice(run), "" if run.replied else self.engine.handover(run, events), stopped[1], timeline(run, events, self.reports(run), width, ("", "") if run.current and run.current["kind"] == "gate" else stopped, self.earlier), width, self.engine.replies(run) if run.replying and run.with_you else [], watch_notes(pushed, width), self.lost(pr))
 
@@ -1073,7 +1073,7 @@ class Board:
         pr = next((p for p in self.snapshot.get("prs", {}).get("items", []) if ("#pr", p["url"]) == wanted), None)
         if pr is None or pr["move"] == "done":
             return ""
-        run = next((r for r in self.runs if r.pr == pr["url"]), None)
+        run = next((r for r in self.runs if same_pr(r.pr, pr["url"])), None)
         return "" if pr["mine"] else pr["url"] if run is None or (self.engine.review_ready(run) and pr["state"] in RENEWED) else ""
 
     def askable(self, lines: list[Line]) -> str:
@@ -1094,7 +1094,7 @@ class Board:
         pr = next((p for p in self.snapshot.get("prs", {}).get("items", []) if p["url"] == url), None)
         if pr is None or not pr["mine"] or pr["checks"] not in FAILING:
             return ""
-        return "" if any(r.fixing and r.pr == url and r.stands != "finished" for r in self.runs) else url
+        return "" if any(r.fixing and same_pr(r.pr, url) and r.stands != "finished" for r in self.runs) else url
 
     def saved_pr(self, url: str) -> dict[str, Any] | None:
         return next((p for p in self.snapshot.get("prs", {}).get("items", []) if p["url"] == url), None)
@@ -1124,7 +1124,7 @@ class Board:
             return "", f"#{number} is someone else's PR."
         if state == "draft":
             # Not `run_of`, which gives a finished fix on the PR before the delivery.
-            on_it = [r for r in self.runs if r.pr == url and not r.over]
+            on_it = [r for r in self.runs if same_pr(r.pr, url) and not r.over]
             made = [r for r in on_it if not r.on_a_pr]
             if not made:
                 return "", f"No run delivered draft #{number}. {by_hand}"
@@ -1138,7 +1138,7 @@ class Board:
         number, admin = number_of(url), " with admin override" if self.admin(url) else ""
         leaves = " It leaves draft first." if (self.saved_pr(url) or {}).get("state") == "draft" else ""
         question = f"#{number} changed since you approved it. Merge it at {head[:7]}{admin}?" if again else f"Merge #{number} at {head[:7]}{admin}?"
-        pr, made = self.saved_pr(url) or {}, next((r for r in self.runs if r.pr == url and not r.on_a_pr), None)
+        pr, made = self.saved_pr(url) or {}, next((r for r in self.runs if same_pr(r.pr, url) and not r.on_a_pr), None)
         what = f"{named(made)}: {self.title(made) or pr.get('title', '')}" if made else pr.get("title", "")
         from .features import merge_clash, second_check  # here, as `workshop update` loads no feature file
 
@@ -1161,7 +1161,7 @@ class Board:
         pr = next((p for p in self.snapshot.get("prs", {}).get("items", []) if ("#pr", p["url"]) == wanted), None)
         if pr is None or not pr["mine"] or pr["state"] not in RESPOND:
             return ""
-        run = next((r for r in self.runs if r.replying and r.pr == pr["url"]), None)
+        run = next((r for r in self.runs if r.replying and same_pr(r.pr, pr["url"])), None)
         return pr["url"] if run is None or self.engine.review_ready(run) else ""
 
     def other_mode(self) -> str:
@@ -1362,7 +1362,7 @@ class Board:
         """Whether the PR has merged or closed, as far as the files say. A closed PR drops out of the list of PRs."""
         from .features import asks  # here, as `workshop update` loads no feature file
 
-        return url in asks.gone_prs(self.store, {url}) or any(run.pr == url and not run.on_a_pr and (run.how in ("merged", "closed") or run.merged_by) for run in self.runs)
+        return url in asks.gone_prs(self.store, {url}) or any(same_pr(run.pr, url) and not run.on_a_pr and (run.how in ("merged", "closed") or run.merged_by) for run in self.runs)
 
     def follow_up(self) -> None:
         """Carries on with the runs whose answers were sent, one at a time and never over an open card."""

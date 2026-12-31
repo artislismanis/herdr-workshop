@@ -11,7 +11,7 @@ from typing import Any
 
 from . import cost, livecheck, work_item_copy
 from .checkouts import mark_merged
-from .engine_base import AFTER_BRANCH, AFTER_MERGE, AFTER_MERGE_STEP, DAILY, ENVIRONMENTS, FIX_PR, LIVE_CHECK_STEP, MEASURE_STEP, PROD_CHECK, Stop, STOPS, WORK_ITEM_CLOSED, UNMERGED, is_step
+from .engine_base import AFTER_BRANCH, AFTER_MERGE, AFTER_MERGE_STEP, DAILY, ENVIRONMENTS, FIX_PR, LIVE_CHECK_STEP, MEASURE_STEP, PROD_CHECK, Stop, STOPS, WORK_ITEM_CLOSED, UNMERGED, is_step, same_pr
 from .review import HEADING, fenced, section, sections
 from .shell import ToolError
 from .store import Run, stamp
@@ -114,7 +114,7 @@ class AfterMerge:
     def _end_fixes(self, url: str, how: str) -> None:
         """The PR is over, so nothing is left for a fix to do: whatever one is in the middle of stops."""
         for run in self.store.all():
-            if not run.fixing or run.pr != url or run.over:
+            if not run.fixing or not same_pr(run.pr, url) or run.over:
                 continue
             self._end_with_pr(run, how)
 
@@ -692,7 +692,7 @@ class AfterMerge:
 
     def _check_unused(self, run: Run, work: Path) -> list[str]:
         """Raises where a program runs in the checkout, or where workshop can't check. Gives the review panes of the run and of any other run on its PR, which close with the checkout."""
-        saved = [*run.review_panes, *(pane for one in self.store.all() if run.pr and one.pr == run.pr for pane in one.review_panes)]
+        saved = [*run.review_panes, *(pane for one in self.store.all() if same_pr(one.pr, run.pr) for pane in one.review_panes)]
         reviews = self.tools.review_panes(run.pane, work, run.branch, saved) if saved or not run.saves_panes else []
         if held := self.tools.processes_in(work, [pane for pane in (run.pane, run.step_pane, run.talk_pane) if pane], reviews):
             raise ToolError(f"a process still runs in it: {held[0]}")
