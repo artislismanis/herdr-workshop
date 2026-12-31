@@ -146,7 +146,8 @@ class Engine(Steps, Rules, Interventions, AfterMerge, Keeping, Planning, Reviews
             self._end_github_wait(old)  # the new run starts with none of it
             # Same worktree, workspace and agent, so a redo leaves nothing behind.
             run.below_head = below_head
-            run.held_theirs = old.held_theirs
+            run.held_theirs, run.their_pr = old.held_theirs, old.their_pr
+            run.base_merges = [one for one in old.base_merges if one[2]]  # a second check of an older commit still holds over them
             if not (run.on_a_pr or run.preparing or run.sweeping):  # those restart themselves
                 self._cut_off_attempt(old, run)
                 run.guidance = [one | {"planned": False} for one in old.guidance if not one["read"]]
@@ -590,6 +591,7 @@ class Engine(Steps, Rules, Interventions, AfterMerge, Keeping, Planning, Reviews
                 report = self._fail_step(run, step, problem)
                 self._follow(run, step, {"goto": "pr-text", "max": 1, "prompt": "fix-pr-text.md"}, "FAILED", f"See {report}.")
                 return
+        self._stop_mid_merge(work)
         try:
             self._commit(run, work, title)
         except CommitRefused as refused:
@@ -606,11 +608,17 @@ class Engine(Steps, Rules, Interventions, AfterMerge, Keeping, Planning, Reviews
                 return
         if self.tools.ahead(work, run.base) == 0:
             raise Stop("The agents changed nothing, so there is no PR to open.", "failed", word="nothing-changed")
+        from .features import early_update  # here, as `workshop update` loads no feature file
+
+        early_update.before_push(self, run, work, "open-pr")
         self._push(run, work)
         if run.base_tip and not run.resolving:  # the builder has had the branch since, so `ci` looks afresh
             self._drop_clash_fix(run)
             run.clash_head = ""
-        run.pr = self.tools.find_pr(work, run.branch)
+        found = self.tools.find_pr(work, run.branch)
+        theirs, run.pr = early_update.theirs(self, run, found), found
+        if theirs and not lost_first_text(self, run):
+            run.their_pr = found
         from .features import protected_edit, second_check  # here, as `workshop update` loads no feature file
 
         reports = [self._report(run, s) for s in run.pipeline["steps"] if s.get("publish") == "pr"]
@@ -627,6 +635,7 @@ class Engine(Steps, Rules, Interventions, AfterMerge, Keeping, Planning, Reviews
             run.pr = self.tools.create_pr(work, run.branch, run.base, title, sent)
             if written:
                 keep_sent(self, run, sent)
+        early_update.settle(self, run, work, "open-pr")  # a first push had no PR to record it under
         if run.pr != run.counted_pr:  # a round of rework keeps its PR, a closed one is replaced by a new one
             self._count_outside_plan(run, work)
             for name, module in features.having("pr_opened").items():
@@ -966,14 +975,19 @@ class Engine(Steps, Rules, Interventions, AfterMerge, Keeping, Planning, Reviews
 
         release_steps.opens(self, run)
         from . import owners  # here, as that file loads this one
+        from .features import principal_wait
 
-        theirs = owners.principals_now(self, run)  # `workshop wait` tells them, so no notice goes to your desktop: features/principal_wait.md
+        theirs = owners.principals_now(self, run)
+        heard = theirs and principal_wait.at_work(self)  # its `workshop wait` tells it, so no notice goes to your desktop: features/principal_wait.md
         if theirs and run.for_principal:
-            self._post(run, f"Workshop is waiting: {reason} The Principal can settle this, with a proof for each step.")
+            text = f"Workshop is waiting: {reason} The Principal can settle this, with a proof for each step."
+            if not heard:
+                self._notify(run, "needs you", text)
+            self._post(run, text)
             return
         asks = [item["Ask"] for item in decisions(reason)[1] if "Ask" in item]  # the brief is for the card, and the work item keeps the record
         text = spoken(run.said_outside) or ("Workshop needs a decision: " + " ".join(asks) if asks else f"Workshop is waiting: {reason}")
-        self._post(run, self._for_builder(run, text)) if theirs else self._tell(run, text)
+        self._post(run, self._for_builder(run, text)) if heard else self._tell(run, text)
 
     def ask_again(self, run: Run, brief: str, code: str, word: str = "") -> None:
         """A question workshop puts itself, such as after a refused merge. It waits as an agent's does, and the agent isn't resumed."""

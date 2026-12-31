@@ -71,6 +71,7 @@ os.environ["PATH"] = os.pathsep.join(folder for folder in os.environ.get("PATH",
 # Keeps the tests off your own ~/.config/workshop pipelines and prompts, for every repo or one, which would otherwise replace the shipped ones under test.
 for name in ("WORKSHOP_PIPELINES", "WORKSHOP_PROMPTS", "WORKSHOP_REPOS"):
     os.environ[name] = tempfile.mkdtemp()
+REPOS = os.environ["WORKSHOP_REPOS"]
 
 # Keeps the tests off GitHub, as each real call uses up your own hourly limit.
 os.environ["PATH"] = os.pathsep.join((str(Path(__file__).resolve().parent / "stand-ins"), os.environ.get("PATH", os.defpath)))

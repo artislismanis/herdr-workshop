@@ -178,6 +178,7 @@ EVENTS = {
         {"what": Field("`answer`, `retry`, `override`, `drop`, `resume`, `approve`, `reject`, `talk`, `over-cap`, `restart` or `your-review`", mark=NAME), "step": Field("the step the run was at, empty if none", mark=ID)},
         {"source": Field("how it came in: `click`, `typed`, `board`, `terminal`, `comment` or `session`", "2026-12-28", mark=NAME, sent_as="answer_source")},
     ),
+    "kept_commit": Event("2026-12-30", "Workshop saved a commit that would have gone with a run's worktree or branch.", {"commit": Field("the commit", mark=ID), "ref": Field("the git ref that holds it", mark=ID)}),
     "kept_notice": Event("2026-12-22", "You got the notice that a worktree stays.", {"reason": REASON}),
     "kept_worktree": Event("2026-11-01", "A finished run's worktree couldn't be removed, or holds work, so it stays.", {"reason": REASON}),
     "ended": Event("2026-10-31", "A run's PR closed, or merged with nothing left to follow: a delivery to environments waits until prod.", {"state": Field("`merged` or `closed`", mark=NAME)}, ENDED),
@@ -337,7 +338,7 @@ EVENTS = {
             "size": Field("`S`, `M` or `L` as chosen at prepare, empty if none was", "2026-11-30", mark=NAME),
         },
     ),
-    "signed_off": Event("2026-11-01", "A section you agreed was written on the work item.", {"step": STEP, "section": Field("the section's heading")}),
+    "signed_off": Event("2026-11-01", "A section you agreed was written on the work item.", {"step": STEP, "section": Field("the section's heading")}, {"dropped": Field("the keys of the filed parts the design leaves with no PR, which don't queue with the work item. A sign-off that settles no design carries the last list", "2026-12-30", mark=ID)}),
     "sized": Event(
         "2026-11-30",
         "A new work item was given a size as its preparing began, or `workshop rate` settled one. A line from `workshop rate` has the work item's key with no `prep-` in front.",

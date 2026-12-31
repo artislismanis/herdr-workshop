@@ -210,6 +210,15 @@ token = ""                    # an API token from id.atlassian.com. JIRA_TOKEN i
 # [design_note]
 # rounds = 2
 
+# ── Dashboards ───────────────────────────────────────────────────────────────────────────────────
+# The tick uploads each changed dashboard in telemetry/ to your Grafana, from the installed copy.
+# First make the folder and the token: workshop/features/dashboards.md
+# [dashboards]
+# url = "http://localhost:3000"
+# folder = "your-folder-uid"     # the uid of the Grafana folder, not its name
+# token_file = "~/.config/workshop/grafana-token"   # a path, never the token itself. chmod 600 it
+# ca_file = "~/.config/workshop/grafana-ca.pem"     # only for a private certificate
+
 # ── Pacing against Claude's limits ───────────────────────────────────────────────────────────────
 # In percent of the limit. In your hours part of the 5h window is kept for you, and so is a reserve of
 # any window that reaches into them. Outside both, work is held only if the 5h window, rising as it has
@@ -341,7 +350,7 @@ token = ""                    # an API token from id.atlassian.com. JIRA_TOKEN i
 #                             # with GitHub's admin override, for repos you merge alone
 # without_me = { queue = ["S-low", "M-low"], merge = ["S-low", "M-low"], admin = ["S-low"] }   # by size and risk, what talks and the Principal queue and what
 #                             # workshop merges with no go from you, and which of those skip the review by someone else. Default: nothing.
-#                             # merge needs merge in [operator] act too
+#                             # merge needs merge in [operator] act too. A merge by the tick needs merge-finished there too
 # key_files = ["install.sh", "bin/**"]
 #                             # default: []. A PR that changes one waits for your merge, as one that changes rules
 #                             # or checks always does. workshop/features/key_files.md

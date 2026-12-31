@@ -18,7 +18,7 @@ from .chat import CHAT
 from .checkouts import sync_checkouts
 from .engine import APPROVALS, ENVIRONMENTS, MANUAL, STOPS, SWEEP_EVERY, SWEEPS, WATCH, Engine, Stop
 from .engine_after_merge import merge_point
-from .engine_base import TICK_MERGE_LEFT, MERGING
+from .engine_base import TICK_MERGE_LEFT, MERGING, same_pr
 from .engine_reviews import blocking_ids
 from .keep import WATCH_DAYS, Facts, cleared, comment_ids, decide, fresh, thread_of
 from .launch import HOLDING, PATIENCE, TICK_WAIT, BadFloor, acts_of, begin, begin_fix_ci, begin_fix_conflict, begin_independent, begin_reply, begin_sweep, being_prepared, chat_of, floor_of, load_held, locked, no_room, open_prs_held, overlap_held, prepare_source, queue_held, read_limits, repo_of, save_skipped, slots_used, stack_on, work_item_pipeline, work_of, set_room
@@ -554,7 +554,7 @@ def watch_facts(engine: Engine, cfg: dict[str, Any], run: Run, health: dict[str,
         unfinished=changed or lags and not behind,
         behind=behind,
         full=active >= cfg.get("max_active", 2) or bool(engine.throttle.hold_new(active) or load_held(cfg)),  # not max_waiting, as a fix shrinks that pile
-        replying=any(r.owes_replies and r.pr == run.pr and not r.over for r in engine.store.all()),
+        replying=any(r.owes_replies and same_pr(r.pr, run.pr) and not r.over for r in engine.store.all()),
         red_passed=head in run.left_red and not red & set(engine._required(run)),
     )
 
@@ -570,7 +570,7 @@ def hear_comments(engine: Engine, cfg: dict[str, Any], run: Run, entry: dict[str
     """The entry, and the comments waiting for a reply. A failed read or lookup marks nothing as seen, so the next tick tries again."""
     try:
         found = engine.tools.conversation(run.pr)
-        for reply_run in [r for r in engine.store.all() if r.replying and r.pr == run.pr]:
+        for reply_run in [r for r in engine.store.all() if r.replying and same_pr(r.pr, run.pr)]:
             for comment in needs_you(engine.store.files(reply_run) / "replies.json"):
                 thread = thread_of(found, comment)
                 if thread and thread not in entry.get("held", {}):

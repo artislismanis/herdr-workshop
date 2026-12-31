@@ -11,6 +11,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
+import isolation
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from workshop.engine import CI_SETTLE, Engine  # noqa: E402
@@ -354,7 +356,7 @@ class FakeTools:
     def answer_thread(self, work, pr, comment, thread, body):
         self.answered_threads[thread] = (comment, body)
 
-    def start_command(self, command, work, output, finished, then="", limit=0, stack_dump=0, env=None, line=None, full=True):
+    def start_command(self, command, work, output, finished, then="", limit=0, stack_dump=0, env=None, line=None, full=True, runner=()):
         if line:
             line.write_text("0", encoding="utf-8")  # the line was free
         self.envs.append(env)
@@ -442,8 +444,11 @@ class FakeTools:
     def merged_reads(self, cwd, wanted, found):
         merged_reads(self, cwd, wanted, found)
 
-    def lone_commit(self, work, url="", pr_head="", branch_goes=False):
+    def lone_commit(self, work, url="", pr_head="", branch_goes=False, only=""):
         return ""
+
+    def keep_lone(self, repo, branch, commit):
+        return f"refs/workshop/kept/{branch}/{commit[:12]}"
 
     def submodule_repo(self, work):
         return ""
@@ -601,6 +606,9 @@ class FakeTools:
 
     def own_commits(self, work, since, tip="HEAD"):
         self.counted_since = since
+        return self.own
+
+    def unread_commits(self, work, read, tip):
         return self.own
 
     def reset_onto(self, work, base):
@@ -1154,6 +1162,10 @@ class Case(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
+        if os.environ.get("WORKSHOP_REPOS") == isolation.REPOS:
+            own = mock.patch.dict(os.environ, {"WORKSHOP_REPOS": str(self.root / "own-repos")})  # so choices one test saves never reach the next
+            own.start()
+            self.addCleanup(own.stop)
         self.tools = FakeTools(self.root)
         self.tools.writes_notes = self.writes_notes
         self.source = FakeSource()

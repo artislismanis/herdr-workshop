@@ -32,7 +32,7 @@ class AStoppedRewriteKeepsTheTests(Checked):
         return self.finish_agent(run, run.step_agent, "acceptance-tests", "VERDICT: BLOCKED\n")
 
     def assert_the_last_tests_run(self, run):
-        self.assertEqual((run.current["id"], run.phase), ("proof", "proof-hidden-0"))
+        self.assertEqual((run.current["id"], run.phase), ("proof", "proof-hidden"))
         self.assertEqual(run.hidden_entries, ENTRIES)
 
     def test_a_passed_rewrite_leaves_proof_the_last_finished_tests(self):
@@ -78,7 +78,7 @@ class SendToTheWriterAfterAWrongAgainStop(Checked):
         run = self.sent()
         run = self.finish_agent(run, run.step_agent, "acceptance-tests", "VERDICT: BLOCKED\n")
         run = self.build(self.engine.accept(run))
-        self.assertEqual(run.phase, "proof-hidden-0")
+        self.assertEqual(run.phase, "proof-hidden")
 
     def test_a_restart_drops_what_the_check_said(self):
         self.sent()

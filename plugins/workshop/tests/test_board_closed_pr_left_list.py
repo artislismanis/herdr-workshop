@@ -1,4 +1,5 @@
 import isolation  # noqa: F401
+import random
 import tempfile
 import unittest
 from pathlib import Path
@@ -6,6 +7,7 @@ from unittest import mock
 
 from workshop.backlog import SNAPSHOT
 from workshop.board import Board
+from workshop.prs import MINE
 from workshop.store import Store
 from board_fakes import pr
 
@@ -35,6 +37,26 @@ class ClosedPrLeftTheList(unittest.TestCase):
         self.board.reload()
         self.board.carry_on()
         self.assertIsNone(self.board.asking)
+
+    def test_a_missing_pr_is_not_over_after_a_failed_read(self):
+        self.store.write(SNAPSHOT, {"repos": {}, "prs": {"polled_at": 200.0, "error": "gh failed", "items": []}})
+        self.board.reload()
+        self.assertFalse(self.board.ended(URL))
+
+    def test_no_full_list_or_failed_read_makes_a_missing_pr_over(self):
+        seeded = random.Random(1681)
+        for case in range(300):
+            error = seeded.choice(("", "gh failed"))
+            mine = seeded.randint(0 if error else MINE, MINE + 5)
+            items = [pr(f"https://github.com/o/r/pull/{n}", mine=True, state=seeded.choice(("approved", "draft", "closed"))) for n in range(100, 100 + mine)]
+            items += [pr(f"https://github.com/o/r/pull/{n}", mine=seeded.random() < 0.5, state="merged") for n in range(200, 200 + seeded.randint(0, 5))]
+            items += [pr(f"https://github.com/o/r/pull/{n}", mine=False) for n in range(300, 300 + seeded.randint(0, 30))]
+            seeded.shuffle(items)
+            self.store.write(SNAPSHOT, {"repos": {}, "prs": {"polled_at": seeded.choice((0, 200.0)), "error": error, "items": items}})
+            self.board.seen = None
+            self.board.reload()
+            with self.subTest(case=case, mine=mine, error=error):
+                self.assertFalse(self.board.ended(URL))
 
 
 if __name__ == "__main__":

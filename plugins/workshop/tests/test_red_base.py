@@ -14,6 +14,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from workshop import tick  # noqa: E402
+from workshop.engine_base import UPDATES  # noqa: E402
 from workshop.features.status import show_status  # noqa: E402
 from workshop.shell import Offline, ToolError  # noqa: E402
 from workshop.store import Run  # noqa: E402
@@ -799,6 +800,72 @@ class BesideTheReviews(early.Early):
                 self.later()
                 self.assertEqual((self.at_step(), self.builds), (("ci", 0, True), 1))
                 self.assertEqual(len(self.tools.logs_read), 4)
+
+    def reviewed_then_waits(self):
+        self.review(security=True)
+        self.says("ai-review", early.PASS)
+        self.says("security", early.PASS)
+        self.says("pr-text", early.READY)
+        self.later()
+        self.assertTrue(self.run_.waits_for_base, self.run_.reason)
+        self.base(check("workshop (2)", "SUCCESS", link(2, 22)), check("test", "SUCCESS", link(2, 29)), sha="m2")
+
+    def main_comes_in(self, act, asks=True):
+        """What `act` does once main is green, in a repo that asks for an up-to-date branch or not, or whose rule can't be read."""
+        seen, head = self.tools.tree, self.tools.head(None)
+
+        def merged(work, commit):
+            FakeTools.merge_in(self.tools, work, commit)
+            self.tools.behind, self.tools.tree, self.tools.heads = 1, "with-main", ["merge"]
+
+        self.tools.absent, self.tools.merge_in = frozenset({"m2"}), merged
+        rule = {"side_effect": asks} if isinstance(asks, Exception) else {"return_value": asks}
+        clone = {"commit_parents": lambda work, commit: {"merge": [head, "m2"]}.get(commit, []), "clean_merge": lambda *_: True, "carried": lambda work, tree, fork, tip: "with-main" if tree == seen else tree, "strict_rules": mock.Mock(**rule)}
+        with mock.patch.multiple("workshop.features.early_update", **clone):
+            act()
+        self.assertEqual(self.tools.merged_in, ["m2"])
+
+    def assert_unrecorded(self):
+        self.assertEqual((self.logged("updated_early"), self.run_.base_merges, self.engine.store.read(UPDATES)), ([], [], {}))
+
+    def test_after_the_wait_no_review_reads_again_where_the_repo_asks_for_an_up_to_date_branch(self):
+        self.reviewed_then_waits()
+        started = len(self.tools.started)
+        self.main_comes_in(self.later)
+        self.assertEqual((self.at(), self.run_.phase, len(self.tools.started)), ("ci", "pushed", started), self.run_.reason)
+        self.assertEqual([(e["step"], e["base"]) for e in self.logged("updated_early")], [("ci", "m2")])
+
+    def test_after_the_wait_the_reviews_start_again_where_a_push_would_get_no_update(self):
+        cases = {
+            "no rule asks": (False, lambda: None),
+            "GitHub lists it in a stack": (True, lambda: setattr(self.tools, "stacked", True)),
+            "a person's draft": (True, lambda: setattr(self.run_, "their_pr", self.run_.pr)),
+            "no answer on the rule": (ToolError("HTTP 502"), lambda: None),
+        }
+        for why, (asks, arrange) in cases.items():
+            with self.subTest(why):
+                self.reviewed_then_waits()
+                arrange()
+                self.engine.save(self.run_)
+                read = len(self.prompts("ai-review"))
+                self.main_comes_in(self.later, asks)
+                self.assertEqual((self.at(), len(self.prompts("ai-review"))), ("ai-review", read + 1), self.run_.reason)
+                self.assert_unrecorded()
+                self.assertEqual(["HTTP 502" in e["reason"] for e in self.logged("check_failed")], [True] if isinstance(asks, Exception) else [])
+
+    def test_a_held_run_takes_a_green_main_in_with_no_record(self):
+        from workshop.features import red_base
+        self.reviewed_then_waits()
+        self.run_.hold_reason = "wait"  # no working run can be saved as held, so the call is direct
+        self.main_comes_in(lambda: red_base._take_in(self.engine, self.run_, Path(self.run_.worktree), "m2"))
+        self.assert_unrecorded()
+
+    def test_a_note_of_a_merge_never_made_puts_no_later_merge_on_record(self):
+        self.reviewed_then_waits()
+        self.run_.base_merges = [[self.tools.head(None), "m2", ""]]  # a tick died here, and the rule went after it
+        self.engine.save(self.run_)
+        self.main_comes_in(self.later, asks=False)
+        self.assert_unrecorded()
 
     def test_findings_go_back_alone(self):
         for security in (False, True):

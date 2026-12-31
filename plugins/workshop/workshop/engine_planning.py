@@ -12,7 +12,6 @@ from .engine_base import AFTER_BRANCH, AGENT_NAME, NOTHING_QUEUED, OUTLINE, PROP
 from .outcomes import merged_prs
 from .pipeline import RISKS, SIZES, blocks, workflow_source
 from .review import decisions
-from .shell import ToolError
 from .sources import MultiSource, Source, filing
 from .store import SNAPSHOT, Run
 from .tools import slug, tracking_ref
@@ -31,7 +30,7 @@ def _listed(paths: list[str]) -> str:
 
 
 def _dropped(keys: list[str]) -> str:
-    return f" Dropped from this design, with no PR now: {', '.join(keys)}. Choose what to do with each." if keys else ""
+    return f" Dropped from this design, with no PR now: {', '.join(keys)}. A dropped part doesn't go into the queue with this work item. Queue it or close it." if keys else ""
 
 
 class Planning:
@@ -120,11 +119,16 @@ class Planning:
             text = text.rstrip() + f"\n\n### Files for PR 1\n\nThe plan for this work item's own PR, not a limit: {_listed(owned[1])}.\n"
         source.publish(run.key, step["section"], text, step["label"])
         said = hashlib.sha256(f"{step['id']}{report.read_text(encoding='utf-8')}".encode()).hexdigest()
+        work_item = run.key.removeprefix("prep-")
+        drops = bool(step.get("queues")) or len(parts) > 1  # the sign-offs whose comment can name a dropped part
+        before = self.store.dropped(run.repo, work_item)
+        dropped = self.store.parts(run.repo, work_item)[max(len(parts) - 1, 0):] if drops else before
         if run.signed != said:  # a wait part way through this signs off again
-            gone = self.store.parts(run.repo, run.key.removeprefix("prep-")) if step.get("queues") and len(parts) <= 1 else []  # `_split` names them for a longer design
+            gone = dropped if drops and len(parts) <= 1 else []  # `_split` names them for a longer design
             source.signed(run.key, f"{self.mark}Signed off the {step['section'].lower()}.{_dropped(gone)}")
             run.signed = said
-        self.store.event(run, "signed_off", step=step["id"], section=step["section"])
+        self._take_out(run, source, [one for one in dropped if one not in before])  # before the log has them, so a retry still does
+        self.store.event(run, "signed_off", step=step["id"], section=step["section"], dropped=dropped)
         if records:
             self._keep_agreed(run, record)
         if step["label"] == "designed":
@@ -297,10 +301,26 @@ class Planning:
         keys = self.in_order(run.repo, self.source_for(run).queued())
         return "\n".join(f"{place}. {key}: {titles.get(key, '')}" for place, key in enumerate(keys, 1)) or NOTHING_QUEUED
 
+    def _in_design(self, repo: str, work_item: str) -> list[str]:
+        dropped = self.store.dropped(repo, work_item)
+        return [one for one in self.store.parts(repo, work_item) if one not in dropped]
+
+    def _can_move(self, source: Source, repo: str, key: str) -> bool:
+        return not source.closed(f"prep-{key}") and not self.store.exists(repo, key)
+
+    def _take_out(self, run: Run, source: Source, keys: list[str]) -> None:
+        """Take parts a design newly drops out of the queue."""
+        out = [key for key in keys if self._can_move(source, run.repo, key)]
+        for key in out:
+            source.dequeue(f"prep-{key}")
+        saved = self.store.read(QUEUE)
+        if any(key in saved.get(run.repo, []) for key in out):
+            self.store.write(QUEUE, {**saved, run.repo: [key for key in saved[run.repo] if key not in out]})
+
     def takes(self, source: Source, repo: str, work_item: str) -> tuple[list[str], list[str]]:
-        """The work items a queueing takes: this one and its split parts that are open and have no run. Then those of them with no delivery label, which it labels and takes back off after a failed move."""
+        """The work items a queueing takes: this one and the parts still in its design that are open and have no run. Then those of them with no delivery label, which it labels and takes back off after a failed move."""
         queued = source.queued()
-        taken = [one for one in (work_item, *self.store.parts(repo, work_item)) if not source.closed(f"prep-{one}") and not self.store.exists(repo, one)]
+        taken = [one for one in (work_item, *self._in_design(repo, work_item)) if self._can_move(source, repo, one)]
         return taken, [one for one in taken if one not in queued and not source.in_queue(f"prep-{one}")]
 
     def queue_by(self, source: Source, repo: str, work_item: str, refused: list[str], card: str) -> str:
@@ -328,7 +348,7 @@ class Planning:
             return
         work_item, source = run.key.removeprefix("prep-"), self.source_for(run)
         others = self.in_order(run.repo, [key for key in source.queued() if key != work_item])
-        parts = self.store.parts(run.repo, work_item)  # they wait on this one, so they go with it
+        parts = self._in_design(run.repo, work_item)  # they wait on this one, so they go with it
         others = [key for key in others if key not in parts]
         run.unqueued = ""
         if found[-1] == "out":
@@ -372,6 +392,8 @@ class Planning:
                     raise ValueError(f"proposal {number}'s line isn't one line of text")
                 if learn.unseen(found["line"]):
                     raise ValueError(f"proposal {number}'s line has a character that doesn't show")
+                if learn.marks_comment(found["line"]) and not found.get("remove"):
+                    raise ValueError(f"proposal {number}'s line has `<!--` or `-->`, which could hide lines in workflow.md")
                 if not isinstance(found.get("remove", False), bool):
                     raise ValueError(f"proposal {number}'s remove isn't true or false")
         return proposals
@@ -593,8 +615,9 @@ class Planning:
         at = self.tools.head(repo, f"refs/heads/{old.branch}")
         if not self.tools.own_commits(repo, old.below_head or tracking_ref(old.base), at):
             try:
+                self._keep_lone(old, repo, only=old.branch)
                 self.tools.delete_branch(repo, old.branch, at)
-            except ToolError as failed:
+            except STOPS as failed:
                 raise Stop(f"{old.branch} holds no work, and workshop can't make it afresh: {failed}") from failed
         elif below != old.below:  # it holds the commits of the PR it sat on too
             onto = f"{base} for {below}" if below else f"{base}, with no PR below it"

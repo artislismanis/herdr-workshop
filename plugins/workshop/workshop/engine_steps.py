@@ -757,7 +757,32 @@ class Steps:
                 run.cut_report = ""
             if kept := self._set_unfinished_aside(run, step, cut) or self._keep_earlier(report):
                 text = f"{text}\n\nWorkshop set your report aside as `{kept}`. Write `{report}` again in full, whatever is asked above."
-        (send or self.tools.prompt)(agent, text)
+        self._send_prompt(run, agent, text, send)
+
+    def _send_prompt(self, run: Run, agent: str, text: str, send: Callable[[str, str], None] | None = None) -> None:
+        """Returns only once the agent has the message. One that stalls goes once more, at most once for each step of a run: docs/reference/operator.md, "What it keeps, and what it proposes"."""
+        send = send or self.tools.prompt
+        try:
+            send(agent, text)
+            return
+        except ToolError as stalled:
+            step = run.current
+            if run.check_of or not re.search(r"\bagent_prompt_stalled\b", str(stalled)) or run.ruled.get(f"{step['id']}:{rules.STALLED}"):
+                raise
+            self._count_rule(run, step, rules.STALLED)
+            try:
+                status = self.tools.agent_status(agent)
+            except Unanswered as silent:
+                raise stalled from silent
+            if status == "unknown":
+                raise
+            self.store.event(run, "rule_retried", step=step["id"], rule=rules.STALLED, reason=f"{step['id']} failed: {stalled}", until=0.0)
+        if status == "working":  # the first one arrived late
+            return
+        if run.independent:  # or a report planted since the first try would count
+            run.noted_report = ""
+            self._keep_earlier(self._report(run, run.pipeline["steps"][-1]))
+        send(agent, text)
 
     def _fail_step(self, run: Run, step: dict[str, Any], text: str) -> Path:
         """Ends the step FAILED with this as its report, for the caller to route."""
@@ -1017,12 +1042,40 @@ class Steps:
         return run.restarted[:2] == [step["id"], rules.MISSING.name] or bool(run.rungs.get(step["id"], {}).get("stale")) or run.agent_kind != self.tools.kind(bool(step.get("read_only"))) or (status == "blocked" and on_screen(self.tools.screen(run.pane)) == TRUST)
 
     def _prompt_agent(self, run: Run, step: dict[str, Any]) -> None:
-        from .features import diff_rules, ladder, note as guidance  # here, as `workshop update` loads no feature file
+        from .features import ladder, note as guidance  # here, as `workshop update` loads no feature file
+
+        closed = run.limit_cut.get("replace") == step["id"] or not step.get("fresh") and self._at_limit_menu(run, run.agent)
+        if closed and not self._close_menu(run, step):  # ahead of what is held, as it puts the last prompt back
+            return
+        held = run.next_prompt, run.sender, run.work_item_changed
+        report = self._report(run, step)
+        earlier = report.with_stem(f"{report.stem}-{next_number(self._numbered(report))}") if report.exists() and not step.get("interactive") else None  # a pass by hand would sign off the last round of a talk
+        try:
+            text = self._deliver_step(run, step, closed)
+        except (Stop, *STOPS) as failed:
+            if not (isinstance(failed, Unanswered) and run.phase == "prompted"):  # a read-only step's prompt can have arrived
+                run.work_item_changed = held[2]
+                run.prompted_with = [*held[:2], str(earlier) if earlier and earlier.exists() else ""]
+                self._as_before(run, step)
+            raise
+        run.limit_cut.pop("replace", None)
+        run.limit_cut.pop("wake", None)
+        step.pop("answered", None)  # only once sent, so a prompt that fails keeps your answer
+        step.pop("carried_on", None)
+        if not run.restarted:
+            run.denied_step.pop(step["id"], None)
+        guidance.got(run, step, text)
+        ladder.prompted(self, run, step)
+        run.phase, run.started_at = "prompted", self.clock()
+        self.store.event(run, "step", step=step["id"], state="running", usage=self.throttle.snapshot())
+        for name, module in features.having("prompted").items():
+            self._feature_hook(run, name, "prompted", partial(module.prompted, self, run, step))
+
+    def _deliver_step(self, run: Run, step: dict[str, Any], closed: bool) -> str:
+        """Gets the step's agent ready and sends its prompt. Returns the text it was given."""
+        from .features import diff_rules, ladder  # here, as `workshop update` loads no feature file
 
         work = Path(run.worktree)
-        closed = run.limit_cut.get("replace") == step["id"] or not step.get("fresh") and self._at_limit_menu(run, run.agent)
-        if closed and not self._close_menu(run, step):
-            return
         # Before anything is moved or deleted, so a start held for a busy pane leaves the step as it was.
         gone, status = False, ""
         if step.get("fresh"):
@@ -1210,23 +1263,12 @@ class Steps:
             run.phase, run.started_at = "prompted", self.clock()
             self.save(run)
         try:
-            self.tools.prompt(agent, f"{skill} Then read `{sent}` and follow it." if skill else f"Read `{sent}` and follow it.")
+            self._send_prompt(run, agent, f"{skill} Then read `{sent}` and follow it." if skill else f"Read `{sent}` and follow it.")
         except STOPS as failed:
             if looked_at and not isinstance(failed, Unanswered):
                 run.phase = "unsent"
             raise
-        run.limit_cut.pop("replace", None)
-        run.limit_cut.pop("wake", None)
-        step.pop("answered", None)  # only once sent, so a prompt that fails keeps your answer
-        step.pop("carried_on", None)
-        if not run.restarted:
-            run.denied_step.pop(step["id"], None)
-        guidance.got(run, step, text)
-        ladder.prompted(self, run, step)
-        run.phase, run.started_at = "prompted", self.clock()
-        self.store.event(run, "step", step=step["id"], state="running", usage=self.throttle.snapshot())
-        for name, module in features.having("prompted").items():
-            self._feature_hook(run, name, "prompted", partial(module.prompted, self, run, step))
+        return text
 
     def _clear_for_writer(self, run: Run) -> None:
         files = self.store.files(run)

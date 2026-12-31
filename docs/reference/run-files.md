@@ -52,6 +52,8 @@ An analysis run can hold `page/`, with an `index.html` and its files. It is the 
 
 `looks.json` sits in the state folder, not in the folder of a run. It holds [the saved looks](operator.md#saved-looks) of the Operator until a tick applies them. `looks.lock` beside it stops two ticks writing it at once.
 
+`dashboards.json` sits in the state folder too. It holds what [the upload of dashboards](../../plugins/workshop/workshop/features/dashboards.md) last sent, and which files wait. `dashboards/` beside it holds the copies saved before each upload. Workshop keeps them all. `dashboards.lock` stops two uploads at once.
+
 `protected-edit.md` is a [diff to a protected file](../../plugins/workshop/workshop/features/protected_edit.md) that waits for you. The last one not applied is `refused-edit.md`. An applied one stays as `protected-edit-<n>.md`. That copy has the text you said yes to, even if a stop made you say it twice. The SHA-256 of the copy is the `digest` in the `protected_edit_applied` event. A folder can't replace a file, nor a file a folder. In that case workshop renames the old `refused-edit.md` to `stale-<n>.refused-edit.md`.
 
 ## Records
@@ -386,7 +388,7 @@ The retry rules, [the Operator](operator.md) and the cards read the code first:
 - The Operator leaves you `rounds` and `gate` stops, and `denied` questions. The one exception is in [The review cap](operator.md#the-review-cap).
 - With no word, it also leaves you any stop that holds a phrase in `PERSON`, whatever its code.
 - The card of a review at a real round cap offers the rethink.
-- A `fresh-read` stop is for the Principal. The Operator, the retry rules and quarantine pass it by. Workshop sends no notice of it while a Principal chat runs. With no chat, [the stop is yours](../../plugins/workshop/workshop/features/fresh_read.md#the-stop).
+- A `fresh-read` stop is for the Principal. The Operator, the retry rules and quarantine pass it by. You get one notice of it, unless [the Principal is at work](../../plugins/workshop/workshop/features/principal_wait.md#who-is-told-of-a-wait). With no chat, [the stop is yours](../../plugins/workshop/workshop/features/fresh_read.md#the-stop).
 - For a held run, the card goes by `code_before_hold`.
 
 The code also helps set the [kind of a stop](commands.md#answering-a-stop), and so the commands it takes. A run that waits with the code `budget` or `broken` counts as a failure. A stopped agent step with the code `question` takes `answer` too, unless its agent is at a prompt in its pane.

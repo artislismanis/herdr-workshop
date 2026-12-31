@@ -90,8 +90,13 @@ class Pages(unittest.TestCase):
             self.assertEqual((host["name"], host["multi"], host["includeAll"]), ("host", False, False))
 
     def test_the_panels_read_every_row_and_only_fields_that_are_sent(self):
-        read = [tuple(re.search(rf'\| {name}="([^"]*)"', expr)[1] for name in ("question", "row")) for expr in EXPRS if "week_figure" in expr]
-        self.assertEqual(read, [(one["question"], str(one["row"])) for one in week_figures.rows([], 0, WORK)])
+        def row_of(expr):
+            return tuple(re.search(rf'\| {name}="([^"]*)"', expr)[1] for name in ("question", "row"))
+
+        rows = [(one["question"], str(one["row"])) for one in week_figures.rows([], 0, WORK)]
+        self.assertEqual([row_of(expr) for expr in EXPRS if "week_figure" in expr], [one for one in rows if one[0] != "late"])
+        on_delivery = [t["expr"] for p in page("delivery")["panels"] for t in p.get("targets", []) if 'question="late"' in t.get("expr", "")]
+        self.assertEqual({row_of(expr) for expr in on_delivery}, {one for one in rows if one[0] == "late"})
         for kind in ("week_figure", "trial_verdict"):
             event = events.table()[kind]
             sent = {name for name, one in (event.required | event.optional).items() if one.mark}

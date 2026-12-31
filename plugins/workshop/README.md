@@ -41,10 +41,12 @@ Each run gives its agent a folder of its own under `~/.local/state/workshop/runs
 | [The lines that make a finding block](workshop/features/blocking_lines.md) | The three lines and the four faults that always block · What workshop turns into a note |
 | [The check of pre-existing findings](workshop/features/pre_existing.md) | The first rule that fits decides · The `Breaks:` line · The two runs of a test · The work item for an old fault · Which lines `git blame` checks · Three answers: old, touched or unchecked |
 | [Odd cases and causes](workshop/features/odd_cases.md) | The list the planner reads · What caused a finding · Compare before and after |
+| [Bringing the base in before a push](workshop/features/early_update.md) | Pushes that get the base · Runs with no update · What still holds · In the event log |
 | [When two plans clash](workshop/features/plan_clash.md) | The plans it compares · Who picks the rule · A new pair of rules is a new clash · What counts as high · The log |
 | [Overlap log](workshop/features/overlap_log.md) | What counts as shared · Figures in `workshop stats` · What it misses |
 | [The reviewer panel](workshop/features/panel.md) | `reviewers` and `reviewer_models` |
 | [What focus says](workshop/features/focus.md) | `workshop focus` and the `[focus]` settings |
+| [The upload of dashboards](workshop/features/dashboards.md) | Set it up · What goes out · When Grafana keeps its own · A failed upload · Go back |
 | [The order of the queue](workshop/features/queue_order.md) | How to add a link · Which starts first · What holds a work item · The text of a wait · Reading the links |
 | [The list for the night](workshop/features/tonight.md) | `workshop needs-you --tonight` · Steps that need you · Work items in the queue · What it can't see |
 | [The now and next page](workshop/features/page.md) | The six parts · What goes under which part · When it is written · Add a line · What it can't see |

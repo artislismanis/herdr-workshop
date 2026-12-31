@@ -75,6 +75,7 @@ A second reviewer, `security`, can come straight after `ai-review`. The two then
 
 In `delivery`, `open-pr` comes straight after `qa`. The checks on GitHub then run beside `proof` and the reviews. The first description is short. It names the work item and says the reviews are still running.
 
+- **The base:** where the repo asks for an up-to-date branch, the push can [take the newest base in first](../../plugins/workshop/workshop/features/early_update.md).
 - **One trip:** as the reviews end, workshop reads the checks. A failed check goes back to `build` with the findings. That uses one round of `ci` and one of each review that sent work back.
 - **The wait:** findings wait for checks that haven't ended. The wait stops at the time limit of `ci`, counted from the push. Reviews that pass don't wait.
 - **No answer:** findings go back alone where GitHub gives no answer or no check starts. `ci` reads the checks later.
@@ -333,7 +334,7 @@ One rule saves time in reports:
 Every agent starts trimmed, as each tool, connector and skill it doesn't use is input it pays for on every turn:
 
 - `tools` is the list the agent gets, passed as `--tools`. Workshop's read-only steps get Bash, Read, Write, the web and task tools, and no Edit, and a deny rule stops Write reaching the checkout while it still writes reports in the run's folder. `ai-review` and `security` keep Edit, as reviewers test a finding by changing the code for a moment and workshop puts it back. A step with no `tools` gets Claude Code's default set, and a repo can change any step's list with `[step.<name>] tools = [...]`.
-- Skills and slash commands are off (`--disable-slash-commands`), unless the step sets `skills = true`, a prompt it can get opens with a `/skill`, the repo has `.claude/skills` or `.claude/commands`, or a `workflow.md` applies. For the run's own agent that covers every prompt of every step that isn't `fresh`, and `your-review.md`.
+- Skills and slash commands are off (`--disable-slash-commands`), unless the step sets `skills = true`, a prompt it can get opens with a `/skill`, the repo has `.claude/skills` or `.claude/commands`, or a `workflow.md` that applies holds a choice, which is any [text outside its comments](../how-to/change-a-pipeline.md#changing-how-a-step-works). For the run's own agent that covers every prompt of every step that isn't `fresh`, and `your-review.md`.
 - Auto-memory is off, and `subagent_model` (default `sonnet`) is the model the agent's own sub-agents run on.
 
 Settings survive a restart, as they're in `.claude/settings.local.json`, and the flags don't: a resumed agent keeps its tools' deny rule, no auto-memory and its sub-agent model, but loses `--tools`, `--strict-mcp-config` and `--disable-slash-commands`. It keeps the [lock on protected files](safety.md#the-lock-on-protected-files) too. Once a draft is handed over, the worktree keeps only the sub-agent model: a deny on editing its code, the lock or no memory would bind your own Claude sessions there, so a resumed lead loses those too. `workshop doctor` starts a real agent with all of them.

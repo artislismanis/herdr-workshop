@@ -15,9 +15,10 @@ from ..pipeline import RISKS, PipelineError
 from ..reason_codes import code_of, word_of
 from ..pr_folds import fold_new, keep_edit
 from ..review import with_gaps
+from ..said import PERSON, PRINCIPAL
 from ..shell import limited_by
 from ..store import Run, read_state
-from ..without_me import merged_together, risk_now, same_code, updates_under
+from ..without_me import merged_together, risk_now, same_code, updated_from, updates_under
 
 RISKS_LISTED = ("medium", "high")
 SENDER = "second-check"  # who a send-back is from, which is no step of the pipeline it goes back into
@@ -91,12 +92,12 @@ def holds(engine: Engine, run: Run, head: str) -> str:
     said, commit = re.search(r"^Verdict: (safe|not safe)$", text, re.MULTILINE), re.search(r"^Commit: (\S+)$", text, re.MULTILINE)
     if not said or not commit:
         return f"its {SECOND_CHECK} can't be read. {YOURS}"
-    if commit[1] != head:
+    if commit[1] not in updated_from(engine, run.pr, head):
         return "its second check is of another commit"
     if said[1] != "safe":
         return NOT_SAFE
     # The builder can write in the run folder, so the file alone proves nothing.
-    if (recorded.get("head"), recorded.get("verdict")) != (head, "safe"):
+    if (recorded.get("head"), recorded.get("verdict")) != (commit[1], "safe"):
         return f"its {SECOND_CHECK} isn't what workshop recorded. {YOURS}"
     return ""
 
@@ -151,11 +152,12 @@ def _bars(engine: Engine, cfg: Mapping[str, Any], name: str, url: str, head: Cal
     if record is not None and (why := _against(engine, name, record, runs)):
         return why
     at = head() if barred or record is not None else ""
-    if commit_key(at) in barred:
+    read = [one for tip in (at, carried) if tip for one in updated_from(engine, url, tip, runs)]
+    if any(commit_key(commit) in barred for commit in read):
         return NOT_SAFE
     if record is None:  # a dropped run counts, so a drop lifts nothing
         return NONE_YET if any(pr_key(run.pr) == pr_key(url) and _builds(run) and covers(engine, cfg, run, events) for run in (engine.store.all() if runs is None else runs)) else ""
-    return "its second check is of another commit" if record.get("head") not in (at, carried or at) else ""
+    return "its second check is of another commit" if record.get("head") not in (*read, at) else ""
 
 
 def _unrecorded(engine: Engine, cfg: dict[str, Any], name: str, url: str, mark: bool) -> str:
@@ -377,7 +379,11 @@ def _record(engine: Engine, run: Run) -> None:
 
 def _start(engine: Engine, cfg: dict[str, Any], run: Run) -> None:
     _record(engine, run)  # before any return, as each wait below leaves the PR open to a merge
-    if run.hold_reason or run.stands not in ("working", "finished") or not _past_reviews(run) or _fixing_conflict(run) or not (head := _due(engine, run)) or head == run.check_tried == _named(engine, run):
+    if run.hold_reason or run.stands not in ("working", "finished") or not _past_reviews(run) or _fixing_conflict(run) or not (head := _due(engine, run)):
+        return
+    named = _named(engine, run)
+    read = named in updated_from(engine, run.pr, head)
+    if read and named == run.check_tried:
         return
     pending = engine.store.read(MERGING).get(run.pr)
     if pending and head != (pending.get("fixed") or pending["approved"]):  # the waiting merge brought the base in, and its check still holds
@@ -390,8 +396,8 @@ def _start(engine: Engine, cfg: dict[str, Any], run: Run) -> None:
         run.pr = engine.tools.find_pr(Path(run.worktree), run.branch)
         pr_opened(engine, run, Path(run.worktree))
     # One check a commit, even where a killed tick didn't save that. A check read under an older PR doesn't count.
-    if _named(engine, run) == head and any(check.start == head and check.how != "dropped" for check in checks):
-        run.check_tried = head
+    if read and any(check.start == named and check.how != "dropped" for check in checks):
+        run.check_tried = named
         engine.save(run)
         return
     for check in live:  # stopped on an older commit
@@ -451,6 +457,18 @@ def _end_stale(engine: Engine) -> None:
         engine._drop(check, "The run it checks is over." if over else "The run it checks went back to work.", person=False)
 
 
+def _sent_by_hand_since(engine: Engine, run: Run, said: dict[str, str]) -> bool:
+    """Whether you or the Principal sent the run back after this verdict. The record holds no time, so the order of the log tells."""
+    for event in reversed(engine.store.history()):
+        if event["repo"] != run.repo:
+            continue
+        if event["type"] == "second_ai_verdict" and event.get("delivery") == run.key and event.get("head") == said.get("head"):
+            return False
+        if event["type"] == "sent_to" and event["key"] == run.key and event.get("step") and event.get("who") in (PERSON, PRINCIPAL):
+            return True
+    return False
+
+
 def _send_back(engine: Engine, run: Run, said: dict[str, str]) -> None:
     """A not safe goes to build, counted against the cell's rounds. It waits while anything else may write in the checkout."""
     steps = run.pipeline["steps"]
@@ -465,9 +483,12 @@ def _send_back(engine: Engine, run: Run, said: dict[str, str]) -> None:
     step = run.current
     if run.stands == "working" and (run.step <= ids.index("build") or run.phase == "prompted" and step["kind"] == "agent" and not step.get("fresh")):
         return  # the run's own agent can't be stopped, so it ends its step first
+    if run.stands == "finished" and not steps[ids.index("build")].get("fresh") and engine.tools.agent_status(run.agent) in ("working", "blocked"):  # a fresh builder needn't wait: second_check.md
+        return
+    if _sent_by_hand_since(engine, run, said) and engine.tools.unread_commits(Path(run.worktree or run.repo_path), said["head"], run.branch):
+        _acted(engine, run, "fixed")
+        return
     if run.stands == "finished":
-        if not steps[ids.index("build")].get("fresh") and engine.tools.agent_status(run.agent) in ("working", "blocked"):  # a fresh builder needn't wait: second_check.md
-            return
         engine._cost_your_review(run)
         engine._lose_go(run, "was sent back by its second check")
         engine._move(run, "working")

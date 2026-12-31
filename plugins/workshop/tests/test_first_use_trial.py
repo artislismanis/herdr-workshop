@@ -24,7 +24,7 @@ from workshop.features import first_use, first_use_trial  # noqa: E402
 from workshop.store import Store  # noqa: E402
 
 PLUGIN = Path(__file__).resolve().parents[1]
-STOPS = [*OLD_NAMES, *"answer apply-edit approve override published resume retry merge merge-listed merge-soon merge-wait decide send-to rethink drop tidy rerequest finish cause update reset-auto lead digest send-past outcome-look prove figure fill-spend".split()]
+STOPS = [*OLD_NAMES, *"answer apply-edit approve override published resume retry merge merge-listed merge-soon merge-wait decide send-to rethink drop tidy rerequest finish cause update reset-auto lead digest send-past upload-dashboards outcome-look prove figure fill-spend".split()]
 REFUSED = ("workshop retry r/5; gh issue edit 1 --add-label ai", "herdr pane send-keys Principal Enter; workshop retry r/5", "workshop doctor; workshop retry r/5", "cd /w && workshop retry r/5 > out")
 BOUNDARY = {"type": "system", "subtype": "compact_boundary"}
 

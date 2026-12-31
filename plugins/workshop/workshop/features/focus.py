@@ -18,7 +18,7 @@ from ..backlog import github_repo, slug_of
 from ..basewatch import BASE_RED
 from ..boardview import change_of, moved_at
 from ..engine import Engine
-from ..engine_base import BESIDE, STOPS, VERDICTS, _sorts_findings, ci_state, delivers, pr_key
+from ..engine_base import BESIDE, STOPS, VERDICTS, _sorts_findings, ci_state, delivers, pr_key, same_pr
 from ..events import came_back
 from ..launch import being_prepared, prepare_source, running
 from ..merging import MERGING, saved_tick_merges
@@ -32,7 +32,7 @@ from ..sources import failures, make_source, needs_labels, together
 from ..store import SNAPSHOT, TICK_HEALTH, TOP, Run, item_runs, read_jsonl, stamp, utc
 from ..tools import owner_repo, tracking_ref
 from ..without_me import UNREVIEWED
-from . import Command, install
+from . import Command, dashboards, install
 from .asks import held_up
 from .hide_tokens import hide
 from .plan_clash import merged
@@ -214,7 +214,7 @@ class Look:
                 yield url, name, health
 
     def on(self, url: str) -> list[Run]:
-        return [run for run in self.runs if run.pr == url]
+        return [run for run in self.runs if same_pr(run.pr, url)]
 
     def passed(self, url: str, name: str, head: str) -> float:
         """When the latest second AI review of the PR passed this very commit, else 0."""
@@ -270,7 +270,7 @@ def person_may_merge(look: Look, run: Run) -> bool:
     tick_merges = saved_tick_merges(look.engine.store, look.cfg, lambda file: if_written(look.engine.store.state_path(file)))
     if tick_merges.waits_for(run.pr, run, moved_at(look.events).get((run.repo, run.key), ""), look.now):
         return False
-    return run.with_you or any(pr["url"] == run.pr and pr["state"] in ("approved", "ready to merge") for pr in look.snapshot["prs"]["items"])
+    return run.with_you or any(same_pr(run.pr, pr["url"]) and pr["state"] in ("approved", "ready to merge") for pr in look.snapshot["prs"]["items"])
 
 
 def built_outside(look: Look, name: str, key: str) -> bool:
@@ -550,6 +550,11 @@ def not_installed(look: Look) -> Iterator[str]:
         yield f"{len(titles)} merged commits of workshop aren't installed: `{updates.command(updates.CHECKOUT)}`{f'. {why}' if why else ''}"
 
 
+def not_uploaded(look: Look) -> Iterator[str]:
+    if "dashboards" in look.cfg:
+        yield from dashboards.lines(look.engine.store, look.now)
+
+
 def version(text: Any) -> tuple[int, ...]:
     """Empty for what isn't a version, such as a commit id."""
     parts = str(text or "").split(".")
@@ -623,7 +628,7 @@ CHECKS: tuple[tuple[Callable[[Look], Iterator[str | ToolError]], str], ...] = (
     (send_backs, "which runs were sent back"), (growing, "whether a review's faults grow"), (rework, "how much rework there is"),
     (slow_step, "which steps are slow"), (cap, "how many runs are going"), (load_high, "how high the load is"),
     (early, "which passes came early"), (ready, "which PRs are ready to merge"), (unreviewed, "which PRs lack a review"), (not_installed, "whether workshop is installed"),
-    (old_plugins, "whether the plugins are installed"), (unlabelled, "which queued work items lack labels"),
+    (not_uploaded, "whether the dashboards are uploaded"), (old_plugins, "whether the plugins are installed"), (unlabelled, "which queued work items lack labels"),
     (queue, "what starts by itself"), (free_slot, "whether a slot is free"),
 )
 

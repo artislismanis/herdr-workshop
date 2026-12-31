@@ -14,18 +14,18 @@ from itertools import count
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from .. import followups, short, stops, workstreams
+from .. import followups, short, stops, work_item_copy, workstreams
 from ..backlog import SNAPSHOT
 from ..boardview import APPLY, ASK_AGAIN, DONE_HOURS, LISTED, YOUR_MOVE, Row, Standing, ago, change_of, doing, heading, moved_at, name, next_move, number_of, rank, red_advice, title_in
 from ..card import RECOMMENDED, bare, joined, parse, spell
 from ..engine import Engine, Stop
-from ..engine_base import DROPPED, KEY_HELD, MERGED_PRS, MERGES, MERGING, WORK_ITEM_CLOSED, at_gate, listed_prs
+from ..engine_base import DROPPED, KEY_HELD, MERGED_PRS, MERGES, MERGING, WORK_ITEM_CLOSED, at_gate, listed_prs, same_pr
 from ..events import NAME, NUMBER, Event, Field
 from ..finishing import here
 from ..launch import repo_of
 from ..merging import principal_hold, saved_tick_merges
 from ..pipeline import RISKS, PipelineError
-from ..prs import MINE
+from ..prs import full
 from ..shell import ToolError
 from ..stopcards import APPLY_EDIT, DROP_IT, GAINS, MERGE_ROW, SEND_BACK, TALK, TALK_ROW, Ask, cards, numbered
 from ..store import Run, Store, by_run, now, read_state, stamp
@@ -67,6 +67,55 @@ CLOSED = {"ident": str, "read": dict, "called": str}
 CARD = {"ask": str, "why_now": list, "options": list, "picked": (int, type(None)), "why": str, "holds_up": str}
 
 
+def cut(title: str) -> str:
+    """A title as it goes beside a number: one line, with no token."""
+    return short.clip(short.cleaned([title])[0], TITLE)
+
+
+def unsaid(link: str, text: str) -> bool:
+    """Whether there is a link that `text` doesn't hold yet."""
+    return bool(link) and not re.search(rf"{re.escape(link)}(?![\w/-])", text)
+
+
+def linker(engine: Engine, runs: list[Run]) -> Callable[[str], tuple[str, str]]:
+    """Gives the title and full link of a PR's URL or a `<repo>/<key>`, from saved files alone."""
+    saved = read_state(engine.store, SNAPSHOT)
+    items = {f"{repo}/{item.get('key')}": item for repo, held in saved.get("repos", {}).items() for item in held.get("items", [])}
+    prs = {pr["url"]: pr for pr in saved.get("prs", {}).get("items", [])}
+    by_name = {name(run): run for run in runs}
+
+    def look(ref: str) -> tuple[str, str]:
+        if LINK.fullmatch(ref):
+            title = prs.get(ref, {}).get("title") or next((run_title(engine, run) for run in runs if run.pr == ref), "")
+            link = ref
+        elif run := by_name.get(ref):
+            item = items.get(f"{run.repo}/{run.work_item}", {})
+            title = run_title(engine, run) or item.get("title")
+            link = run.pr if run.on_a_pr else copied_url(engine, run) or item.get("url")
+        else:
+            item = items.get(ref, {})
+            title, link = item.get("title"), item.get("url")
+        return str(title or ""), short.cleaned([link or ""])[0]
+
+    return look
+
+
+def copied_url(engine: Engine, run: Run) -> object:
+    """The URL in the saved copy of the run's work item, or nothing."""
+    try:
+        return work_item_copy.loaded(engine.store.folder(run))["work_item"]["url"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return ""
+
+
+def about_of(one: "Found") -> str:
+    """What a decision is about, for its link: a PR's URL or a `<repo>/<key>`. A question of the Principal that holds up none or several is about none."""
+    if one.kind != "lead":
+        return name(one.run) if one.run else one.ref or one.url
+    held = {*refs_of(one.holds_up), *(link.rstrip(".,;:)>]") for link in LINK.findall(one.holds_up))}
+    return held.pop() if len(held) == 1 else ""
+
+
 @dataclass
 class Found:
     ident: str  # which decision this is, so it keeps its number while it waits
@@ -100,6 +149,8 @@ class Found:
     owner: str = ""  # who settles it, and why: owners.py
     owner_why: str = ""
     title: str = ""  # of its work item or PR, as anyone wrote it
+    link: str = ""  # the full link of that work item or PR
+    about: str = ""  # its title where `title` has none. Kept apart, as `title` is part of what the number stands for
 
     @cached_property
     def read(self) -> dict[str, str]:
@@ -122,7 +173,7 @@ class Found:
 
     @cached_property
     def short_title(self) -> str:
-        return short.clip(short.cleaned([self.title])[0], TITLE)
+        return cut(self.title)
 
     @property
     def called(self) -> str:
@@ -166,7 +217,7 @@ class Found:
         first, several = self.shorts[0], len(self.shorts) > 1
         whole = short.fitted("; ".join(one.ask for one in self.shorts), holds=first.holds) if several else first
         questions = [one.entry() for one in self.shorts] if several else []
-        return {"number": self.number, "title": self.short_title, "kind": self.kind, "ref": self.ref, "reference": self.reference, **whole.entry(), "holds": self.holds, "since": self.since, "choice": self.choice, "your_key": self.your_key, "questions": questions, "owner": self.owner, "owner_why": self.owner_why}
+        return {"number": self.number, "title": self.short_title or cut(self.about), "link": self.link, "kind": self.kind, "ref": self.ref, "reference": self.reference, **whole.entry(), "holds": self.holds, "since": self.since, "choice": self.choice, "your_key": self.your_key, "questions": questions, "owner": self.owner, "owner_why": self.owner_why}
 
 
 def sound(entry: object, kinds: dict[str, Any]) -> bool:
@@ -350,8 +401,11 @@ def listing(engine: Engine, cfg: dict[str, Any], seen: Seen | None = None, save:
         for one in moved:
             one.number = number_read(state, one)
     saved = seen.saved if seen and seen.saved else owners.Saved(engine, cfg, owners.principal_live(engine.store), runs, seen.log if seen else None)
+    look = linker(engine, runs)
     for one in found:
         one.owner, one.owner_why = owners.owner_of(saved, one)
+        title, one.link = look(about_of(one))
+        one.about = "" if one.title else title
     return found
 
 
@@ -509,10 +563,10 @@ def ended_prs(store: Store) -> dict[str, str]:
 
 
 def gone_prs(store: Store, urls: set[str]) -> set[str]:
-    """Each of `urls` that no clash may name: features/merge_clash.md, "What you see"."""
+    """Each of `urls` that is over, for clashes and the board: features/merge_clash.md, "What you see"."""
     prs = read_state(store, SNAPSHOT).get("prs", {})
     items = prs.get("items", [])
-    whole = prs.get("polled_at") and not prs.get("error") and sum(p.get("mine", False) and p.get("state") != "merged" for p in items) < MINE
+    whole = prs.get("polled_at") and not prs.get("error") and not prs.get("full") and not full(items)
     return urls & set(ended_prs(store)) | (urls - {p["url"] for p in items} if whole else set())
 
 
@@ -549,9 +603,9 @@ def to_do(row: Row, runs: list[Run], waits: dict[tuple[str, str], list[str]], ti
     if not (row.red or asked):
         return None
     url, number = row.url, number_of(row.url)
-    waiting = sorted({ref for run in runs if run.pr == url for ref in behind(runs, run.repo, run.key, waits)})
-    starts = [*(name(run) for run in runs if run.pr == url and not run.on_a_pr), *waiting]
-    order = (row.group != "Needs you", rank(row.word))
+    waiting = sorted({ref for run in runs if same_pr(run.pr, url) for ref in behind(runs, run.repo, run.key, waits)})
+    starts = [*(name(run) for run in runs if same_pr(run.pr, url) and not run.on_a_pr), *waiting]
+    order =(row.group != "Needs you", rank(row.word))
     if row.red:
         way = "Press enter on it on the board to read what lifts it."
         return Found(f"red|{url}|{row.red['commit']}", "red", f"{row.red['branch']} is red since #{number}. Fix it?", ref=url, why_now=[red_advice(row.red)], holds_up=f"Every merge into {row.red['branch']} waits on this.", since=row.since, order=order, holds=starts, repo=row.red["repo"], names=[url], to_do=way, title=title)
@@ -572,7 +626,7 @@ def gather(engine: Engine, cfg: dict[str, Any], merged: set[str], seen: Seen | N
     prs = {p["url"]: p for p in read_state(engine.store, SNAPSHOT).get("prs", {}).get("items", [])}
     on_board = {row.url for row in standing.rows if row.group in ("Needs you", "Snoozed")}
     over = {run.pr for run in runs if run.merged_by}  # a merged PR soon leaves the snapshot
-    left = {url: why for url in {*prs, *on_board} - over if url not in dropped and prs.get(url, {}).get("move") != "done" and (why := standing.tick_merges.left(url))}
+    left = {url: why for url in {*prs, *on_board} if url not in dropped and prs.get(url, {}).get("move") != "done" and (why := standing.tick_merges.left(url)) and not any(same_pr(one, url) for one in over)}
     found: list[Found] = []
     covered: set[str] = set()  # PRs a run's row stands for, unless your go on one was dropped
     shown: set[str] = set()  # PRs a run's row names, so they get no row of their own
@@ -588,7 +642,7 @@ def gather(engine: Engine, cfg: dict[str, Any], merged: set[str], seen: Seen | N
         for run in row.people:
             if heading(run) != "Needs you":
                 continue
-            if run.stands == "finished" and not run.on_a_pr and KEY_HELD in (dropped[run.pr]["why"] if run.pr in dropped else left.get(run.pr, "")):
+            if run.stands == "finished" and not run.on_a_pr and KEY_HELD in next((dropped[url]["why"] if url in dropped else left[url] for url in (*dropped, *left) if same_pr(run.pr, url)), ""):
                 continue  # the merge of its PR is what waits, so the row for that stands for it
             covered.add(run.pr)
             folder = engine.store.files(run)
@@ -598,7 +652,7 @@ def gather(engine: Engine, cfg: dict[str, Any], merged: set[str], seen: Seen | N
             one = run_row(engine, run, logged.get((run.repo, run.key), []), runs, aside, waits, logged)
             names = set(listed(folder, runs)) if any(command == "merge-listed" for card in one.cards for _, command, _ in card.options) else set()
             names |= {run.pr} if one.kind == "draft" else set()
-            one.dropped = [f"Your go on #{url.rsplit('/', 1)[-1]} was dropped: {dropped[url]['why']}" for url in sorted(names & set(dropped))]
+            one.dropped = [f"Your go on #{url.rsplit('/', 1)[-1]} was dropped: {dropped[url]['why']}" for url in sorted(dropped) if any(same_pr(link, url) for link in names)]
             one.why_now += one.dropped
             one.names = sorted(names)
             shown |= names
@@ -606,14 +660,14 @@ def gather(engine: Engine, cfg: dict[str, Any], merged: set[str], seen: Seen | N
     ready = {url for url, pr in prs.items() if pr["mine"] and pr["move"] != "done" and YOUR_MOVE.get(pr["state"]) == "merge"}
     for url in sorted(ready | set(dropped) | set(left)):
         pr = prs.get(url, {})
-        working = any(run.pr == url and run.stands == "working" for run in runs)
-        if url in shown or (url in covered and url not in dropped) or (url in merging and url not in left) or url in merged or (url not in dropped and (working or url in in_already)):
+        working = any(same_pr(run.pr, url) and run.stands == "working" for run in runs)
+        if any(same_pr(link, url) for link in shown) or (url not in dropped and any(same_pr(link, url) for link in covered)) or (url in merging and url not in left) or url in merged or (url not in dropped and (working or url in in_already)):
             continue
-        waiting = sorted({ref for run in runs if run.pr == url for ref in behind(runs, run.repo, run.key, waits)})
-        starts = [*(name(run) for run in runs if run.pr == url and not run.on_a_pr), *waiting]
+        waiting = sorted({ref for run in runs if same_pr(run.pr, url) for ref in behind(runs, run.repo, run.key, waits)})
+        starts = [*(name(run) for run in runs if same_pr(run.pr, url) and not run.on_a_pr), *waiting]
         number = url.rsplit("/", 1)[-1]
         repo, head = pr.get("repo") or url.split("/pull/")[0].rsplit("/", 1)[-1], pr.get("head", "")
-        made = next((run.repo for run in runs if run.pr == url and not run.on_a_pr), "") or configured(cfg, url, repo)
+        made = next((run.repo for run in runs if same_pr(run.pr, url) and not run.on_a_pr), "") or configured(cfg, url, repo)
         barred = "" if url in left or url in dropped else second_check.bars(engine, cfg, made, url, head, runs, log)
         why = dropped[url]["why"] if url in dropped else left.get(url) or (f"Workshop holds it: {barred}." if barred else "It's ready to merge.")
         ask = f"Your go on #{number} was dropped. Merge it?" if url in dropped else f"Workshop won't merge #{number}. Merge it?" if url in left else f"Merge #{number}, {pr['title']}?"
@@ -668,7 +722,7 @@ def run_row(engine: Engine, run: Run, events: list[dict[str, Any]], runs: list[R
 
 def began_at(run: Run, logged: dict[tuple[str, str], list[dict[str, Any]]], runs: list[Run]) -> str:
     """The highest risk its work item was given at prepare or began with, by the files alone. A fix has that of the run that opened the PR."""
-    ours = [one for one in runs if one.pr == run.pr and not one.on_a_pr] if run.on_a_pr else [run]
+    ours = [one for one in runs if same_pr(one.pr, run.pr) and not one.on_a_pr] if run.on_a_pr else [run]
     given = {(e["type"], e["repo"], e["key"]): e.get("risk") for one in ours for key in (one.key, f"prep-{one.work_item}") for e in logged.get((one.repo, key), []) if e["type"] in ("profiled", "rated")}
     return max({risk for one in ours for risk in (one.cell.partition("-")[2], one.risk, given.get(("profiled", one.repo, one.key)), given.get(("rated", one.repo, f"prep-{one.work_item}")))} & {*RISKS}, key=RISKS.index, default="")
 
@@ -712,12 +766,16 @@ def advice_of(one: Found, at: float) -> list[str]:
     return [f"Age: {ago(at - stamp(one.since))}", *chose]
 
 
-def text_of(one: Found) -> str:
+def text_of(one: Found, said: str = "") -> str:
+    """A decision in lines. `said` is the text printed already, so a link goes out once."""
     lines = []
     for n, part in enumerate(one.shorts):
         lines += [f"  {one.number}. {part.ask}" if n == 0 else f"     {part.ask}"]
         lines += [f"     {line}" for line in (one.label(part.place) if n else one.titled(part.place), *part.below(), *(f"{number}. {text}" for number, text in part.rows()), *part.advice())]
-    return "\n".join([*lines, *(f"     {line}" for line in advice_of(one, time.time()))])
+    lines += [f"     {line}" for line in advice_of(one, time.time())]
+    under = [line for line in (cut(one.about), one.link if unsaid(one.link, "\n".join([said, *lines])) else "") if line]
+    lines[2:2] = [f"     {line}" for line in under]  # under the line that names the decision
+    return "\n".join(lines)
 
 
 def record(engine: Engine, one: Found, choice: str, via: str) -> None:
