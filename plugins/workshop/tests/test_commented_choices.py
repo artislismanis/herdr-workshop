@@ -86,7 +86,7 @@ class CommentedText(Files):
         self.put("<!-- Off. -->\nOne.\n")
         self.assertEqual(workflow("r", self.root / "work").note, str(self.shared))
 
-    def test_marks_in_code_stay_as_text(self):
+    def test_marks_in_code_stay_as_text(self):  # and code inside a comment counts for nothing
         for text in (
             "```\n<!-- shown -->\n```",
             "~~~md\n<!--\nshown\n-->\n~~~",
@@ -98,8 +98,6 @@ class CommentedText(Files):
                 self.put(f"{text}\n")
                 self.assertEqual(self.said(), text)
                 self.assertEqual(workflow("r", self.root / "work").note, str(self.shared))
-
-    def test_code_inside_a_comment_counts_for_nothing(self):
         for text in ("<!--\n```\n-->\nOn.\n<!-- Off. -->", "<!-- ` -->On.<!-- ` Off. -->", "<!--\n~~~\nOff.\n-->On.\n<!-- Off. -->"):
             with self.subTest(text=text):
                 self.put(f"{text}\n")
@@ -207,8 +205,8 @@ class AnyComments(Files):
                 self.assertEqual(marks(held, "OFF"), Counter())
                 self.assertEqual(marks(held, "ON"), marks(plain, "ON"))
 
-    def test_an_added_decision_reads_back_and_goes_again_and_each_comment_stays(self):
-        rng = random.Random(SEED)
+    def test_a_decision_is_added_and_taken_out_and_each_comment_stays(self):
+        rng, taken = random.Random(SEED), 0
         for number in range(600):
             raw, _, comments = made(rng)
             line = f"Ask {number} first."
@@ -222,20 +220,8 @@ class AnyComments(Files):
                 self.assertFalse(learn.stands([self.shared], line))
                 self.assertNotIn(line, self.shared.read_text(encoding="utf-8"))
                 self.kept(comments)
-
-    def test_each_decision_of_a_file_can_be_taken_out_and_each_comment_stays(self):
-        rng = random.Random(SEED)
-        taken = 0
-        for number in range(600):
-            raw, _, comments = made(rng)
-            self.put(raw)
-            items = [said for _, said in learn._items(learn.decisions(self.shared).splitlines())]
-            if not items:
-                continue
-            line = rng.choice(items)
-            with self.subTest(number=number, raw=raw, line=line):
-                if learn.remove_decision(self.shared, line):
-                    taken += 1
+                if items := [said for _, said in learn._items(learn.decisions(self.shared).splitlines())]:  # one of the file's own, which comments can sit inside
+                    taken += learn.remove_decision(self.shared, rng.choice(items))
                     self.kept(comments)
         self.assertGreater(taken, 50)
 

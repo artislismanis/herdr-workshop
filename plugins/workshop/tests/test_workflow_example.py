@@ -48,15 +48,12 @@ class Example(unittest.TestCase):
                 self.assertIn(f"`{name}`", EXAMPLE)
                 self.assertRegex(config, rf"(?m)^(# )?{name} = ")
 
-    def test_the_guide_links_it(self):
-        guide = (REPO / "docs" / "how-to" / "change-a-pipeline.md").read_text(encoding="utf-8")
-        self.assertIn("(../../plugins/workshop/examples/workflow.md)", guide)
-
 
 class Rules(unittest.TestCase):
-    def test_your_own_sessions_are_told_to_skip_commented_text(self):
-        rules = (REPO / "claude" / "rules" / "workbench.md").read_text(encoding="utf-8")
-        self.assertIn("Text in an HTML comment there is no choice of mine, so skip it.", rules)
+    def test_the_guide_links_the_example_and_your_sessions_skip_commented_text(self):
+        for file, words in (("docs/how-to/change-a-pipeline.md", "(../../plugins/workshop/examples/workflow.md)"), ("claude/rules/workbench.md", "Text in an HTML comment there is no choice of mine, so skip it.")):
+            with self.subTest(file=file):
+                self.assertIn(words, (REPO / file).read_text(encoding="utf-8"))
 
     def test_the_principal_has_the_rules_on_pace(self):
         brief = principal_brief()
