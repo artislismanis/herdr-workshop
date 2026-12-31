@@ -93,6 +93,14 @@ class Ends(Wait):
         self.assertEqual(self.wait(), 'r/1 waits for the person: "A question"')
         self.assertEqual((self.looks, self.now - NOW), ([0, 300], 360))
 
+    def test_a_wait_that_told_something_counts_as_at_work_for_5_minutes(self):
+        self.later(6, self.waiting)
+        self.wait()
+        self.store.write("wait-principal.json", self.store.read("wait-principal.json") | {"began": "a process that has gone"})
+        for later, at_work in ((0, True), (principal_wait.EVERY - 1, True), (1, False)):
+            self.now += later
+            self.assertEqual(principal_wait.at_work(self.engine), at_work)
+
     def test_each_event_that_wakes_a_chat(self):
         cases = {
             "base_red": ({"pr": PR, "checks": ["test"]}, f"r: the base is red after the merge of {PR}: test"),

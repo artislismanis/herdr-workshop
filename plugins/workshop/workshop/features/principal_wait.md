@@ -32,10 +32,10 @@ A failed read is the exception. It wakes a Lead where that check can name any wo
 
 Workshop tells the [owner](asks.md#who-settles-each-one) of a wait, as the board has it.
 
-- The Principal gets a line with the commands that settle it. At a gate, that is [`workshop prove`](release_steps.md#the-principal-settles-a-gate). No notice goes to your desktop.
-- You get a notice on your desktop. The line for the Principal then says the run `waits for the person`.
+- The Principal gets a line with the commands that settle it. At a gate, that is [`workshop prove`](release_steps.md#the-principal-settles-a-gate). You get a desktop notice too, unless the Principal is at work.
+- A wait of yours sends a notice to your desktop. The line for the Principal then says the run `waits for the person`.
 
-With no Principal chat, each wait is yours.
+The Principal is at work while its `workshop wait` runs. It also counts for 5 minutes after that wait tells it something. With no Principal chat, each wait is yours.
 
 ### Quotes mark text from an agent
 

@@ -21,7 +21,11 @@ Quitting the board closes its tab. The workspace stays while it has other tabs.
 
 Opening the board costs no tokens or API calls. It reads run files, the event log and the backlog snapshot. The Principal costs none until it gets a prompt. Where a [handover file](operator.md#talk-to-the-principal) waits, it gets one as it starts.
 
-An idle Principal chat still counts as running. That puts [its decisions](../../plugins/workshop/workshop/features/asks.md#who-settles-each-one) under With the Principal. Where the Principal can't start, the board and `CLI` still open. A notice gives the reason.
+An idle Principal chat still counts as running. That puts [its decisions](../../plugins/workshop/workshop/features/asks.md#who-settles-each-one) under With the Principal.
+
+A run under With the Principal can stop for an answer or a gate. You get a desktop notice then, unless the Principal is [at work](../../plugins/workshop/workshop/features/principal_wait.md#who-is-told-of-a-wait). No later notice or reminder follows for that run.
+
+Where the Principal can't start, the board and `CLI` still open. A notice gives the reason.
 
 The bottom line of the board says when the installed workshop is behind `main`, from a look the `workshop sample` timer takes once a day, with the schedule on or off. Then `u` runs [`workshop update`](commands.md#commands), and the footer offers it only then. A refusal or a going back shows its reason until you press a key. `q` waits while an update runs. After an update the line says to quit and reopen the board, as the open one runs the old code. After a notification that something needs you, it opens on Now with that item picked. A click on the notification does nothing, so its text names the key.
 
