@@ -450,11 +450,11 @@ def used_goes(engine: Engine) -> list[dict[str, Any]]:
 
 
 def says_no(now: Now, text: str, click: dict[str, Any]) -> bool:
-    """Whether a message takes this go back: typed_go.md, "Taking a go back". One that picks the same option doesn't, such as `#12 do not split it`."""
+    """Whether a message takes this go back: typed_go.md, "Taking a go back". The same go in another form doesn't."""
     if hide(text) == click.get("text"):
         return False
     message = read(text)
-    if not message.lost and any(one.act == "option" and asks.plain(one.words) == asks.plain(click["words"]) and its_go(now, one, click) for one in message.goes):
+    if not message.lost and any(one.act == "option" and its_go(now, one, click) and same_option(now, one, click) for one in message.goes):
         return False
     if message.loose and not names_all(message.loose, now.repos):
         return True
@@ -463,6 +463,17 @@ def says_no(now: Now, text: str, click: dict[str, Any]) -> bool:
         if now.unlisted:  # it can name this go
             return True
     return any(its_go(now, one, click) for one in named_by(now, [click], backs))
+
+
+def same_option(now: Now, one: Go, click: dict[str, Any]) -> bool:
+    """Whether these words send what the go sends, such as `send back: do not split it`. Other words that the gate can't read count as no such form."""
+    if asks.plain(one.words) == asks.plain(click["words"]):
+        return True
+    try:
+        sent = settles(now.engine, now.engine.store.find(click["ref"]), one)
+    except STOPS:
+        return False
+    return (sent["command"], asks.plain(sent["words"])) == (click["command"], asks.plain(click["words"]))
 
 
 def named_by(now: Now, clicks: list[dict[str, Any]], backs: list[Go]) -> list[Go]:

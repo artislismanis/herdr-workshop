@@ -81,6 +81,7 @@ The hook ends no go and gives no reply to a no. A go ended by mistake costs you 
 - `no 42` ends a go given as `approve #12` too, where both are the same gate. It works after the decision got a new number.
 - Words in a marked paste don't count. Nor do words in the change after `send back`, in a link or in a name such as `my-app/no-cache`.
 - The message that gave a go never ends that go, as in `#12 send back: do not split it`. With the number of a decision first, as in `42 send back: do not split it`, it ends every other unused go.
+- Your go also stays where the same go comes alone in another form. At a gate with one question, `#12 send back: do not split it` is the same go as `send back #12: do not split it`. A click on an option is the same go as its label, typed after `#12`.
 - An option of a gate can hold such a word, as in `#12 do not split it`. That still picks the option, where the message holds that option alone. `42 do not split it` picks it too, and ends every other unused go.
 - A go that was used already stays used. For a merge that waits, see [a merge you type](#a-merge-you-type).
 - A new go after a no counts once workshop saves it, in the same turn too. Until then the old go stays ended, even if you type the same words.
@@ -94,7 +95,7 @@ A command reads the transcript of the chat where you gave the go. It reads each 
 - A no counts in the chat of the go alone. A no in another chat ends nothing.
 - A no that still waits in the queue of Claude Code isn't in the transcript yet. A command that runs then doesn't see it.
 - A no typed before a go can reach the transcript after workshop saved that go. It then ends the go.
-- A message from a machine can read as the same go. Your go then stays. It can ask for something else on that item instead. That replaces your go. No command runs on the new one, so type your go again.
+- A message from a machine can read as your go, in any form. Your go then stays. The machine can ask for something else on that item instead. That replaces your go. No command runs on the new one, so type your go again.
 
 ### A no in a change
 

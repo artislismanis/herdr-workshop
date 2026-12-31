@@ -7,6 +7,7 @@ import random
 import unittest
 from unittest import mock
 
+import test_asks
 import test_decision_number_go as base
 from test_typed_go import HUMAN, mid_turn, user
 from workshop import transcripts
@@ -192,6 +193,46 @@ class NoAfterAGo(base.Decisions):
         self.type(text)
         self.says(text, user(text, None) | SYSTEM)
         self.assertEqual(self.counting(), ["r/1"])
+
+    def in_other_forms(self, check):
+        """Runs `check` with another form of a go at a gate that was given in a form of its own. Each other form holds a word such as `not`."""
+        labels = "Ask: Which?\nWhy now: Two fit.\nOption 1: Split it. It is small.\nOption 2: Do not split it. It costs less.\nRecommendation: 1, it fits.\n"
+        steps = {"steps": [{"id": "plan", "kind": "agent"}, {"kind": "gate", "report": "plan", "id": "release", "go": "It is not risky"}]}
+        for begin, give, form in (
+            (self.plan_asks, lambda: self.type(f"send back #1: do not use {base.SECRET}"), f"#1 send back: do not use {base.SECRET}"),
+            (lambda: self.plan_asks(labels), lambda: self.click(self.told("Settle r/1?", "Go"), "Do not split it"), "#1 do not split it"),
+            (lambda: self.plan_asks(labels), lambda: self.type("#1 Do not split it. It costs less."), "r/1 do not split it"),
+            (self.gate, lambda: self.type("approve #1"), "#1 it is not risky"),
+            (self.gate, lambda: self.type("#1 it is not risky"), "r/1 it is not risky"),
+        ):
+            with self.subTest(form), mock.patch.dict(test_asks.PIPELINE, steps):
+                self.forget()
+                begin()
+                give()
+                self.assertEqual(self.counting(), ["r/1"])
+                check(form)
+
+    def test_the_same_go_in_another_form_leaves_it(self):
+        def check(form):
+            self.says(form, user(form, None) | SYSTEM)
+            self.assertEqual(self.counting(), ["r/1"])
+            self.write(user(form))
+            self.assertEqual(self.counting(), ["r/1"])
+            self.broken('{"rows": [1]}')
+            self.assertEqual(self.run_main("needs-you")[0], 0)  # it repairs the list
+            self.assertEqual(self.counting(), ["r/1"])
+
+        self.in_other_forms(check)
+
+    def test_a_no_before_the_same_go_in_another_form_still_ends_it(self):
+        for no in ("no #1", "stop", "#1 is not ready", "#1 send back: do not merge it"):
+            def check(form):
+                self.write(user(no), user(form))
+                self.assertEqual(self.counting(), [], no)
+                self.says(form, user(form, None) | SYSTEM)
+                self.assertEqual(self.counting(), [], no)
+
+            self.in_other_forms(check)
 
     def test_a_no_that_reads_as_an_option_of_the_gate_gets_no_reply(self):
         self.begin()
