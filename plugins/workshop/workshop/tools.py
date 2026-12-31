@@ -341,6 +341,40 @@ def _checks(pr: dict[str, Any]) -> list[dict[str, str]]:
     return [{"name": c.get("name") or c.get("context", ""), "state": (c.get("conclusion") or c.get("status") or "") if c.get("__typename") == "CheckRun" else c.get("state", ""), "link": c.get("detailsUrl") or c.get("targetUrl") or ""} for c in pr["statusCheckRollup"] or []]
 
 
+NO_RULES = "to enable this feature"  # how GitHub refuses the rules of a private repo on a plan with none
+
+
+def _strict(rules: list[dict[str, Any]]) -> bool:
+    return any(rule["type"] == "required_status_checks" and rule["parameters"].get("strict_required_status_checks_policy") for rule in rules)
+
+
+def strict_rules(work: Path, branch: str) -> bool:
+    """Tools.strict() by the rulesets alone, where a guess on classic protection won't do."""
+    return _strict(run_json("gh", "api", f"repos/{{owner}}/{{repo}}/rules/branches/{quote(branch, safe='')}?per_page=100", cwd=work))
+
+
+def merge_state(url: str) -> str:
+    return run_json("gh", "pr", "view", url, "--json", "mergeStateStatus")["mergeStateStatus"]
+
+
+def commit_parents(work: Path, commit: str) -> list[str]:
+    """As the clone has them, so it can answer for a commit that isn't pushed."""
+    return run("git", "rev-parse", f"{commit}^@", cwd=work).split()
+
+
+def clean_merge(work: Path, ours: str, theirs: str, made: str) -> bool:
+    """Whether the commit made has the files of a merge of the two with no conflict."""
+    tools = Tools()
+    tree, conflicts = tools._merge_tree(work, ours, theirs)
+    return not conflicts and tree == tools.tree_id(work, made)
+
+
+def carried(work: Path, tree: str, fork: str, tip: str) -> str:
+    """A tree with what the base added from fork to tip merged in. A file that conflicts holds the markers, so it reads as changed."""
+    tools = Tools()
+    return tools._merge_tree(work, tools.commit_tree(work, tools.tree_id(work, tree), fork), tip)[0]
+
+
 def owner_repo(url: str) -> str:
     return "/".join(url.rstrip("/").split("/")[-4:-2])
 
@@ -2083,10 +2117,9 @@ class Tools:
         """Whether the base asks for an up-to-date branch. Classic protection hides that from read access, so GitHub's state for the PR stands in."""
         owner, repo = url.rstrip("/").split("/")[-4:-2]
         path, name = f"repos/{owner}/{repo}", quote(branch, safe="")
-        rules = run_json("gh", "api", f"{path}/rules/branches/{name}?per_page=100")
-        if any(rule["type"] == "required_status_checks" and rule["parameters"].get("strict_required_status_checks_policy") for rule in rules):
+        if _strict(run_json("gh", "api", f"{path}/rules/branches/{name}?per_page=100")):
             return True
-        state = run_json("gh", "pr", "view", url, "--json", "mergeStateStatus")["mergeStateStatus"]
+        state = merge_state(url)
         if state == "BEHIND":
             return True
         found = run_json("gh", "api", f"{path}/branches/{name}")
@@ -2099,7 +2132,7 @@ class Tools:
         try:
             return run_json("gh", "api", f"{path}/rules/branches/{name}?per_page=100")
         except ToolError as refused:
-            if "to enable this feature" not in str(refused):  # a private repo on a plan with no rules has none to enforce
+            if NO_RULES not in str(refused):  # a private repo on a plan with no rules has none to enforce
                 raise
             return []
 

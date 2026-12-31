@@ -36,6 +36,8 @@ A merge to preprod takes the run's worktree, moves the work item to its `preprod
 - the PR is in a GitHub stack or conflicts
 - a merge into the base in the last 10 minutes has no list of files, as after a stack merge. Where its merge commit is unread too, the PR gets one update for it, even one that brings nothing. It then waits until workshop reads that commit or the 10 minutes pass
 
+Workshop can also [merge the base in before a push](../../plugins/workshop/workshop/features/early_update.md). Where it did and the base gets no new commit, the merge needs no update.
+
 **Where the check starts.** GitHub runs the checks of a PR on a merge of its head and the base. Workshop counts files changed on the base after the commit in that merge. It reads that commit from the merge that GitHub made for the PR. Where any of these fails, workshop counts from the commit where the branch left the base:
 
 - each check the base requires passed in a `pull_request` run of this PR
