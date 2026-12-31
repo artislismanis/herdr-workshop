@@ -184,7 +184,7 @@ A run that [waits for data](board.md#what-waits-but-not-for-you) isn't stopped. 
 
 `workshop drop`: [Answering](workflow.md#answering) says what counts as work that keeps the worktree. A worktree that another run uses stays too.
 
-`workshop tidy`: A dropped run goes by the same rule as `drop`, its local branch included. A merged run keeps its worktree too for [work `git status` can't see, or a branch outside `workshop/`](workflow.md#answering). If you removed the worktree yourself, it clears it from the run.
+`workshop tidy`: A dropped run goes by the same rule as `drop`, its local branch included. A merged run keeps its worktree too for [work `git status` can't see, or a branch outside `workshop/`](workflow.md#answering). If you removed the worktree yourself, it clears it from the run. It prints the ref of each [commit it saved](../../plugins/workshop/workshop/features/leftovers.md#commits-that-workshop-saves).
 
 `workshop cause`: Tags why your latest your-review send-back came back, from `missed requirement`, `wrong approach`, `tests`, `scope`, `style or conventions`, `docs` and `other`, one or several. A word outside the list counts as `other`. With no cause, a cheap read of your note suggests one and prints the command that confirms it. The send-back never waits on this. `stats` counts the causes.
 
