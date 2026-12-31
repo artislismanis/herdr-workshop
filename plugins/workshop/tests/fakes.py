@@ -11,6 +11,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
+import isolation
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from workshop.engine import CI_SETTLE, Engine  # noqa: E402
@@ -442,8 +444,11 @@ class FakeTools:
     def merged_reads(self, cwd, wanted, found):
         merged_reads(self, cwd, wanted, found)
 
-    def lone_commit(self, work, url="", pr_head="", branch_goes=False):
+    def lone_commit(self, work, url="", pr_head="", branch_goes=False, only=""):
         return ""
+
+    def keep_lone(self, repo, branch, commit):
+        return f"refs/workshop/kept/{branch}/{commit[:12]}"
 
     def submodule_repo(self, work):
         return ""
@@ -1154,6 +1159,10 @@ class Case(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
+        if os.environ.get("WORKSHOP_REPOS") == isolation.REPOS:
+            own = mock.patch.dict(os.environ, {"WORKSHOP_REPOS": str(self.root / "own-repos")})  # so choices one test saves never reach the next
+            own.start()
+            self.addCleanup(own.stop)
         self.tools = FakeTools(self.root)
         self.tools.writes_notes = self.writes_notes
         self.source = FakeSource()

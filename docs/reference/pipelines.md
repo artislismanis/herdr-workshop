@@ -75,6 +75,7 @@ A second reviewer, `security`, can come straight after `ai-review`. The two then
 
 In `delivery`, `open-pr` comes straight after `qa`. The checks on GitHub then run beside `proof` and the reviews. The first description is short. It names the work item and says the reviews are still running.
 
+- **The base:** where the repo asks for an up-to-date branch, the push can [take the newest base in first](../../plugins/workshop/workshop/features/early_update.md).
 - **One trip:** as the reviews end, workshop reads the checks. A failed check goes back to `build` with the findings. That uses one round of `ci` and one of each review that sent work back.
 - **The wait:** findings wait for checks that haven't ended. The wait stops at the time limit of `ci`, counted from the push. Reviews that pass don't wait.
 - **No answer:** findings go back alone where GitHub gives no answer or no check starts. `ci` reads the checks later.

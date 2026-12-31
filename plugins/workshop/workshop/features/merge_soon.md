@@ -59,7 +59,7 @@ If the process dies, the next tick takes over. A saved merge is in `merging.json
 
 ## The wait in the event log
 
-- `merge_updated`: workshop brought the branch up to date
+- `merge_updated`: workshop brought the branch up to date at the merge. An [update before a push](early_update.md) is `updated_early`, and costs no second CI run
 - `merge_ready`: workshop found that each check had passed. `passed` is when GitHub says the last one ended, on the PR or the base. Where the merge didn't wait for the tip, it counts those of the PR alone
 - `merged_by_tick`: the PR merged. `tip` says `waited` where the checks on the base had passed. It says `proven` where the merge didn't wait for them
 
