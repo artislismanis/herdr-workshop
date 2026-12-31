@@ -312,7 +312,7 @@ class AfterAnUpdate(typed.Merged):
 
     def test_only_the_commit_of_the_go_and_clean_updates_on_it_ever_land(self):
         """The rule on many random orders of what workshop, the person and others do."""
-        pick, landed = random.Random(1779), 0
+        pick, went_in = random.Random(1779), 0
         table = {"merge": ["S-medium"]}
         for case in range(400):
             self.begin(pick.random() < 0.5, updates=0)
@@ -360,8 +360,8 @@ class AfterAnUpdate(typed.Merged):
                         sha = ours[sha]
                     if on_a_go:
                         self.assertEqual(sha, given)
-                        landed += 1
-        self.assertGreater(landed, 40)  # so the rule was put to the test
+                        went_in += 1
+        self.assertGreater(went_in, 40)  # so the rule was put to the test
 
     def test_more_runs_of_the_command_while_the_merge_waits_change_nothing(self):
         """The same result when run twice, on many random states before the first run."""
