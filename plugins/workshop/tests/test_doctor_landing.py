@@ -76,7 +76,7 @@ class TickMerges(unittest.TestCase):
         go.touch()
         rest = process.stdout.read()
         self.assertTrue(first.startswith("ok   "), first)
-        self.assertIn("ok   a preflight\n", rest)
+        self.assertIn("ok   a preflight: passed\n", rest)
 
     def test_repos_are_checked_side_by_side_and_no_more_than_the_cap(self):
         together = threading.Barrier(REPOS_AT_ONCE)

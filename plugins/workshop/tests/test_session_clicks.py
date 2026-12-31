@@ -1,4 +1,4 @@
-"""A click on a gate counts from any Claude session, and each answer says how it came in. features/without_me.md and features/audit.md."""
+"""A click on a gate counts in the chat it was given in, and each answer says how it came in. features/without_me.md and features/audit.md."""
 
 import isolation  # noqa: F401
 import json
@@ -105,11 +105,12 @@ class Clicks(Sessions):
         rolls = random.Random(11)
         self.gate()
         said = ["Accept it", "Add a test", "Split it", "Use Rīga's way"]
-        clicked = None
+        clicked = gave = None
         for _ in range(120):
             if (roll := rolls.random()) < 0.4:
                 self.sit(rolls.choice(KINDS))
                 clicked = rolls.choice(said) if roll < 0.3 else None
+                gave = self.sessions[0]
                 self.click(self.box(), "Not now" if clicked is None else clicked if clicked == "Accept it" else f"Send back: {clicked}")
             kind, picked = rolls.choice((*KINDS, "script")), rolls.choice(said)
             self.sit(kind)
@@ -118,7 +119,7 @@ class Clicks(Sessions):
             with mock.patch.object(Engine, "approve", lambda _, run, places="": sent.append(1) or run), mock.patch.object(Engine, "reject", lambda _, run, note, to="": sent.append(1) or run):
                 self.run_main(*argv)
             with self.subTest(kind=kind, clicked=clicked, argv=argv):
-                self.assertEqual(bool(sent), kind == "script" or picked == clicked)
+                self.assertEqual(bool(sent), kind == "script" or picked == clicked and gave in self.sessions)
             if sent and kind != "script":
                 clicked = None
 
@@ -195,6 +196,8 @@ class Clicks(Sessions):
         self.assertNotEqual(self.run_main("approve", "1")[0], 0)
         self.click(self.box(), "Accept it")
         self.sit("own")
+        self.assertIn("The click there does not count, as it counts in the chat it was given in alone", self.run_main("approve", "1")[2])
+        self.sit("helper")
         self.assertEqual(self.run_main("approve", "1")[0], 0)
         self.gate()
         self.assertNotEqual(self.run_main("approve", "1")[0], 0)

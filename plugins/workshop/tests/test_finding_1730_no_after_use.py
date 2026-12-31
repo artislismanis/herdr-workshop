@@ -1,4 +1,4 @@
-"""A clear no such as `no 42` after the go on 42 was used. The person has to hear that it came too late, as `no #9` says. features/typed_go.md, Taking a go back."""
+"""A no after its go was used undoes nothing, and the hook says nothing of it. features/typed_go.md, Taking a go back."""
 
 import isolation  # noqa: F401
 import unittest
@@ -9,24 +9,23 @@ from workshop.engine_base import MERGING
 
 
 class NoAfterUse(base.Decisions):
-    def test_a_no_on_a_gate_already_settled_says_the_go_was_used(self):
+    def test_a_no_on_a_gate_already_settled_gets_no_reply(self):
         self.gate()
         number = self.number("1")
         self.assertEqual(self.run_main(*self.line(self.type(f"approve {number}")))[0], 0)
-        self.assertIn("was used at", self.type("no #1"))
-        self.assertIn("was used at", self.type(f"no {number}"))
+        self.assertEqual((self.type("no #1"), self.type(f"no {number}"), self.waits()), ("", "", False))
 
 
 class NoOnAMergeThatWaits(base.Merges):
-    def test_a_no_on_a_merge_that_waits_for_its_checks_says_the_go_was_used(self):
+    def test_a_no_on_a_merge_that_waits_for_its_checks_leaves_it_waiting(self):
         number = self.of("merge")
         line = self.line(self.type(f"merge {number}"))
         self.hub.prs["9"]["draft"] = True  # leaving draft starts its checks, so the merge waits for them
         code, out, err = self.run_main(*line)
         self.assertEqual((code, self.hub.merged), (0, []), out + err)
         self.assertIn(URL, self.store.read(MERGING))  # the go is used, and the merge goes ahead once the checks pass
-        self.assertIn("workshop merge-cancel", self.type("no #9"))
-        self.assertIn("workshop merge-cancel", self.type(f"no {number}"))
+        self.assertEqual((self.type("no #9"), self.type(f"no {number}")), ("", ""))
+        self.assertIn(URL, self.store.read(MERGING))  # `workshop merge-cancel` ends it
 
 
 for name in dir(base.Merges):  # its own tests run in their own file

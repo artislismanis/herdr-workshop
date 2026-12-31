@@ -38,7 +38,7 @@ No run and no merge waits for your answer. The sum-up leaves the list when the r
 
 ## Only your yes adds a sum-up
 
-On the board, press `a` and pick `Add it` or `Leave it`. You can also run `workshop decide <number> yes`, or `no`, in your own terminal. A click in a question box counts too.
+On the board, press `a` and pick `Add it` or `Leave it`. You can also run `workshop decide <number> yes`, or `no`, in your own terminal. A click in a question box counts too, in the chat you made it in. A no you type there later ends it.
 
 Typing yes in a chat or a comment does nothing. Say a Claude session runs `decide` before you click. It adds nothing and says how to get a click.
 
