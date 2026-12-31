@@ -153,12 +153,22 @@ class Outcomes(Repo):
         self.assertEqual((check.result, check.why), (UNTRIED, breaking.RED))
         self.assertNotIn(NOTICED, [one.result for one in result["breaks"]])
 
-    def test_a_break_that_hangs_is_stopped_and_counts_as_not_tried(self):
+    def test_a_break_that_hangs_is_stopped_and_counts_as_noticed_in_this_round_and_the_next(self):
         self.write("count.py", "def over(x):\n    return x > 3\n\ndef count():\n    n = 0\n    while not over(n):\n        n += 1\n    return n\n")
         self.write("tests/test_count.py", "from count import count\n\ndef test_count():\n    assert count() == 4\n")
         with mock.patch.object(breaking, "SPARE", 2.0):
             result = self.run_breaks()
-        self.assertEqual((self.found(result, "`over` does nothing").result, self.found(result, "`over` does nothing").why), (UNTRIED, "its tests ran past their time limit"))
+        hung = self.found(result, "`over` does nothing")
+        self.assertEqual((hung.result, hung.why), (NOTICED, "its tests hung"), breaking.render(result))
+
+        (self.root / "out.json").rename(self.root / "last.json")
+        self.write("other.py", "def other():\n    return 1\n")
+        tried = []
+        trial = breaking.Tests.trial
+        with mock.patch.object(breaking.Tests, "trial", lambda tests, change, *rest: tried.append(change.found.what) or trial(tests, change, *rest)):
+            later = self.run_breaks(last=str(self.root / "last.json"))
+        self.assertEqual(self.found(later, "`over` does nothing").result, NOTICED)
+        self.assertNotIn("`over` does nothing", tried)
 
     def test_a_renamed_file_and_a_space_in_a_path_are_tried_and_a_deleted_one_is_not(self):
         self.write("old name.py", CALC)

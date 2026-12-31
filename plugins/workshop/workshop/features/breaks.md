@@ -19,7 +19,12 @@ It breaks Python code and data files. For other code, such as shell, the report 
 
 The script runs the test files whose names or imports match the changed code. A file with more breaks gets more of them. Any other changed test file comes last. It runs up to 100 in all, and the report lists each one. Any other test file counts for nothing.
 
-First it records which tests run which lines, in child processes too. Then it runs those tests on each break. A test that fails with nothing broken never counts. The tests of a break get about three times their normal time. If they take longer, that proves nothing. The report lists the break as not tried.
+First it records which tests run which lines, in child processes too. Then it runs those tests on each break. A test that fails with nothing broken never counts.
+
+The tests of a break get three times their normal time plus ten seconds. A break can make them hang, or a slow fixture can take that long. Two more runs tell which. They use the same copy, as a fixture can be quick on another:
+
+- The first is on unbroken code. If its tests don't pass in time, the break counts as not tried.
+- The second has the break again. If it runs out of time too, the break counts as noticed. If it ends in time, its own result counts.
 
 For Python test files, the commands come from the `touched` table of the repo. Where that names none, the script uses `python3 -m pytest`. A repo with no Python test file gets a report with nothing tried.
 

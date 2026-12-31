@@ -32,6 +32,7 @@ NOTICED, MISSED, UNTRIED = "noticed", "not noticed", "not tried"
 NO_TEST = "no test runs it"
 STOPPED = "the script stopped before it"
 RED = "its tests fail with nothing broken"
+SLOW = "its tests ran past their time limit"
 MOST_FILES = 100  # test files recorded, as the whole suite can take longer than the limit
 SPARE = 10.0  # seconds a run on broken code has on top of three times its normal time, before it is stopped
 SAVE_EVERY = 2.0  # seconds, as each save writes every break again
@@ -606,6 +607,7 @@ class Tests:
         def job(copy: Path) -> Generator[Call, tuple[int | None, list[list[Any]], float], None]:
             target, left = copy / change.found.path, sorted(tests, key=lambda test: self.results[test][1])
             original, was = target.read_bytes(), target.stat().st_mtime_ns
+            timely: tuple[str, ...] = ()
             while left:
                 target.write_bytes(change.source)
                 self.breaks += 1
@@ -618,21 +620,27 @@ class Tests:
                 if code == 0:
                     change.found.tests = left
                     return tell(change.found, MISSED, "")
-                if code is None:
-                    return tell(change.found, UNTRIED, "its tests ran past their time limit")
                 failed = tuple(sorted(row[1] for row in rows if row[0] == "=" and not row[2] and row[1] in left))
                 suspects = failed or tuple(left)
-                if suspects not in proven:  # a test that fails when run like this says nothing about the break
+                hung = code is None and not failed
+                if hung and suspects == timely:
+                    return tell(change.found, NOTICED, "its tests hung")
+                if hung or suspects not in proven:  # a slow fixture can be quick on another copy: breaks.md
                     code, rows, _ = yield Call(self.command(suspects), 3 * self.normal(list(suspects)) + SPARE, "-p no:cacheprovider")
                     if code == 0:
                         proven.add(suspects)
+                    else:
+                        proven.discard(suspects)
+                if code == 0 and hung:
+                    timely = suspects
+                    continue
                 if suspects in proven:
                     return tell(change.found, NOTICED, "")
                 red = {row[1] for row in rows if row[0] == "=" and not row[2]}
                 if not (failed and red & set(left)):
                     break
                 left = [test for test in left if test not in red]
-            tell(change.found, UNTRIED, RED)
+            tell(change.found, UNTRIED, SLOW if code is None else RED)
 
         return job
 
