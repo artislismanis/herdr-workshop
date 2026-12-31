@@ -16,11 +16,9 @@ class DateAfterADash(base.Decisions):
         for no in ("no -15/2026", "not ready, see /15/2026", "wait --15/2026"):
             with self.subTest(no):
                 self.type("approve 5\napprove 15")
-                self.assertEqual(len(self.files()), 2)
-                said = self.type(no)
-                self.assertIn("`workshop approve r/1`", said)
-                self.assertIn("`workshop approve r/2`", said)
-                self.assertEqual(self.files(), [])
+                self.assertEqual(self.counting(), ["r/1", "r/2"])
+                self.type(no)
+                self.assertEqual(self.counting(), [])
 
 
 if __name__ == "__main__":
