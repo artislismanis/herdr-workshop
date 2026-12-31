@@ -51,6 +51,8 @@ class Hub:
         return {"contexts": {"pageInfo": {"hasNextPage": cut}, "nodes": nodes}}
 
     def json(self, *argv, **_):
+        if "/rules/branches/" in argv[2]:  # each later setUp of a test opens its PR over this fake: features/early_update.md
+            return []
         if self.fails:
             raise self.fails
         if argv[1:3] != ("api", "graphql"):
