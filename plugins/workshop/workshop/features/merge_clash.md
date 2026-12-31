@@ -18,7 +18,7 @@ If that fails too, the tick uses the last green head it saved. A PR with none wa
 
 ## What you see
 
-`workshop needs-you` lists each clash: the two PRs, the files and which to merge first. `--json` has them under `clashes`. A pair shows while both runs are done and both PRs pass the list above. It also goes once workshop knows that one has merged or closed.
+`workshop needs-you` lists each clash: the two PRs, the files and which to merge first. `--json` has them under `clashes`. Under each clash are the titles of its PRs, where workshop has saved them. A pair shows while both runs are done and both PRs pass the list above. It also goes once workshop knows that one has merged or closed.
 
 The card of `M` on the board has a line for each clash of its PR. The line gives the other PR, the PR to merge first, and the files. It names three files at most, then how many more there are. The board wraps the whole line. Only a short window drops rows of it. The card also has a line for each untested pair, with the reason. The board cuts a long reason at two rows. `Merge it` still merges.
 

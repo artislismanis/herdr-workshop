@@ -204,7 +204,8 @@ def asked(engine: Engine, run: Run, step: dict[str, Any]) -> None:
             raise Stop(f"{step['id']} sent {used} bad diffs for protected files. The last one: {bad}", "rounds", word="bad-diffs") from bad
         step["answered"] = told  # kept until its agent has it, as an answer is
         engine._new_turn(run, run.step_agent or run.agent, told)
-        step.pop("answered")
+        if not run.prompt_owed:
+            step.pop("answered")
         return
     _show(engine, run, step, _record(engine, run, edit), edit.lines)
 

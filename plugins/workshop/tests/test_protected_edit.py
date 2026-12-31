@@ -358,6 +358,21 @@ class Stop(Edits):
                 self.assertEqual(self.told().count("Why: It holds no diff."), 1)
                 self.assertEqual("Try again" in self.told(), name != "retry")
 
+    def test_a_reason_whose_second_try_waits_on_a_blocked_agent_is_kept_until_it_goes(self):
+        real, agent = self.tools.prompt, self.run_.agent
+
+        def stalls(name, text):
+            self.tools.statuses[name] = "blocked"
+            raise ToolError("herdr agent failed: agent_prompt_stalled")
+
+        self.tools.prompt = stalls
+        run = self.ask("no")
+        self.assertEqual((run.stands, "It holds no diff" in run.current.get("answered", "")), ("working", True), run.reason)
+        self.tools.prompt, self.tools.statuses[agent] = real, "idle"
+        run = self.engine.advance(run)
+        self.assertEqual((run.stands, "answered" in run.current), ("working", False), run.reason)
+        self.assertIn("It holds no diff", self.told())
+
     def test_a_reason_that_was_heard_is_in_no_later_prompt(self):
         for applied in (True, False):
             with self.subTest(applied=applied):

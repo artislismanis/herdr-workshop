@@ -688,7 +688,7 @@ class Interventions:
         self.store.event(run, "resumed")
         if blocked:  # stopping moved the work item to blocked, so it goes back as the work does
             self._move(run, "working")
-        if alive and run.current and "answered" in run.current:  # an answer that waited for the prompt in its pane
+        if alive and run.current and "answered" in run.current and not run.prompt_owed:  # an answer that waited for the prompt in its pane. A message still owed holds it already
             return self._send_answer(run, person=person, keep=bool(run.current.get("interactive")))
         self.save(run)
         return self.advance(run)
@@ -1145,7 +1145,11 @@ class Interventions:
         self._move(run, "working")
         try:
             try:
-                again = menu or run.phase != "prompted" or self.tools.agent_status(agent) == "gone"
+                status = "" if menu or run.phase != "prompted" else self.tools.agent_status(agent)
+                again = status in ("", "gone")
+                if not again and status != "working" and run.prompt_owed and run.prompt_owed[3] != "prompted":  # the prompt of the step never went, and your answer alone says too little
+                    self._as_before(run, step)
+                    again = True
                 if not again:
                     # The answer goes in the message: auto mode trusts what it's told, not what a file says.
                     if run.talk_pane:  # the talk wrote its token over the agent's own settings
@@ -1153,11 +1157,11 @@ class Interventions:
                         run.talk_pane = ""
                         self._keep(run, step, bool(step.get("read_only")), own=agent == run.agent)
                     self._new_turn(run, agent, step["answered"])
-                    step.pop("answered")
                     run.started_at = self.clock()
-                    if run.prompt_owed:  # herdr gave no answer at its second try, which the next tick makes
+                    if run.prompt_owed:  # a later tick makes the second try, so the step keeps your answer
                         self.save(run)
                         return run
+                    step.pop("answered")
             except Unanswered:  # no answer isn't a failure: the step starts again once herdr answers
                 if keep:
                     raise

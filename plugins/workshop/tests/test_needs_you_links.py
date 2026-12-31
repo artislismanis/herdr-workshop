@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from workshop import __main__ as cli  # noqa: E402
 from workshop.engine_base import BASES, DROPPED  # noqa: E402
-from workshop.features import asks  # noqa: E402
+from workshop.features import asks, merge_clash  # noqa: E402
 from workshop.pipeline import load  # noqa: E402
 from workshop.store import SNAPSHOT, Run, Store  # noqa: E402
 
@@ -122,6 +122,36 @@ class Links(unittest.TestCase):
         text = self.run_main("needs-you")
         self.assertIn("A change", text)
         self.assertIn("The merged one", text)
+
+    def test_a_clash_and_an_untested_pair_have_the_title_of_each_pr(self):
+        third = "https://github.com/o/r/pull/7"
+        heads = {PR: "a", OTHER_PR: "b", third: "c"}
+        for key, pr in enumerate((PR, OTHER_PR, third)):
+            self.save(str(key), stands="finished", pr=pr, title=None)
+        saved = {"mine": True, "move": "you", "state": "draft", "repo": "r", "updated": "2026-11-01T10:00:00Z"}
+        self.backlog(prs=[saved | {"url": PR, "number": 9, "head": "a", "title": "The first\nchange"}, saved | {"url": OTHER_PR, "number": 8, "head": "b", "title": "The second change"}])
+        pair, other = sorted((PR, OTHER_PR)), sorted((PR, third))
+        self.store.write(merge_clash.STATE, {
+            "green": heads,
+            "pairs": {" ".join(pair): {"heads": {url: heads[url] for url in pair}, "files": ["a.md"], "first": PR, "apart": "", "below": []}},
+            "untested": {" ".join(other): {"heads": {url: heads[url] for url in other}, "why": "git failed"}},
+        })
+        found = self.listed()
+        self.assertEqual([(one["prs"], one["titles"]) for one in found["clashes"]], [(pair, ["The second change", "The first change"])])
+        self.assertEqual([(one["prs"], one["titles"]) for one in found["untested"]], [(other, ["", "The first change"])])
+        text = self.run_main("needs-you")
+        self.assertIn(f"Merge {PR} first.\n          #8: The second change\n          #9: The first change\n", text)
+        self.assertIn("git failed\n          #9: The first change\n", text)
+        self.assertNotIn("#7:", text)
+
+    def test_what_will_wait_tonight_has_its_title_and_link(self):
+        self.save("1", at="ci", stands="working", pr=PR, cell="S-high")
+        self.backlog({"key": "2", "title": "Queued work", "url": f"{WORK_ITEM}2", "size": "S", "risk": "high"})
+        ahead = json.loads(self.run_main("needs-you", "--tonight", "--json"))["ahead"]
+        self.assertEqual([(one["ref"], one["title"], one["link"]) for one in ahead], [("r/1", "Move the facts", WORK_ITEM), ("r/2", "Queued work", f"{WORK_ITEM}2")])
+        text = self.run_main("needs-you", "--tonight")
+        self.assertIn(f"  r/1: merge\n     Move the facts\n     {WORK_ITEM}\n     {PR}\n", text)
+        self.assertIn(f"\n     Queued work\n     {WORK_ITEM}2\n", text)
 
     def ask(self, holds):
         card = self.tmp / "card.md"

@@ -445,11 +445,15 @@ class Steps:
                 self._prompt_agent(run, step)
             return
         if run.prompt_owed[:1] == [step["id"]]:  # herdr gave no answer at its second try, or that tick died
-            if run.prompt_owed[3] != "prompted" and not run.independent and (self._reported(run, step) or self._asks(run)):
+            owed = run.prompt_owed
+            if owed[3] != "prompted" and not run.independent and (self._reported(run, step) or self._asks(run)):
                 run.prompt_owed = []  # the first try arrived late, and its turn has ended
-            elif self.tools.agent_status(run.prompt_owed[1]) != "unknown":  # one still unknown meets the deadline below
+                self._took(run, step, owed)
+            elif self.tools.agent_status(owed[1]) not in ("unknown", "blocked"):  # one that stays so meets its limits below
                 if self._send_again(run):
                     run.started_at = self.clock()
+                if not run.prompt_owed:
+                    self._took(run, step, owed)
                 return
         if plan_clash.holds(self, run, step):
             return
@@ -791,12 +795,14 @@ class Steps:
         return None
 
     def _send_again(self, run: Run) -> bool:
-        """The second try at a stalled prompt, and whether it went. None goes to an agent at work, as the first can land late. No answer from herdr leaves it owed."""
+        """The second try at a stalled prompt, and whether it went. None goes to an agent at work, as the first can land late. A blocked agent, or no answer from herdr, leaves it owed."""
         _, agent, text, phase = run.prompt_owed
         status = self.tools.agent_status(agent)
         if status == "unknown":
             raise Unanswered(f"herdr can't tell what agent {agent} is doing.")
-        send = status not in ("working", "blocked")
+        if status == "blocked":
+            return False
+        send = status != "working"
         if send:
             if run.independent:  # or a reviewer's report planted since the first try would count
                 run.noted_report = ""
@@ -812,6 +818,17 @@ class Steps:
                 raise
         run.prompt_owed = []
         return send
+
+    def _took(self, run: Run, step: dict[str, Any], owed: list[str]) -> None:
+        """The agent has the message that was owed, so the step lets go of the answer and the notes it held."""
+        from .features import note as guidance  # here, as `workshop update` loads no feature file
+
+        _, _, text, phase = owed
+        if phase != "prompted":  # the prompt of the step, which is a line that ends on its file
+            text = Path(re.findall(r"`([^`]+)`", text)[-1]).read_text(encoding="utf-8")
+            guidance.got(run, step, text)
+        if step.get("answered", "").strip() in text:
+            step.pop("answered", None)
 
     def _fail_step(self, run: Run, step: dict[str, Any], text: str) -> Path:
         """Ends the step FAILED with this as its report, for the caller to route."""
@@ -1272,11 +1289,12 @@ class Steps:
             raise
         run.limit_cut.pop("replace", None)
         run.limit_cut.pop("wake", None)
-        step.pop("answered", None)  # only once sent, so a prompt that fails keeps your answer
         step.pop("carried_on", None)
         if not run.restarted:
             run.denied_step.pop(step["id"], None)
-        guidance.got(run, step, text)
+        if not run.prompt_owed:  # only once sent, so a prompt that fails keeps your answer and notes
+            step.pop("answered", None)
+            guidance.got(run, step, text)
         ladder.prompted(self, run, step)
         run.phase, run.started_at = "prompted", self.clock()
         self.store.event(run, "step", step=step["id"], state="running", usage=self.throttle.snapshot())

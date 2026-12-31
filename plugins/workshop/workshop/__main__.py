@@ -21,7 +21,7 @@ from typing import Any
 from . import acting, acting_guard, answers, autoapprove, causes, command_list, effects, events,features, followups, gh_login, label_check, line, old_names, operator, outcomes, reconcile, risk, session_token, shell, sizing, spacing, stops, tools, updates, workstream_lead
 from .backlog import SNAPSHOT, github_repo, poll
 from .board import show
-from .boardview import DONE_HOURS, LISTED, Standing, Work, heading, red_advice, red_merges
+from .boardview import DONE_HOURS, LISTED, Standing, Work, heading, number_of, red_advice, red_merges
 from .chat import CHAT, Chat
 from .doctor import doctor, left_as_found, machine, no_config, saved_files, Result
 from .engine_base import BASES, DATA_WAIT, DROPPED
@@ -272,13 +272,16 @@ def show_needs_you(engine: Engine, cfg: dict[str, Any], as_json: bool = False) -
     standing = Standing.of(engine.store, engine.reviewable, time.time(), cfg.get("done_hours", DONE_HOURS))
     runs = [run for row in standing.rows if row.group in LISTED for run in row.people if heading(run) == "Needs you"]
     dropped, red = read_state(engine.store, DROPPED), red_merges(read_state(engine.store, BASES))
-    clashes, untested = merge_clash.current(engine)
     look = asks.linker(engine, engine.store.all())
 
     def titled(ref: str) -> dict[str, str]:
         title, link = look(ref)
         return {"title": asks.cut(title), "link": link}
 
+    def under(pair: dict[str, Any]) -> str:
+        return "".join(f"\n          #{number_of(url)}: {title}" for url, title in zip(pair["prs"], pair["titles"]) if title)
+
+    clashes, untested = ([pair | {"titles": [titled(url)["title"] for url in pair["prs"]]} for pair in pairs] for pairs in merge_clash.current(engine))
     if as_json:
         listed = [run_fields(run) | {"next": engine.next_action(run), "choices": engine.choices_data(run)} | titled(asks.name(run)) for run in runs]
         decisions = [one.entry() for one in asks.listing(engine, cfg)]
@@ -290,8 +293,8 @@ def show_needs_you(engine: Engine, cfg: dict[str, Any], as_json: bool = False) -
     for word, url, why in [*(("dropped", url, notice["why"]) for url, notice in dropped.items()), *(("red", url, red_advice(entry)) for url, entry in red.items())]:
         title = titled(url)["title"]
         above.append(f"{word:9} {url} {why}" + (f"\n          {title}" if title else ""))
-    above += [f"{'clash':9} {merge_clash.said(clash)}" for clash in clashes]
-    above += [f"{'untested':9} {merge_clash.said_untested(pair)}" for pair in untested]
+    above += [f"{'clash':9} {merge_clash.said(clash)}{under(clash)}" for clash in clashes]
+    above += [f"{'untested':9} {merge_clash.said_untested(pair)}{under(pair)}" for pair in untested]
     said = "\n".join(above)  # what goes out, so no link goes twice
     texts: dict[str, list[str]] = {owner: [] for owner in (owners.PERSON, owners.PRINCIPAL, owners.NOBODY)}
     for owner in texts:

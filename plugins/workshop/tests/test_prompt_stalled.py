@@ -45,8 +45,8 @@ class Stalled(Case):
                 raise Died
             if how == "unanswered":
                 raise Unanswered("Can't tell")
-            if how == "unsure":
-                self.tools.statuses[name] = "unknown"
+            if how in ("unsure", "blocked"):
+                self.tools.statuses[name] = {"unsure": "unknown"}.get(how, how)
             raise ToolError({"down": DOWN, "hung": "herdr agent ran past 600 seconds"}.get(how, STALL))
 
         self.tools.prompt = prompt
@@ -201,6 +201,99 @@ class Stalled(Case):
         self.assertIn("Go left.", self.tools.prompts[-1][1])
         self.assertNotIn("answered", run.current)
 
+    def answered(self, *plan):
+        """A run whose question you answered with these sends."""
+        self.setUp()
+        run = self.start()
+        self.engine._ask_file(run).write_text(ASK, encoding="utf-8")
+        self.tools.statuses[AGENT] = "idle"
+        run = self.engine.advance(run)
+        self.plan = list(plan)
+        return self.engine.answer(run, "Go left.")
+
+    def test_an_answer_outlives_a_second_try_that_fails_and_goes_with_a_retry_by_hand(self):
+        for new_agent in (False, True):
+            with self.subTest(new_agent=new_agent):
+                run = self.answered("stall", "down", "stall")
+                self.assertEqual((run.stands, "answered" in run.current), ("working", True), run.reason)
+                run = self.engine.advance(run)
+                self.assertEqual((run.stands, run.reason), ("stop", f"tasks failed: {STALL}"))
+                if new_agent:
+                    self.tools.statuses[AGENT] = "gone"
+                run = self.engine.retry(run)
+                self.assertEqual((run.stands, "answered" in run.current), ("working", False), run.reason)
+                self.assertIn("Go left.", self.tools.prompts[-1][1])
+
+    def test_an_answer_waits_while_its_agent_is_blocked_and_then_goes(self):
+        run = self.answered("blocked")
+        run = self.engine.advance(run)
+        self.assertEqual((run.stands, len(run.prompt_owed), "answered" in run.current), ("working", 4, True), run.reason)
+        before = len(self.tried)
+        self.tools.statuses[AGENT] = "idle"
+        run = self.engine.advance(run)
+        self.assertEqual((run.stands, len(self.tried) - before, run.prompt_owed, "answered" in run.current), ("working", 1, [], False), run.reason)
+        self.assertIn("Go left.", self.tools.prompts[-1][1])
+
+    def test_an_answer_an_agent_blocked_too_long_never_had_goes_with_a_retry_by_hand(self):
+        run = self.answered("blocked")
+        run = self.engine.advance(run)
+        self.now += 3600
+        run = self.engine.advance(run)
+        self.assertEqual((run.stands, run.reason_word, "answered" in run.current), ("stop", "waiting", True), run.reason)
+        self.tools.statuses[AGENT] = "idle"
+        run = self.engine.retry(run)
+        self.assertEqual((run.stands, "answered" in run.current), ("working", False), run.reason)
+        self.assertIn("Go left.", self.tools.prompts[-1][1])
+
+    def test_an_answer_that_landed_late_is_let_go_and_sent_once(self):
+        for how in ("late", "blocked"):
+            with self.subTest(how=how):
+                run = self.answered(how)
+                before = len(self.tried)
+                self.tools.statuses[AGENT] = "working"
+                run = self.engine.advance(run)
+                self.assertEqual((run.stands, len(self.tried), run.prompt_owed, "answered" in run.current), ("working", before, [], False), run.reason)
+
+    def test_an_answer_in_the_prompt_of_the_step_is_kept_until_that_prompt_goes(self):
+        for how, after in (("down", "stall"), ("blocked", "stall"), ("down", "ok")):
+            with self.subTest(how=how, after=after):
+                run = self.answered("stall", "stall")
+                self.assertEqual(run.stands, "stop", run.reason)
+                run.ruled = {}
+                self.plan = ["blocked", after] if how == "blocked" else ["stall", how, after]
+                run = self.engine.retry(run)
+                self.assertEqual((run.stands, "answered" in run.current), ("working", True), run.reason)
+                self.tools.statuses[AGENT] = "idle"
+                run = self.engine.advance(run)
+                self.assertEqual((run.stands, "answered" in run.current), ("stop", True) if after == "stall" else ("working", False), run.reason)
+                if after == "stall":
+                    run = self.engine.retry(run)
+                self.assertIn("Go left.", self.tools.prompts[-1][1])
+
+    def test_a_note_in_a_prompt_that_never_went_is_in_the_next_one(self):
+        run = self.finish_agent(self.start(), AGENT, "tasks", "VERDICT: READY\n")
+        run = self.finish_agent(run, run.step_agent, "build")
+        run.guidance = [{"text": "Keep the old name.", "read": False, "planned": True}]
+        self.plan = ["stall", "down", "stall"]
+        run = self.finish_agent(run, run.step_agent, "ai-review", "## Findings\n\n### F1 blocking: it breaks\n\nx\n\nVERDICT: CHANGES_NEEDED\n")
+        self.assertEqual((run.current["id"], run.guidance[0]["read"]), ("build", False), run.reason)
+        run = self.engine.advance(run)
+        self.assertEqual((run.stands, run.guidance[0]["read"]), ("stop", False), run.reason)
+        run = self.engine.retry(run)
+        self.assertEqual((run.stands, run.guidance[0]["read"]), ("working", True), run.reason)
+        self.assertIn("Keep the old name.", self.tools.prompts[-1][1])
+
+    def test_your_note_never_takes_the_place_of_a_step_prompt_still_owed(self):
+        self.plan = ["blocked"]
+        run = self.engine.advance(self.start())
+        self.now += 3600
+        run = self.engine.advance(run)
+        self.assertEqual((run.stands, run.reason_word), ("stop", "waiting"), run.reason)
+        self.tools.statuses[AGENT] = "idle"
+        run = self.engine.retry(run, "Go right.")
+        said = self.tools.prompts[-1][1]
+        self.assertEqual((run.stands, "Go right." in said, "and follow it." in said), ("working", True, True), said)
+
     def test_the_prompt_that_opens_a_talk_is_tried_again(self):
         pipeline = to_draft()
         pipeline["steps"][0] = pipeline["steps"][0] | {"interactive": True}
@@ -213,7 +306,7 @@ class Stalled(Case):
         for case in range(60):
             with self.subTest(case=case):
                 self.setUp()
-                self.plan = [chosen.choice(["ok", "ok", "stall", "stall", "late", "silent", "down", "unsure"]) for _ in range(12)]
+                self.plan = [chosen.choice(["ok", "ok", "stall", "stall", "late", "silent", "down", "unsure", "blocked"]) for _ in range(12)]
                 run = self.start()
                 for _ in range(10):
                     self.tools.unanswered.clear()
