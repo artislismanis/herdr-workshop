@@ -1,6 +1,8 @@
 # Breaking the code to test the tests
 
-On a high-risk run, one script breaks the changed code, one break at a time. It then runs the tests of the broken line. A break that no test notices shows a weak test. The script calls no model. `ai-review` and `security` read its report.
+On a high-risk run, a script can make breaks in the changed code. It makes one at a time, then runs the tests of the broken line. A break that no test notices shows a weak test. The script calls no model. `ai-review` and `security` read its report.
+
+The script is off by default. Set [`break_minutes`](#the-time-limit) above `0` to turn it on for a repo. While it is off, no review waits for it or gets its report.
 
 It starts as `qa` starts, once for each state of the files. The first review waits for it. The report is `breaks.md` in the [run folder](../../../../docs/reference/run-files.md#run-files).
 
@@ -27,8 +29,10 @@ The test runs take cores from the [pool of `workshop suite`](../../../../docs/re
 
 ```toml
 [repos.shop]
-break_minutes = 15   # the default, and 0 turns it off
+break_minutes = 15   # default: 0, which is off
 ```
+
+On a large change, the limit can leave most changed lines not tried. The reviews then judge the tests of those lines by reading them. Try the script [by hand](#by-hand) on a change of yours before you turn it on.
 
 The clock runs while the script has a core, and stops while it has none. Recording gets half the time at most. The limit can stop a test file halfway. The report then lists its lines as not tried, unless another test runs them.
 
@@ -38,11 +42,13 @@ The run goes back to `build` before the reviews start. The builder adds a test, 
 
 After that, the break stays in the report and the run goes on. Such a send-back starts no [fresh read](fresh_read.md).
 
-A later round makes the breaks again. It skips one that a test noticed, where its lines stay the same. A file can hold two breaks with the same text. After any change to that file, the script tries both again.
+A later round makes the breaks again. It skips one that a test noticed, where its lines stay the same. It does so even if no review read the report. The files can also have changed while the script ran. It keeps nothing from files that fail `qa`.
+
+A file can hold two breaks with the same text. After any change to that file, the script tries both again.
 
 ## What can go wrong
 
-Each test run gets a copy of the files, with no remote. Python reuses compiled code while a file has the same time and size. The script gives each broken file its own time. It gets an empty `HOME`, and no token in its environment. The copy holds no hidden acceptance test.
+Each test run gets a copy of the files, with no remote. Python reuses compiled code while a file has the same time and size. The script gives each broken file its own time. It gets an empty `HOME`, and no token in its environment. A test run finds no session bus, so `gh` can't reach your keyring. The copy holds no hidden acceptance test.
 
 A broken check can still do harm, as the tests run as you. A test can then stop a process of yours. It can also read or write files outside the copy. An empty `HOME` stops neither.
 

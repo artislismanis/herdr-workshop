@@ -44,6 +44,7 @@ PYTESTS = {pattern: "python3 -m pytest {files}" for pattern in ("**/test_*.py", 
 # What a test run keeps of the environment. Anything else can hold a token, or lead to your files.
 KEPT = ("PATH", "LANG", "LANGUAGE", "LC_ALL", "LC_CTYPE", "TERM", "TZ", "USER", "LOGNAME", "SHELL", "MISE_DATA_DIR")
 CACHES = {"UV_CACHE_DIR": ".cache/uv", "UV_TOOL_DIR": ".local/share/uv/tools", "UV_PYTHON_INSTALL_DIR": ".local/share/uv/python", "PYTHONUSERBASE": ".local"}  # so no run downloads them again
+NO_BUS = "unix:path=/nonexistent"  # with none set, `gh` finds the bus by itself, and your login in the keyring behind it
 
 
 @dataclass
@@ -418,7 +419,7 @@ class Runner:
         (home / ".gitconfig").write_text("[user]\nname = workshop\nemail = workshop@localhost\n[init]\ndefaultBranch = main\n", encoding="utf-8")
         env = {key: os.environ[key] for key in KEPT if key in os.environ}
         env |= {key: os.environ.get(key) or str(real / default) for key, default in CACHES.items()}
-        env |= {"HOME": str(home), "TMPDIR": str(self.temp), "GIT_CONFIG_NOSYSTEM": "1", "GIT_SSH_COMMAND": "false", "PYTHONPYCACHEPREFIX": str(self.work / "pyc")}
+        env |= {"HOME": str(home), "TMPDIR": str(self.temp), "GIT_CONFIG_NOSYSTEM": "1", "GIT_SSH_COMMAND": "false", "DBUS_SESSION_BUS_ADDRESS": NO_BUS, "PYTHONPYCACHEPREFIX": str(self.work / "pyc")}
         env |= {f"XDG_{name}_HOME": str(home / f".{name.lower()}") for name in ("CONFIG", "DATA", "STATE", "CACHE")}
         env["PATH"] = f"{cores.CAPPED / 'bin'}{os.pathsep}{gh_login.past(env.get('PATH', os.defpath))}"
         env["PYTHONPATH"] = f"{RECORDER}{os.pathsep}{cores.CAPPED}"

@@ -13,7 +13,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from workshop import profiles, scoring  # noqa: E402
 from workshop.doctor import models  # noqa: E402
 from workshop.engine_base import RETHINK, RETHINK_OPEN, Stop, pr_text  # noqa: E402
-from workshop.features import breaks  # noqa: E402
 from workshop.pipeline import PipelineError, contract_text, expand, load, prompt_text, prompts_of, validate  # noqa: E402
 from workshop.tools import ToolError  # noqa: E402
 from fakes import SUMMARY, Case  # noqa: E402
@@ -95,9 +94,6 @@ class Running(Case):
         env = mock.patch.dict(os.environ, {"WORKSHOP_PIPELINES": none, "WORKSHOP_REPOS": none, "WORKSHOP_PROMPTS": none})
         env.start()
         self.addCleanup(env.stop)
-        off = mock.patch.object(breaks, "MINUTES", 0)  # a high-risk review waits for the script that breaks the code
-        off.start()
-        self.addCleanup(off.stop)
 
     def rate(self, risk):
         self.engine.store.note("repo", "prep-DE-1", "rated", risk=risk, by="you", suggested="")

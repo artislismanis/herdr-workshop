@@ -211,9 +211,10 @@ class Outcomes(Repo):
             def test_peek():
                 assert os.environ['HOME'] != {os.environ['HOME']!r}
                 assert not {{'GH_TOKEN', 'GITHUB_TOKEN', 'SOME_API_KEY', 'SSH_AUTH_SOCK', 'HERDR_ENV'}} & set(os.environ)
+                assert not os.path.exists(os.environ['DBUS_SESSION_BUS_ADDRESS'].removeprefix('unix:path='))  # the way to the keyring
                 assert peek() == 1
             """)
-        with mock.patch.dict(os.environ, {"GH_TOKEN": "t", "SOME_API_KEY": "k", "SSH_AUTH_SOCK": "s", "HERDR_ENV": "1"}):
+        with mock.patch.dict(os.environ, {"GH_TOKEN": "t", "SOME_API_KEY": "k", "SSH_AUTH_SOCK": "s", "HERDR_ENV": "1", "DBUS_SESSION_BUS_ADDRESS": f"unix:path={self.root}"}):
             result = self.run_breaks()
         self.assertEqual(self.found(result, "`peek` does nothing").result, NOTICED, breaking.render(result))
 

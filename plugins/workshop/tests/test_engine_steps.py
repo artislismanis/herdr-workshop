@@ -1230,7 +1230,6 @@ class PriorityHolds(Case):
         self.tools.changed_parts = lambda work, base, ref="HEAD": ["src/a.py"]  # what a run past build built
         self.source.labels = lambda key: self.read.append(key) or (["priority"] if key in self.labelled else [])
         self.engine.overlap_waits_for = lambda run: "merge"
-        self.engine.risk_for = lambda run: ""  # a review reads the labels for the risk too, and these tests count the reads for `priority`
 
     def other(self, key="DE-0", files=("src/a.py",), at=2000.0, **fields):
         run = Run("repo", key, "/x", "main", {"name": "delivery", "steps": []}, files_planned=list(files), files_at=at, begun=at, **fields)

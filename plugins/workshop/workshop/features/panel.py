@@ -69,7 +69,7 @@ def _prompt(engine: Engine, run: Run, step: dict[str, Any], inputs: Path) -> str
     mine = {"id": "panel", "interactive": True} | {key: step[key] for key in ("rubric",) if key in step}
     fills = {"{run}": str(inputs), "{from}": run.panel["since"], "{standards}": str(inputs / "standards.md"), "{rubric}": str(inputs / "rubric.md")}
     text = step_prompt(run, mine, "\n\n".join(part for part in parts if part), fills)
-    if (inputs / breaks.REPORT).exists():
+    if (inputs / breaks.REPORT).exists() and breaks.wanted(engine, run):
         text += f"\n\n{breaks.told(inputs / breaks.REPORT)}"
     return text + "".join(pack_note(str(path)) for path in sorted(inputs.glob("pack-*.txt"))) + "\n"
 

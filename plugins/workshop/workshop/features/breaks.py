@@ -16,7 +16,7 @@ from ..shell import ToolError
 from ..store import Run, write_whole
 from . import ladder, note
 
-MINUTES = 15
+MINUTES = 0  # off
 REVIEWS = ("ai-review", "security")
 REPORT = "breaks.md"  # in the run folder, the rest in the records folder
 ROUNDS = 2  # the most times unnoticed breaks send a run back, as each fix adds lines to break
@@ -64,7 +64,10 @@ def start(engine: Engine, run: Run, tree: str = "", again: bool = False) -> None
         _collect(engine, run)
     if run.breaks.get("tree") == tree and run.breaks["state"] != "stopped" and not (again and run.breaks.get("cut")):
         return
+    going = run.breaks.get("state") == "running"  # else it's in a report, or its files failed qa and count for nothing
     stop(engine, run)
+    if going:
+        _keep(engine, run)
     records = engine.store.records(run)
     records.mkdir(parents=True, exist_ok=True)
     for path in (records / "breaks-next.json", engine.store.record(run, "breaks.exit"), records / "breaks.started", engine.store.files(run) / REPORT):
@@ -109,6 +112,16 @@ def _report(engine: Engine, run: Run, result: dict[str, Any]) -> None:
     engine.store.event(run, "breaks", noticed=count[breaking.NOTICED], missed=count[breaking.MISSED], untried=count[breaking.UNTRIED], minutes=result["minutes"], reason=" ".join(result["notes"]))
 
 
+def _keep(engine: Engine, run: Run) -> tuple[dict[str, Any] | None, str]:
+    """Saves what the script found on its own files, for a later round to start from. Without a result, says why."""
+    records = engine.store.records(run)
+    result, why = breaking.load(records / "breaks-next.json")
+    if not result or result["tree"] != run.breaks["tree"]:
+        return None, why
+    write_whole(records / "breaks.json", (records / "breaks-next.json").read_text(encoding="utf-8"))
+    return result, ""
+
+
 def _collect(engine: Engine, run: Run) -> bool:
     """Whether there's nothing to wait for. Writes the report once the script has ended."""
     state, records = run.breaks, engine.store.records(run)
@@ -124,13 +137,11 @@ def _collect(engine: Engine, run: Run) -> bool:
         if not (late or engine.clock() - state["at"] > STUCK):
             return False
         engine.tools.stop_command(state["pid"], started=state["started"])
-    result, why = breaking.load(records / "breaks-next.json")
-    if result and result["tree"] == state["tree"]:
-        write_whole(records / "breaks.json", (records / "breaks-next.json").read_text(encoding="utf-8"))
-        if not result["finished"]:
-            result["notes"].append("The script stopped before it was done.")
-    else:
+    result, why = _keep(engine, run)
+    if not result:
         result = _nothing(state["tree"], f"The script saved no result. {why}".strip())
+    elif not result["finished"]:
+        result["notes"].append("The script stopped before it was done.")
     _report(engine, run, result)
     return True
 

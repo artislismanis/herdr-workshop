@@ -26,10 +26,16 @@ class Breaks(Case):
         super().setUp()
         self.tools.tree = "tree1"
         self.tools.listed = lambda work, pattern: []  # no test file, so `touched` adds nothing to qa
+        self.set_limit(break_minutes=15)
 
-    def to_review(self, cell="M-high", pipeline=None):
+    def set_limit(self, **repo):
+        limit = mock.patch.object(breaks, "config", lambda: {"repos": {"repo": repo}})
+        limit.start()
+        self.addCleanup(limit.stop)
+
+    def to_review(self, cell="M-high", pipeline=None, **commands):
         """Runs as far as qa, which is then under way."""
-        run = self.engine.start("repo", "DE-1", self.root, "main", pipeline or to_draft("ci"), self.source, commands=COMMANDS, cell=cell)
+        run = self.engine.start("repo", "DE-1", self.root, "main", pipeline or to_draft("ci"), self.source, commands=COMMANDS | commands, cell=cell)
         for _ in range(4):
             if run.current["id"] == "qa":
                 break
@@ -116,11 +122,24 @@ class Starting(Breaks):
         self.assertTrue(self.prompts("ai-review"))
         self.assertNotIn("Which tests notice", self.prompts("ai-review")[0])
 
-    def test_zero_minutes_turns_it_off(self):
-        with mock.patch.object(breaks, "config", lambda: {"repos": {"repo": {"break_minutes": 0}}}):
-            self.qa(self.to_review())
+    def off(self):
+        """No script, no wait and no word of it to the review."""
+        self.qa(self.to_review())
         self.assertEqual(self.scripts(), [])
-        self.assertTrue(self.prompts("ai-review"))
+        self.assertEqual(len(self.prompts("ai-review")), 1)
+        self.assertNotIn("Which tests notice", self.prompts("ai-review")[0])
+
+    def test_zero_minutes_turns_it_off(self):
+        self.set_limit(break_minutes=0)
+        self.off()
+
+    def test_it_is_off_in_a_repo_that_sets_no_limit(self):
+        self.set_limit()
+        self.off()
+
+    def test_it_is_off_with_no_config_at_all(self):
+        with mock.patch.object(breaks, "config", side_effect=FileNotFoundError):
+            self.off()
 
     def test_a_time_limit_that_is_no_whole_number_is_refused(self):
         for value in (-1, 1.5, "15", True):
@@ -233,6 +252,46 @@ class Waiting(Breaks):
         self.assertEqual(run.current["id"], "qa")
         self.assertEqual(len(self.scripts()), 2)
         self.assertEqual(json.loads((self.records() / "breaks-job.json").read_text())["tree"], "tree2")
+
+    def saved_so_far(self):
+        """The script on `tree1` has saved one result and is still at work."""
+        found = [breaking.Break("calc.py", 1, "break k1", "k1", breaking.NOTICED), breaking.Break("calc.py", 2, "break k2", "k2")]
+        (self.records() / "breaks-next.json").write_text(breaking.saved(found, tree="tree1"), encoding="utf-8")
+        return found
+
+    def test_a_script_still_at_work_as_the_files_change_is_stopped_and_what_it_found_is_kept(self):
+        run, found = self.to_review(), self.saved_so_far()
+        breaks.start(self.engine, run, "tree2", again=True)
+        self.assertEqual((self.tools.stopped, len(self.scripts())), ([4242], 2))
+        self.assertEqual(breaking.load(self.records() / "breaks.json")[0]["breaks"], found)
+
+    def test_what_it_found_on_files_that_failed_qa_is_dropped(self):
+        run = self.to_review()
+        self.saved_so_far()
+        run = self.qa(run, 1)
+        self.tools.tree = "tree2"
+        self.finish_agent(run, run.step_agent, "build")
+        self.assertEqual(len(self.scripts()), 2)
+        self.assertFalse((self.records() / "breaks.json").exists())
+
+
+class FindingTest(Breaks):
+    writes_notes = True
+
+    def test_one_that_fails_in_qa_stops_the_script(self):
+        self.tools.read_file = lambda path: path.read_text() if path.is_file() else None
+        run = self.script_done(self.qa(self.to_review(pipeline=to_draft(), test="pytest", touched={})))
+        for folder in (self.kept() / "finding-tests" / "F1", self.tools.work):
+            (folder / "tests").mkdir(parents=True, exist_ok=True)
+            (folder / "tests" / "test_f1.py").write_text("def test_lines(): assert kept()\n")
+        run = self.finish_agent(run, run.step_agent, "ai-review", "## Findings\n\n### F1 blocking: Lines are lost\n\nIn a.py:3.\n\nTest: tests/test_f1.py::test_lines\nFiles: tests/test_f1.py\n\nVERDICT: CHANGES_NEEDED\n")
+        self.tools.tree = "tree2"
+        run = self.qa(self.finish_agent(run, run.step_agent, "build"))
+        self.assertEqual((run.phase, len(self.scripts()), self.tools.stopped), ("proof-red-F1", 2, []))
+        for _ in ("red", "green"):
+            (self.records() / f"{run.phase}.exit").write_text("1\n")
+            run = self.engine.advance(run)
+        self.assertEqual((run.current["id"], self.tools.stopped, run.breaks["state"]), ("build", [4242], "stopped"))
 
 
 class SecondRead(Breaks):

@@ -6,11 +6,13 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from workshop import breaking, profiles  # noqa: E402
 from workshop.engine import Engine  # noqa: E402
+from workshop.features import breaks  # noqa: E402
 from workshop.store import Store  # noqa: E402
 from fakes import FakeSource, FakeThrottle, FakeTools  # noqa: E402
 
@@ -20,7 +22,10 @@ PASSED = "## Findings\n\nVERDICT: PASS\n"
 
 
 class Prompts(unittest.TestCase):
-    def begin(self, cell):
+    def begin(self, cell, minutes=15):
+        limit = mock.patch.object(breaks, "config", lambda: {"repos": {"r": {"break_minutes": minutes}}})
+        limit.start()
+        self.addCleanup(limit.stop)
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.root = Path(folder.name)
@@ -71,12 +76,21 @@ class Prompts(unittest.TestCase):
                 self.assertIn(words, text, name)
             self.assertIn("breaks.md`", text, name)
 
-    def test_no_reviewer_of_a_medium_risk_run_is_told_of_it(self):
-        self.begin("S-medium")
+    def told_nothing(self):
         sent = self.asked()
         self.assertGreaterEqual(len(sent), 5, list(sent))
         for name, text in sent.items():
-            self.assertNotIn("breaks.md", text, name)
+            for words in (*TOLD, "breaks.md"):
+                self.assertNotIn(words, text, name)
+
+    def test_no_reviewer_of_a_medium_risk_run_is_told_of_it(self):
+        self.begin("S-medium")
+        self.told_nothing()
+
+    def test_no_reviewer_is_told_of_it_with_the_script_off_even_where_an_earlier_round_left_a_report(self):
+        self.begin("S-high", minutes=0)
+        (self.engine.store.files(self.run) / "breaks.md").write_text("old\n", encoding="utf-8")
+        self.told_nothing()
 
 
 if __name__ == "__main__":
