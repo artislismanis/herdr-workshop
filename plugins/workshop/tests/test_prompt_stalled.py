@@ -245,7 +245,7 @@ class Stalled(Case):
         self.assertEqual((run.stands, "answered" in run.current), ("working", False), run.reason)
         self.assertIn("Go left.", self.tools.prompts[-1][1])
 
-    def test_an_answer_that_landed_late_is_let_go_and_sent_once(self):
+    def test_an_answer_that_arrived_late_is_let_go_and_sent_once(self):
         for how in ("late", "blocked"):
             with self.subTest(how=how):
                 run = self.answered(how)
