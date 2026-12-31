@@ -7,7 +7,7 @@ HEADINGS = {
     "Steer a run": ("resume", "override", "rethink", "drop", "tidy", "hold", "note", "keep", "cause", "talk", "claim", "ask", "answers", "apply-edit", "published", "prove", "figure", "test-copy", "check-layout"),
     "Plan work": ("list", "up-next", "focus", "queue", "prepare", "size", "rate", "sweep", "follow-up", "follow-ups", "workstream", "reconcile", "decisions", "digest", "page"),
     "Pull requests": ("pr", "review", "finish", "pr-context", "reply", "rerequest", "fix-ci", "fix-conflict", "ci", "pairs", "merge-listed", "merge-cancel", "merge-after"),
-    "This machine": ("lead", "wait", "doctor", "update", "schedule", "stats", "audit", "events", "suite", "refresh", "tick", "advance", "sample", "fill-spend", "send-past", "reset-auto", "merge-soon", "merge-wait", "outcome-look", "help"),
+    "This machine": ("lead", "wait", "doctor", "update", "schedule", "stats", "audit", "events", "suite", "refresh", "tick", "advance", "sample", "fill-spend", "send-past", "upload-dashboards", "reset-auto", "merge-soon", "merge-wait", "outcome-look", "help"),
 }
 HOOKS = frozenset({"session-token", "label-check", "acting-guard", "hide-tokens", "question-guard", "typed-go"})
 OLD_NAMES = frozenset({"land-soon"})  # each still runs and has its own help: features/merge_soon.md

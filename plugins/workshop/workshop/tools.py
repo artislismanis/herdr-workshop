@@ -876,7 +876,7 @@ def _transcript_rules(home: Path) -> list[str]:
     return [f"Edit(/{folder}/*.jsonl)", *_check_bash(f"{folder.name}/*.jsonl")]
 
 
-ONE_ENDING = {"merge-soon", *command_list.OLD_NAMES}  # no other command starts with these, so one * does for each ending: features/second_check.md, Deny rules of a checker
+ONE_ENDING = {"merge-soon", "upload-dashboards", *command_list.OLD_NAMES}  # no other command starts with these, so one * does for each ending: features/second_check.md, Deny rules of a checker
 
 
 def _unmarked() -> dict[str, tuple[str, ...]]:
@@ -1057,8 +1057,20 @@ def read_rule(folder: Path) -> str:
 def token_file_rules() -> list[str]:
     """Every token file in the config. Few and broad, as auto mode limits the size of the rules. A path in another spelling gets past: docs/reference/safety.md."""
     github = config().get("github", {}) if config_path().is_file() else {}
-    files = dict.fromkeys(Path(github[key]).expanduser() for key in gh_login.FILE_KEYS if key in github)
+    files = dict.fromkeys([*(Path(github[key]).expanduser() for key in gh_login.FILE_KEYS if key in github), *_dashboard_tokens()])
     return [rule for path in files for rule in (f"Read(/{path})", *(f"Bash(*{spelled}*)" for spelled in _spellings(path)))]
+
+
+def _dashboard_tokens() -> list[Path]:
+    """The Grafana token file of the config, and of the one outside a live check, whose own has no `[dashboards]`."""
+    found = []
+    for path in filter(None, (config_path(), os.environ.get(livecheck.OUTER_CONFIG))):
+        table = tomllib.loads(Path(path).read_text(encoding="utf-8")).get("dashboards") if Path(path).is_file() else None
+        named = table.get("token_file") if isinstance(table, dict) else None
+        token = Path(os.path.expanduser(named)) if isinstance(named, str) else Path()  # Path raises on an unknown `~name`
+        if token.is_absolute() and not token.is_dir():  # a rule on a short path or a folder would deny far too much
+            found.append(token)
+    return found
 
 
 def hide_hooks() -> dict[str, Any]:
@@ -3021,8 +3033,8 @@ class Tools:
             raise ToolError(f"claude failed: {failed}") from failed
         return claude_reply(done.stdout, done.stderr, model)
 
-    def start_command(self, command: str | list[str], work: Path, output: Path, finished: Path, then: str = "", limit: float = 0, stack_dump: int = 0, env: dict[str, str] | None = None, line: Path | None = None, full: bool = True) -> tuple[int, str]:
-        """Runs a repo's own command in the background, because it can outlast a tick. The exit code lands in finished, then the then command runs, which also runs once the command is past its limit in seconds. With line, it runs tests: it waits for its cores, and for the machine's line where it's a `full` suite, and that file gets the time it got them. Returns its process number and start time."""
+    def start_command(self, command: str | list[str], work: Path, output: Path, finished: Path, then: str = "", limit: float = 0, stack_dump: int = 0, env: dict[str, str] | None = None, line: Path | None = None, full: bool = True, runner: Sequence[str] = ()) -> tuple[int, str]:
+        """Runs a repo's own command in the background, because it can outlast a tick. The exit code lands in finished, then the then command runs, which also runs once the command is past its limit in seconds. With line, it runs tests: it waits for its cores, and for the machine's line where it's a `full` suite, and that file gets the time it got them. A runner goes in front of the command and runs inside that claim. Returns its process number and start time."""
         # Unbuffered, so the board shows Python's output as it comes, not in blocks at the end.
         extra = {"PYTHONUNBUFFERED": "1"} | (env or {})
         env = os.environ | extra
@@ -3033,7 +3045,7 @@ class Tools:
         with output.open("ab") as log:
             # What has a Principal use its token is dropped for the repo command alone: then is workshop, which keeps the login of its shell.
             path = f"PATH={shlex.quote(gh_login.past(env['PATH']))} " if gh_login.ours(env) and "PATH" in env else ""
-            run_it = f'env $4 {path}"$5" -E -B -P -c "$6" "$7" "$8" "$9" sh -c "$1"' if line else f'env $4 {path}sh -c "$1"'
+            run_it = f'env $4 {path}"$5" -E -B -P -c "$6" "$7" "$8" "$9" {shlex.join(runner)} sh -c "$1"' if line else f'env $4 {path}sh -c "$1"'
             # then has its own session, as stopping the command would otherwise stop an `advance` that waits for others: docs/reference/commands.md.
             wrapper = f'{run_it}; echo $? > "$2"; setsid sh -c "$3" >/dev/null 2>&1'
             held = [sys.executable, HOLD, str(Path(__file__).resolve().parents[1]), str(line), "1" if full else ""] if line else []
