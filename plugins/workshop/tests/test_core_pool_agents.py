@@ -329,13 +329,16 @@ class AgentStep(test_engine_proof.Proving):
 class HiddenTests(test_engine_proof_hidden.Hidden):
     def test_the_proof_of_work_that_is_no_bug_says_how_long_its_hidden_tests_waited(self):
         run = self.to_proof()
-        hidden.command_file(self.kept(), "proof-hidden-0", "cores").write_text("40", encoding="utf-8")
-        run = self.ran(run, "hidden-0", 0)
-        hidden.command_file(self.kept(), "proof-hidden-1", "cores").write_text("50", encoding="utf-8")
-        self.ran(run, "hidden-1", 0)
+        hidden.command_file(self.kept(), "proof-hidden", "cores").write_text("90", encoding="utf-8")  # one wait, for all of them
+        self.both(run)
         said = self.file("proof.md")
-        self.assertIn("Test runs waited for cores for 90 seconds.", said)
+        self.assertEqual(said.count("Test runs waited for cores"), 1, said)
+        self.assertIn("Hidden tests: Test runs waited for cores for 90 seconds.", said)
         self.assertTrue(said.rstrip().endswith("VERDICT: PASS"), said)
+
+    def test_the_report_says_nothing_of_a_wait_that_did_not_happen(self):
+        self.both(self.to_proof())
+        self.assertNotIn("waited for cores", self.file("proof.md"))
 
 
 class SecondCheck(test_second_check.Checks):
