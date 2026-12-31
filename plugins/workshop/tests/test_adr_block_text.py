@@ -42,13 +42,17 @@ class BlockText(unittest.TestCase):
     def test_every_block_path_reads_back_unchanged(self):
         chance = random.Random(1448)
         pieces = ["a", "docs", "/", " ", "  ", "#", " #", '"', "'", "- ", "-", "|", ">", ": ", "[", "]", ",", "*", "\\"]
+
+        def line() -> str:
+            while not (text := "".join(chance.choices(pieces, k=chance.randint(1, 8))).strip()):
+                pass
+            return text
+
         for _ in range(2000):
-            paths = []
-            while len(paths) < chance.randint(1, 3):
-                if path := "".join(chance.choices(pieces, k=chance.randint(1, 8))).strip():
-                    paths.append(path)
             dash, head = chance.choice(["", "  "]), chance.choice(["|", "|-", "|- # why", ">-"])
-            self.assert_paths("\n".join(f"{dash}- {head}\n{dash}    {path}" for path in paths), paths)
+            blocks = [[line() for _ in range(chance.randint(1, 3))] for _ in range(chance.randint(1, 3))]
+            listed = "\n".join(f"{dash}- {head}" + "".join(f"\n{dash}    {text}" for text in block) for block in blocks)
+            self.assert_paths(listed, [(" " if head[0] == ">" else "\n").join(block) for block in blocks])
 
 
 if __name__ == "__main__":
