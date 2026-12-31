@@ -588,7 +588,7 @@ def gather(engine: Engine, cfg: dict[str, Any], merged: set[str], seen: Seen | N
         for run in row.people:
             if heading(run) != "Needs you":
                 continue
-            if run.stands == "finished" and not run.on_a_pr and KEY_HELD in (dropped[run.pr]["why"] if run.pr in dropped else next((why for url, why in left.items() if same_pr(run.pr, url)), "")):
+            if run.stands == "finished" and not run.on_a_pr and KEY_HELD in next((dropped[url]["why"] if url in dropped else left[url] for url in (*dropped, *left) if same_pr(run.pr, url)), ""):
                 continue  # the merge of its PR is what waits, so the row for that stands for it
             covered.add(run.pr)
             folder = engine.store.files(run)

@@ -136,7 +136,7 @@ class Sites(Fixture):
         todo = asks.to_do(row, runs, {("repo", "DE-1"): ["DE-7"], ("repo", "DE-2"): ["DE-8"]}, "A change")
         said("to_do", (todo.holds, todo.holds_up))
         rows = [Row(("repo", r.key), r.key, "Delivery", "Needs you", r, people=[r] if r.stands == "finished" and r.with_you else []) for r in runs]
-        for verdict, dropped in (("", {}), (KEY_HELD, {}), ("", {URL: {"why": "a push"}})):
+        for verdict, dropped in (("", {}), (KEY_HELD, {}), ("", {URL: {"why": "a push"}}), ("", {URL: {"why": KEY_HELD}})):
             self.engine.store.write(DROPPED, dropped)
             standing = SimpleNamespace(rows=rows, tick_merges=SimpleNamespace(left=lambda url: verdict if url == URL else ""), dozes=lambda *_: False)
             cards = asks.gather(self.engine, self.cfg(), set(), asks.Seen(standing, runs, [], {}, []))
