@@ -115,7 +115,7 @@ This adds the `workshop` command and the skills. It leaves the user's own setup 
 
 - No setup hook for a new worktree. It gets no packages and no `.env`, so tests may fail.
 - No `hunk-pr-notes` or `hunk-pr-push`. The user can't review a PR or post a review of it.
-- With `hunk` missing or too old, reviews don't open in a pane. The user reads each draft PR on GitHub.
+- With `hunk` missing or too old, reviews don't open in a pane. The user reads each draft PR on GitHub. An old `hunk` also gets a `FAIL` line at step 4.
 - No timer files, so `workshop schedule` has nothing to turn on.
 - No herdr keyboard shortcuts, `wt-open`, hunk settings or rule for Claude.
 - No `annotate` plugin for herdr. A draft work item doesn't open beside the chat. Claude gives its path instead.
@@ -163,7 +163,11 @@ workshop doctor --no-launch
 
 For each `FAIL` line, give the line and its fix from [the doctor checks](https://github.com/artislismanis/herdr-workshop/blob/main/docs/how-to/troubleshooting.md#workshop-doctor-checks). Start no work item while a line fails. Run it again after the fix.
 
-Once it passes, look at `workshop status --json`. Where that lists a run, skip the rest of this step. If it lists none, ask before the full check. It starts a real agent and costs a little.
+With the plugin alone, an `optional` `FAIL tool hunk` line is the one exception. Count doctor as passed when no other line fails.
+
+With that line, doctor skips `gh login` and `herdr server`. Run `gh auth status` and `herdr workspace list` in their place. Where either one fails, start no work item.
+
+Once doctor passes, look at `workshop status --json`. Where that lists a run, skip the rest of this step. If it lists none, ask before the full check. It starts a real agent and costs a little.
 
 ```bash
 workshop doctor

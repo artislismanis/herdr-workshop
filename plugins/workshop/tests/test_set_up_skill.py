@@ -160,6 +160,12 @@ class SetUpSkill(unittest.TestCase):
         before_the_cases = section("2. Install").split("Take the first line that fits:")[0]
         self.assertIn("Run no install of the full workbench while `hunk` or `jq` is missing, or `hunk` is old.", before_the_cases)
 
+    def test_an_old_hunk_lets_the_plugin_alone_pass_the_doctor(self):
+        doctor = section("4. Doctor")
+        self.assertIn("With the plugin alone, an `optional` `FAIL tool hunk` line is the one exception. Count doctor as passed when no other line fails.", doctor)
+        self.assertIn("Run `gh auth status` and `herdr workspace list` in their place. Where either one fails, start no work item.", doctor)
+        self.assertIn("An old `hunk` also gets a `FAIL` line at step 4.", section("Plugin alone"))
+
     def test_each_change_waits_for_a_yes(self):
         rules = section("How to run each step")
         self.assertIn("Get a yes before you install, create a label or edit an issue. Get one before the full `workshop doctor` or the start of a work item too.", rules)
