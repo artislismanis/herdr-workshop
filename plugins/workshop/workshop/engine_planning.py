@@ -12,7 +12,6 @@ from .engine_base import AFTER_BRANCH, AGENT_NAME, NOTHING_QUEUED, OUTLINE, PROP
 from .outcomes import merged_prs
 from .pipeline import RISKS, SIZES, blocks, workflow_source
 from .review import decisions
-from .shell import ToolError
 from .sources import MultiSource, Source, filing
 from .store import SNAPSHOT, Run
 from .tools import slug, tracking_ref
@@ -616,8 +615,9 @@ class Planning:
         at = self.tools.head(repo, f"refs/heads/{old.branch}")
         if not self.tools.own_commits(repo, old.below_head or tracking_ref(old.base), at):
             try:
+                self._keep_lone(old, repo, only=old.branch)
                 self.tools.delete_branch(repo, old.branch, at)
-            except ToolError as failed:
+            except STOPS as failed:
                 raise Stop(f"{old.branch} holds no work, and workshop can't make it afresh: {failed}") from failed
         elif below != old.below:  # it holds the commits of the PR it sat on too
             onto = f"{base} for {below}" if below else f"{base}, with no PR below it"

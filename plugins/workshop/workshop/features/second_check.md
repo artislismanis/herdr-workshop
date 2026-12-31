@@ -66,6 +66,8 @@ Inside a live check, broad rules guard the state files of all live checks.
 
 ### What it writes
 
+The verdict is for the commit the check read. It holds after workshop [merges the base in before a push](early_update.md). No new check starts.
+
 Workshop writes `second-check.md` in the folder of the run that built the change:
 
 ```
@@ -188,6 +190,17 @@ A planted report can also pass where setting it aside does not help:
 The run goes back to `build` with the faults that block, and without the notes. These send-backs have their own count, with the same limit as those of the reviews. A [rework built with no yes](own_rework.md) uses up one of that count too. Past the limit, the run stops for you. The send-back waits while the builder, a fix or a reply works. A busy your-review agent holds it only where that agent also builds. Else that agent edits no file in the repo. It also waits while the run is [on hold](hold.md). A PR that left draft or merged gets no send-back. Workshop tells you the faults instead. The send-back can cut off a read-only step. Where that step left [a change that stops a run](../../../../docs/reference/operator.md#changes-left-by-a-read-only-step), the send-back waits until you set the run going.
 
 The builder can leave the code as it is. No new check then starts, and the PR waits for you. A check you drop leaves its PR waiting too.
+
+### Fixed before the send-back
+
+Workshop sends nothing back where both of these hold:
+
+- You or the Principal sent the run back after the verdict.
+- The local branch has a commit that the checked commit lacks.
+
+Workshop tests this when the send-back is due. Any such commit counts, even a clean merge of the base. A copy of a checked commit does not count, such as one that a rebase on GitHub leaves.
+
+The new commit gets its own check, and the merge waits for its `safe`. A send-back for an unread [note](note.md) does not count.
 
 ### A stopped check
 
