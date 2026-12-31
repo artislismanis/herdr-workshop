@@ -490,6 +490,22 @@ class Restacked(Case):
         for name in SAW:
             self.assertEqual(f"{name}.md" in self.sent("build"), name in reviewers, name)
 
+    def test_a_failed_prompt_after_restack_keeps_the_saved_prompt(self):
+        self.goes_back()
+        self.assertEqual(self.saved(), self.SAVED)
+        send = self.tools.prompt
+
+        def fails(agent, text):
+            if "prompt-build-" in text:
+                raise ToolError("herdr agent failed: server_not_running")
+            send(agent, text)
+
+        with mock.patch.object(self.tools, "prompt", side_effect=fails):
+            self.moved()
+        self.assertEqual((self.run.stands, self.saved()), ("stop", self.SAVED), self.run.reason)
+        self.run = self.engine.retry(self.run)
+        self.fixes("ai-review", "security")
+
     def test_restack_gets_its_own_prompt(self):
         self.goes_back()
         self.assertIn(f"{self.files}/onto.md", self.sent("restack"))
