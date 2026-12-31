@@ -330,12 +330,12 @@ def entries(path: Path, holding: tuple[str, ...] = (), start: int = 0) -> Iterat
 
 
 def _sent(entry: dict[str, Any]) -> tuple[str, str]:
-    """Who sent a message, as `human`, `machine` or nothing where it has no mark, and its text. One sent while a turn runs is an attachment, which holds the marks itself."""
+    """Who sent a message, as `human`, `machine` or nothing where it has no mark, and its text, each block on a line of its own. One sent while a turn runs is an attachment, which holds the marks itself."""
     queued = entry.get("type") == "attachment"
     said = fields(entry.get("attachment") if queued else entry)
     if not (queued or entry.get("type") == "user") or entry.get("isSidechain"):
         return "", ""
-    text = plain(said.get("prompt") if queued else fields(said.get("message")).get("content")).strip()
+    text = plain(said.get("prompt") if queued else fields(said.get("message")).get("content"), "\n").strip()
     kind = fields(said.get("origin")).get("kind")
     machine = kind or said.get("isMeta") or said.get("isCompactSummary") or said.get("promptSource") == "system" or _teammate(text)
     return "human" if kind == "human" else "machine" if machine else "", text
@@ -432,10 +432,10 @@ def blocks(entry: dict[str, Any]) -> Iterator[dict[str, Any]]:
         yield from (block for block in content if isinstance(block, dict))
 
 
-def plain(content: object) -> str:
-    """A message's own text, leaving out tool results."""
+def plain(content: object, between: str = "") -> str:
+    """A message's own text, leaving out tool results. `between` goes between its blocks."""
     if isinstance(content, list):
-        return "".join(str(block.get("text", "")) for block in map(fields, content) if block.get("type") == "text")
+        return between.join(str(block.get("text", "")) for block in map(fields, content) if block.get("type") == "text")
     return content if isinstance(content, str) else ""
 
 

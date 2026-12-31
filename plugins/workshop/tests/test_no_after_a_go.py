@@ -121,6 +121,24 @@ class NoAfterAGo(base.Decisions):
                 self.write(line)
                 self.assertIn(NO, self.refuses())
 
+    def test_a_no_in_a_text_block_of_its_own_ends_it(self):
+        """Claude Code can make one message of several that wait, with a block for each."""
+        image = {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": ""}}
+        for way, (give, command, item) in self.ways.items():
+            for first in ("look at the board", teammate("The report is done.")):
+                for more in ([], [image]):
+                    for turned in (False, True):
+                        with self.subTest(way=way, first=first[:20], image=bool(more), in_a_turn=turned):
+                            self.begin()
+                            give()
+                            line = marked("") if turned else user("", None)
+                            blocks = [{"type": "text", "text": first}, *more, {"type": "text", "text": f"no {item}"}]
+                            (line["attachment"] if turned else line["message"]).update({"prompt" if turned else "content": blocks})
+                            self.write(line)
+                            code, _, err = self.run_main(*command)
+                            self.assertNotEqual(code, 0)
+                            self.assertIn(NO, err)
+
     def test_a_no_on_another_item_leaves_it_and_a_new_go_after_a_no_counts(self):
         for way, (give, command, item) in self.ways.items():
             with self.subTest(way):
