@@ -182,6 +182,7 @@ KILLS = (
 )
 # Run by path, so the repo's command gets no PYTHONPATH of workshop's.
 HUNG = 128 + signal.SIGRTMAX  # the exit code a shell gives a suite that workshop stopped
+STEP = "workshop_step"  # the shell function that runs one command of a list, which `cores.asked` reads as `sh -c`
 HOLD = "import sys; sys.path.insert(0, sys.argv.pop(1)); from workshop.suite import hold; sys.exit(hold(sys.argv[1:]))"
 KILL_LATER = "import sys; sys.path.insert(0, sys.argv[1]); from workshop.tools import kill_after; kill_after(int(sys.argv[2]), float(sys.argv[3]), sys.argv[4])"
 AGENT_ALLOW: list[str] = []  # phrases from [agents] allow: each lifts every deny rule that holds it, for every agent
@@ -538,11 +539,10 @@ def script(command: str | list[str]) -> str:
     """A command as one shell script. A list runs every step, so one report shows every failure, not only the first."""
     if isinstance(command, str):
         return command
-    lines = ["failed="]
-    for step in command:
-        quoted = shlex.quote(step)
-        lines += [f"printf '$ %s\\n' {quoted}", f"sh -c {quoted}; code=$?", f'[ $code = 0 ] || failed="$failed\n  "{quoted}" (exit $code)"']
-    return "\n".join([*lines, '[ -z "$failed" ] || { printf \'Failed:%s\\n\' "$failed"; exit 1; }'])
+    # Each command is written once, as the whole script is one argument: docs/how-to/write-a-qa-command.md.
+    run_step = f'{STEP}() {{\nprintf \'$ %s\\n\' "$1"\nsh -c "$1"; code=$?\n[ $code = 0 ] || failed="$failed\n  $1 (exit $code)"\n}}'
+    steps = [f"{STEP} {shlex.quote(step)}" for step in command]
+    return "\n".join(["failed=", run_step, *steps, '[ -z "$failed" ] || { printf \'Failed:%s\\n\' "$failed"; exit 1; }'])
 
 
 def _names(work: Path, *args: str, env: dict[str, str] | None = None) -> list[str]:

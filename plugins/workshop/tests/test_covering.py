@@ -21,6 +21,8 @@ from workshop.tools import Tools, script  # noqa: E402
 from fakes import Case, FakeSource, FakeThrottle, FakeTools  # noqa: E402
 
 TOUCHED = {"tests/*.bats": "bats {files}", "py/test_*.py": "pytest {files}"}
+# What the shell acts on, or what ends the quotes, comment or line that a name is written in.
+ODD = ["'", '"', "\\", "\n", "\r", "\t", " ", ";", "&", "|", ">hit", "<", "(", ")", "$(touch hit)", "`touch hit`", "\ntouch hit;", "';touch hit;'", "$HOME", "${X}", "*", "?", "[a]", "~", "#", "!", "-", "--", "=", "%s", "{files}", "{a,b}", "é", "是", "a"]
 PROMPTS = Path(__file__).resolve().parents[1] / "workshop" / "prompts"
 
 
@@ -108,6 +110,56 @@ class Files(unittest.TestCase):
         self.assertEqual(finished.read_text(encoding="utf-8").strip(), "0")
         self.assertIn("\nran py/test_engine_covered_by_many_files_0000.py ", report.read_text(encoding="utf-8"))
 
+    def qa(self, got):
+        """Starts these as `qa` does, and gives its exit code and report."""
+        report, finished = self.work / "qa.md", self.work / "qa.exit"
+        started, popen = [], subprocess.Popen
+        with mock.patch("subprocess.Popen", lambda *args, **options: started.append(popen(*args, **options)) or started[-1]):
+            Tools().start_command(got, self.work, report, finished)
+        started[0].wait()
+        return finished.read_text(encoding="utf-8").strip(), report.read_text(encoding="utf-8")
+
+    def test_qa_starts_however_many_test_files_cover_the_change_or_changed(self):
+        names = [f"py/test_engine_covered_by_many_files_{number:04}.py" for number in range(3000)]
+        for path in names:
+            self.write(path, "import engine\n")
+        for form, changed in (("covering", ["app/engine.py"]), ("changed", names)):
+            with self.subTest(form=form):
+                code, report = self.qa(self.picked(*changed, touched={"py/test_*.py": "echo ran {files}"}))
+                self.assertEqual(code, "0")
+                self.assertIn(f"\nran {names[0]} ", report)
+                self.assertIn("Left to CI: ", report)
+
+    def test_changed_files_past_the_room_in_one_command_are_counted_and_left_to_ci(self):
+        names = [f"py/test_many_{number:04}_{'x' * 30}.py" for number in range(6000)]
+        for path in [*names, "py/test_engine.py"]:
+            self.write(path)
+        code, report = self.qa(self.picked("app/engine.py", *names, touched={"py/test_*.py": "printf '%s\\n' {files}"}))
+        ran = [line for line in report.splitlines() if line.startswith("py/")]
+        self.assertEqual((code, ran), ("0", names[: len(ran)]))
+        left = 6001 - len(ran)
+        self.assertIn(f"{len(ran)} changed test files and 0 of the 1 that cover changed code run here. CI runs all 6001. {left} didn't fit in one command. Left to CI: {left}, closest first: {names[len(ran)]}, ", report)
+
+    def test_the_room_is_shared_by_every_place_that_takes_files(self):
+        names = [f"{folder}/test_many_{number:04}_{'x' * 30}.py" for folder in ("more", "py") for number in range(1500)]
+        for path in names:
+            self.write(path)
+        for touched in ({"more/*.py": "true {files}", "py/*.py": "true {files}"}, {"*/test_*.py": "true {files}; true {files}"}):
+            with self.subTest(touched=touched):
+                code, report = self.qa(self.picked(*names, touched=touched))
+                self.assertEqual(code, "0")
+                self.assertRegex(report, r"\d+ didn't fit in one command")
+
+    def test_a_name_counts_as_the_bytes_it_takes_in_the_script(self):
+        for odd in ("'" * 100, "é" * 100):
+            names = [f"py/test_{odd}{number:04}.py" for number in range(800)]
+            for path in names:
+                self.write(path)
+            with self.subTest(odd=odd[0]):
+                code, report = self.qa(commands(self.work, {"py/*.py": "true {files}"}, {"py/*.py": names}, names))
+                self.assertEqual(code, "0", report[-500:])
+                self.assertIn("didn't fit in one command", report)
+
     def test_no_test_for_the_change_is_said(self):
         self.write("tests/a.bats")
         said, *rest = self.picked("app/lonely.py")
@@ -128,6 +180,25 @@ class Files(unittest.TestCase):
             self.write(f"py/test_{number}\ntouch hit;.py", "import engine\n")
         subprocess.run(["sh", "-c", script(self.picked("app/engine.py", touched={"py/test_*.py": "true {files}"}))], cwd=self.work, capture_output=True, check=True)
         self.assertFalse((self.work / "hit").exists())
+
+    def test_every_generated_name_arrives_whole_and_runs_nothing(self):
+        out = Path(tempfile.mkdtemp()) / "names"
+        for seed in range(60):
+            pick = random.Random(seed)
+            self.work = Path(tempfile.mkdtemp())
+            tests = [f"{pick.choice(('', 'py/'))}{''.join(pick.choices(ODD, k=pick.randrange(1, 9)))}{number}.py" for number in range(MOST + 15)]
+            for path in tests:
+                self.write(path, "import engine\n")
+            changed = pick.sample(tests, pick.randrange(12))
+            code = pick.randrange(2)
+            got = commands(self.work, {"*.py": f"printf '%s\\0' {{files}} > \"$OUT\"; exit {code}"}, {"*.py": tests}, ["app/engine.py", *changed])
+            done = subprocess.run(["sh", "-c", script(got)], cwd=self.work, env=os.environ | {"OUT": str(out)}, capture_output=True, check=False)
+            arrived = os.fsdecode(out.read_bytes()).split("\0")[:-1]
+            near = _near(self.work, [path for path in tests if path not in changed], ["app/engine.py"])
+            with self.subTest(seed=seed):
+                self.assertEqual((done.returncode, done.stderr), (code, b""))
+                self.assertEqual(arrived, [f"./{path}" if path.startswith("-") else path for path in [*sorted(changed), *near[:MOST]]])
+                self.assertEqual({str(path.relative_to(self.work)) for path in self.work.rglob("*") if path.is_file()}, set(tests))
 
     def test_only_files_git_knows_or_would_add_are_tests(self):
         self.write("junk/test_a.py")
