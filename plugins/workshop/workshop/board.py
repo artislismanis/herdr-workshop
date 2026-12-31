@@ -188,10 +188,13 @@ def unfinished(text: str, width: int) -> str:
     return cell(f"{text.removesuffix('…')}…", width).rstrip()
 
 
+def marked(asking: Ask) -> bool:
+    return asking.short.picked is not None if asking.short else asking.recommended  # as `note` draws the mark, which a stop of workshop's own lacks
+
+
 def opens_unpicked(asking: Ask) -> bool:
     """Whether `enter` alone must send nothing: docs/reference/board.md."""
-    marked = asking.short.picked is not None if asking.short else asking.recommended  # as `note` draws the mark, which a stop of workshop's own lacks
-    return asking.command == "drop" or not marked and sum(command != TALK for _, command, _ in asking.options) > 1
+    return asking.command == "drop" or not marked(asking) and sum(command != TALK for _, command, _ in asking.options) > 1
 
 
 def picks(lines: list[Line]) -> list[tuple[str, str]]:
@@ -1674,7 +1677,7 @@ class Board:
         return lambda: None
 
     def pick(self, asking: Ask, typing: bool, command: str) -> tuple[str, int]:
-        chose = "talk" if command == TALK else "own" if typing else ("recommended" if asking.recommended else "first") if self.choice == 0 else "other"
+        chose = "talk" if command == TALK else "own" if typing else ("recommended" if marked(asking) else "first") if self.choice == 0 else "other"
         return chose, sum(found != TALK for _, found, _ in asking.options)
 
     def paste(self, screen: Keys) -> int:

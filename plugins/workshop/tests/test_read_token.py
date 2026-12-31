@@ -260,7 +260,7 @@ class InTheEngine(Case):
 
 class Doctor(unittest.TestCase):
     def asked(self, check, *answers):
-        with mock.patch("workshop.doctor.subprocess.run", side_effect=list(answers)) as called, mock.patch.dict(os.environ, {"GH_TOKEN": "yours"}, clear=True):
+        with mock.patch("workshop.doctor.bounded", side_effect=list(answers)) as called, mock.patch.dict(os.environ, {"GH_TOKEN": "yours"}, clear=True):
             return check(), called.call_args_list
 
     https = done(out="https://github.com/o/r.git\n")
@@ -302,7 +302,7 @@ class Doctor(unittest.TestCase):
             found, calls = self.asked(lambda: list(read_token_checks("r", Path("/r"), READ)), done(out="git@github.com:o/r.git"), answer(200), answer(403), answer(403), answer(403))
         self.assertIn("read-only agent's push uses your key", found[1].note)
         self.assertEqual((found[2].ok, "proved nothing" in found[2].note), (True, True))
-        self.assertFalse(any(c.args[0][:2] == ["git", "push"] for c in calls))
+        self.assertFalse(any(c.args[0][:2] == ("git", "push") for c in calls))
 
     def test_the_token_expiry_and_file_mode_warn_for_the_read_only_file_too(self):
         path = Path(tempfile.mkdtemp()) / "read"
