@@ -212,6 +212,13 @@ class Stop(Noted):
         self.stays("proof", "Done line 1, 'A locked account is refused.'")
         self.assertEqual(len(self.engine.accept(self.load()).passed_lines), 1)
 
+    def test_a_stop_before_any_tick_names_the_lines_that_failed(self):
+        self.to_proof()
+        self.stand_in("hidden-0", 1)  # no tick runs between two hidden tests
+        self.leave("--stop", "--no-done-line")
+        self.stays("proof", "Done line 1, 'A locked account is refused.'")
+        self.assertEqual(len(self.engine.accept(self.load()).passed_lines), 1)
+
     def test_with_a_changed_line_it_stops_before_the_tests_are_written(self):
         self.to_build()
         self.leave("--stop", "--done-line", "1", NEW)

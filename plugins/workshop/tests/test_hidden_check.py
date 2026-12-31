@@ -108,7 +108,7 @@ class TwiceRed(Checked):
         self.assertIn("## Done line 1\n\nA locked account is refused.\n\nThe check says `test` is at fault: it wants more than the line", said)
         builds = len([p for p in self.kept().glob("prompt-build-*.md")])
         run = self.write_again(run)
-        self.assertEqual((run.current["id"], run.phase, run.hidden_rewriting), ("proof", "proof-hidden-0", []))
+        self.assertEqual((run.current["id"], run.phase, run.hidden_rewriting), ("proof", "proof-hidden", []))
         self.assertEqual(len(list(self.kept().glob("prompt-build-*.md"))), builds)
 
     def ran_qa(self, run):

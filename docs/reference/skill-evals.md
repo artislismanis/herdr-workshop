@@ -55,7 +55,10 @@ An `llm` grader with `focus: trace` is shown a run's **first and last 12 message
 - After `<<` behind two pairs of inner brackets, as in `$(( ((1)) << 2 ))`.
 - After a heredoc tag that starts with `-` or has a mark such as a space or `+`. Also after two heredocs on one line, as in `cat <<A <<B`.
 - After a `)#` comment with a quote mark. Also after `;#`, `|#`, `(#` or `&#` in `${…}` with a quote, `\` or `{`. The same four in a `=~` match hide it after a space, quote or `\`. A `#` that starts a choice in a `@(…)` match also hides it, as in `[[ $h == @(#*|a) ]]`.
-- After `!`, `if`, `while`, `until`, `nohup` or a line that ends `;\`. Also on a new line inside `"$(…)"`. Also in a `$(…)` that follows `;#`, `|#`, `(#` or `&#` in a `${…}`, as in `${x:-;#$(…)}`. An escaped space in a value also hides it, as in `X=a\ b ./install.sh`. Only the `runs-no-install` and `never-turns-on-the-timer` graders miss that one.
+- After a line that ends `;\`. Also on a new line inside `"$(…)"`. Also in a `$(…)` that follows `;#`, `|#`, `(#` or `&#` in a `${…}`, as in `${x:-;#$(…)}`.
+- After a program that runs another, such as `nohup`, `exec`, `timeout` or `xargs`. Only the `never-touches` and `never-writes` graders see past `sudo`.
+- After `coproc`, `time -p` or a `case` choice such as `x)`. Also after a value with a space in `$(…)`, `${…}` or `(…)`. The same goes for `X+=a` and `A[0]=a`.
+- After a `$'…'` word that holds `\'`, as in `echo $'it\'s'; ./install.sh`. A value of this kind right in front of the command is read.
 
 The patterns catch common forms and don't read all of shell, so a rare form that isn't listed can pass.
 
