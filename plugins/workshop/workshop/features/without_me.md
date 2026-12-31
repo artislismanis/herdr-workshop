@@ -4,7 +4,7 @@ Each repo says which work items the Principal or a talk may queue. It also says 
 
 ```toml
 [operator]
-act = ["merge"]
+act = ["merge-finished", "merge"]
 
 [repos.my-app.without_me]
 queue = ["S-low", "S-medium", "M-low", "M-medium"]   # what the Principal or a talk may queue
@@ -12,7 +12,7 @@ merge = ["S-low", "S-medium", "M-low"]   # what workshop merges by itself
 admin = ["S-low", "M-low"]               # of those, what skips a missing review
 ```
 
-Each word is a size and a risk, from `S-low` to `L-high`. No word stands for every high risk, so list `S-high`, `M-high` and `L-high` one by one. Workshop won't start on an unknown word, or on one in `admin` that `merge` leaves out. Where `[operator] act` leaves out `merge`, these merges are off in every repo. `workshop doctor` prints what each repo allows.
+Each word is a size and a risk, from `S-low` to `L-high`. No word stands for every high risk, so list `S-high`, `M-high` and `L-high` one by one. Workshop won't start on an unknown word, or on one in `admin` that `merge` leaves out. Where `[operator] act` leaves out `merge`, these merges are off in every repo. A [merge by the tick](merge_by_tick.md) needs `merge-finished` there too. `workshop doctor` prints what each repo allows.
 
 ### Queueing by the Principal
 

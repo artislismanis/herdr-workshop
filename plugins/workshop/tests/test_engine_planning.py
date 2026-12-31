@@ -797,6 +797,12 @@ class Learning(unittest.TestCase):
                 self.assertEqual(run.stands, "stop")
                 self.assertIn("a character that doesn't show", run.reason)
 
+    def test_a_decision_with_a_comment_mark_is_a_stop_to_add(self):
+        run = self.swept({**self.DECISION, "line": "Use <!-- dev."})
+        self.assertEqual(run.stands, "stop")
+        self.assertIn("`<!--` or `-->`", run.reason)
+
+
 class Prepare(unittest.TestCase):
     def setUp(self):
         self.root = Path(tempfile.mkdtemp())

@@ -34,7 +34,8 @@ class RealGit(FakeTools):
 
     changes, current_branch, tip, ahead, on_pr, head = Tools.changes, Tools.current_branch, Tools.tip, Tools.ahead, Tools.on_pr, Tools.head
     own_commits, has_branch, delete_branch, remove_worktree = Tools.own_commits, Tools.has_branch, Tools.delete_branch, Tools.remove_worktree
-    unseen_work, submodule_repo, lone_commit, _been_on = Tools.unseen_work, Tools.submodule_repo, Tools.lone_commit, Tools._been_on
+    unseen_work, submodule_repo, lone_commit, keep_lone, _been_on = Tools.unseen_work, Tools.submodule_repo, Tools.lone_commit, Tools.keep_lone, Tools._been_on
+    _unplaced = Tools._unplaced
     checked_out = Tools.checked_out
     made_elsewhere, lost_work = Tools.made_elsewhere, Tools.lost_work  # here, so no real force push in a test skips the check
 
