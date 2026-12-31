@@ -356,7 +356,7 @@ def attempt(engine: Engine, cfg: dict[str, Any], url: str, sha: str, run: str, t
         raise head_moved(engine, repo, url, sha, head)
     if own and not (held or {}).get("fixed") and not same_code(engine, cfg, repo, url, given := engine.typed[pr_key(url)]["head"], head):
         raise head_moved(engine, repo, url, given, head)
-    if own and not (sha or held) and (held := after_update(engine, cfg, repo, url, head, ticks)):
+    if own and not (sha or held) and (held := after_update(engine, cfg, repo, url, head, checks, ticks)):
         left["was"] = {}  # a go that is refused saves no merge
     updated = bool(held) and head != held["from"] and carries(engine, cfg, url, held, head)
     pending = held if held and (updated or head == held["from"]) else None  # else someone pushed, so this is a new go
@@ -530,10 +530,10 @@ def attempt(engine: Engine, cfg: dict[str, Any], url: str, sha: str, run: str, t
     return f"Merged {url}" + (" with admin override." if admin else ".") + (f" Still going, and not required: {', '.join(going)}." if going else "")
 
 
-def after_update(engine: Engine, cfg: dict[str, Any], repo: str, url: str, head: str, ticks: dict[str, Any]) -> dict[str, Any]:
+def after_update(engine: Engine, cfg: dict[str, Any], repo: str, url: str, head: str, listed: list[dict[str, str]], ticks: dict[str, Any]) -> dict[str, Any]:
     """The merge a typed go takes on where workshop has updated the branch, or nothing: features/typed_go.md, "An update from the base after you type a merge".
 
-    It is the saved merge of the tick, less what makes it the tick's. Where that is gone or older than the update, it is made up from the oldest commit that the update only adds the base to. It waits CI_SETTLE from the update, as GitHub can list no checks right after a push.
+    It is the saved merge of the tick, less what makes it the tick's. Where that is gone or older than the update, it is made up from the oldest commit that the update only adds the base to. It waits CI_SETTLE from the update, as GitHub can list no checks right after a push. After CI_MINUTES no check is still to come, so those on head count.
     """
     if ticks.get("tick") and not ticks.get("stack") and (ticks["approved"] != ticks["from"] or not ticks.get("ready")) and ticks["from"] in (head, *engine.tools.parents(url, head)[:1]):
         return {mark: value for mark, value in ticks.items() if mark not in ("tick", "aside", "broke", "fault")} | {"no_go": True, "since": min(ticks["since"], engine.clock())}
@@ -544,9 +544,12 @@ def after_update(engine: Engine, cfg: dict[str, Any], repo: str, url: str, head:
     if not was:
         return {}
     before, taken = engine.tools.parents(url, head)
-    pr, checks = engine.tools.pr_state(url), engine.tools.commit_checks(owner_repo(url), was)
-    pushed = max((min(stamp(e["at"]), engine.clock()) for e in engine.store.history() if e["type"] == "merge_updated" and same_pr(e.get("pr", ""), url)), default=0.0)
-    return {"approved": was, "from": before, "base": taken, "branch": pr["baseRefName"], "checks": [c["name"] for c in checks], "since": max(pushed, engine.clock() - CI_SETTLE), "rounds": 1, "run": "", "no_go": True} | ({"draft": True} if pr["isDraft"] else {})
+    pr, now = engine.tools.pr_state(url), engine.clock()
+    logged = [(min(stamp(e["at"]), now), e.get("base")) for e in engine.store.history() if e["type"] == "merge_updated" and same_pr(e.get("pr", ""), url)]
+    pushed = max((at for at, base in logged if base == taken), default=now)
+    late = now - max((at for at, _ in logged), default=float("-inf")) >= CI_MINUTES * 60
+    checks = listed if late and listed else engine.tools.commit_checks(owner_repo(url), was)
+    return {"approved": was, "from": before, "base": taken, "branch": pr["baseRefName"], "checks": [c["name"] for c in checks], "since": max(pushed, now - CI_SETTLE), "rounds": 1, "run": "", "no_go": True} | ({"draft": True} if pr["isDraft"] else {})
 
 
 def passed_at(engine: Engine, url: str, heads: Iterable[str], branch: str, usual: str) -> str:
@@ -1276,7 +1279,7 @@ def settled(engine: Engine, cfg: dict[str, Any], url: str, pending: dict[str, An
         if not checks:
             return bool(pending.get("ready") and pending.get("drafted"))  # merge() then refuses your go, as nothing is left to wait for
         required = before
-    if pending.get("draft"):
+    if pending.get("draft") and engine.tools.pr_state(url)["isDraft"]:
         required = required & before  # some start only on leaving draft, so a draft never gets them
     return required <= present
 
@@ -1308,12 +1311,12 @@ def update(engine: Engine, repo: str, url: str, head: str, checks: list[dict[str
     except ToolError as refused:
         if gap["behind"] or "no new commits on the base branch" not in str(refused) or not basewatch.unread_before(engine, url, branch, engine.clock()):
             raise
-    made = engine.store.read(UPDATES)
-    engine.store.write(UPDATES, made | {url: [*made.get(url, []), [head, gap["base"]]]})
     approved = pending["approved"] if pending else head
     found = pending["checks"] if pending else [c["name"] for c in checks]
-    wait_for(engine, url, {"approved": approved, "from": head, "base": gap["base"], "branch": branch, "checks": found, "since": engine.clock(), "rounds": rounds + 1, "run": run} | go_of(engine, pending) | ({"fixed": pending["fixed"]} if pending and pending.get("fixed") else {}) | ({} if gap["behind"] else {"level": True}))
     engine.store.note(repo, key_of(engine, url), "merge_updated", pr=url, approved=approved, base=gap["base"])
+    wait_for(engine, url, {"approved": approved, "from": head, "base": gap["base"], "branch": branch, "checks": found, "since": engine.clock(), "rounds": rounds + 1, "run": run} | go_of(engine, pending) | ({"fixed": pending["fixed"]} if pending and pending.get("fixed") else {}) | ({} if gap["behind"] else {"level": True}))
+    made = engine.store.read(UPDATES)  # keep this write last: features/typed_go.md, "An update from the base after you type a merge"
+    engine.store.write(UPDATES, made | {url: [*made.get(url, []), [head, gap["base"]]]})
     did = f"Brought #{url.rsplit('/', 1)[-1]} up to date with {branch}" if gap["behind"] else f"#{url.rsplit('/', 1)[-1]} has nothing to bring from {branch}"
     return Updating(f"{did}. It merges once its checks pass.")
 

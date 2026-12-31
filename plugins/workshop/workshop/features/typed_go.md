@@ -138,11 +138,13 @@ The tick can bring the branch up to date before the Principal uses your go. Wher
 
 The command of the Principal saves your merge. It goes in by itself once the checks of the updated commit pass:
 
-- The list of checks has to hold each required check. An empty list passes only where the commit before the update had no checks either.
-- Workshop marks a draft ready once those checks pass. The merge then waits for the checks this starts.
-- No new second check starts while the merge waits.
+- The list of checks has to hold each required check. An empty list passes only where the commit before the update had no checks either. Where the command runs an hour or more after the update, the checks of the new commit count, if it has any.
+- Workshop marks a draft ready once those checks pass. The merge then waits for the checks this starts. Where you mark the draft ready yourself, the merge waits for each required check.
+- No new second check starts while the merge waits. A `not safe` on the checked commit or a later update holds the merge.
 - A failed check ends the merge, and so does a commit by anyone else. You get a notice.
 - Where git can't compare the files of the update, the command merges nothing. Your go stays, so the Principal can run it again.
+
+Workshop logs an update and saves its merge before it counts the update as its own. A tick killed before that ends your go. The checks of an update with no line in the log get 90 seconds to start, from the time of the command.
 
 This is for the PR you name. A lower PR in its stack needs a second check of its own new commit.
 

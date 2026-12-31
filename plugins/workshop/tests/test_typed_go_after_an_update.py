@@ -284,7 +284,7 @@ class AfterAnUpdate(typed.Merged):
 
     def test_a_go_given_after_the_update_waits_only_for_what_is_still_to_come(self):
         self.tools.required = ()
-        long_ago = [{"at": "1970-01-01T00:00:00+00:00", "type": "merge_updated", "pr": URL}]
+        long_ago = [{"at": "1970-01-01T00:00:00+00:00", "type": "merge_updated", "pr": URL, "base": "b2"}]
         with mock.patch.object(self, "cfg", lambda table=None, act=("merge",): typed.Merged.cfg(self, table, act)), mock.patch.object(self.engine.store, "history", lambda: long_ago):  # no second check
             for listed, waits in ((self.green, False), ([], True), ([self.green[0] | {"state": "PENDING"}], True)):
                 with self.subTest(listed=listed):
@@ -298,6 +298,107 @@ class AfterAnUpdate(typed.Merged):
                     if waits:
                         self.tools.ci = self.green
                         self.lands()
+
+    def test_a_not_safe_on_a_commit_under_the_updates_holds_it(self):
+        for updates, barred in ((1, "a1"), (2, "a1"), (2, "a2")):
+            for saved in (True, False):
+                with self.subTest(updates=updates, barred=barred, saved=saved):
+                    self.begin(updates=updates)
+                    if not saved:
+                        self.engine.store.write(MERGING, {})
+                    before = len(self.ended())
+                    self.engine.store.write(SECOND_VERDICTS, self.engine.store.read(SECOND_VERDICTS) | {f"commit:{barred}": {"verdict": "not safe"}})
+                    with self.assertRaisesRegex(ToolError, "says not safe"):
+                        self.go()
+                    self.assertEqual((self.merged, self.saved(), self.ended()[before:]), ([], {}, []))
+                    self.judged()  # a later `safe` of that commit takes it off
+                    self.go()
+                    self.engine.store.write(SECOND_VERDICTS, self.engine.store.read(SECOND_VERDICTS) | {f"commit:{barred}": {"verdict": "not safe"}})
+                    self.later()
+                    self.assertEqual((self.merged, self.saved()), ([], {}))
+
+    def test_a_not_safe_from_before_the_commit_that_was_checked_last_holds_nothing(self):
+        for updates in (1, 2):
+            with self.subTest(updates=updates):
+                self.begin(updates=updates)
+                self.judged("a2")
+                self.engine.store.write(SECOND_VERDICTS, self.engine.store.read(SECOND_VERDICTS) | {"commit:a1": {"verdict": "not safe"}})
+                self.go()
+                self.lands()
+
+    def test_a_tick_killed_during_its_update_never_leaves_a_merge_on_a_short_list(self):
+        self.tools.required, slow = (), {"name": "slow", "state": "SUCCESS", "link": ""}
+        write, note = self.engine.store.write, self.engine.store.note
+        outcomes = []
+        for failing in range(5):
+            with self.subTest(failing=failing):
+                self.begin(updates=0)
+                self.green, done = [self.green[0], slow], []
+
+                def killed(do):
+                    def step(*given, **fields):
+                        if len(done) == failing:
+                            raise KeyboardInterrupt
+                        done.append(given)
+                        return do(*given, **fields)
+
+                    return step
+
+                with mock.patch.object(self.engine.store, "write", killed(write)), mock.patch.object(self.engine.store, "note", killed(note)):
+                    try:
+                        self.update()
+                    except KeyboardInterrupt:
+                        self.pushed("a1", "a2", "b1")
+                self.tools.ci = [self.green[0]]
+                self.now += 1
+                try:
+                    self.go()
+                    outcomes.append("waits")
+                except ToolError as refused:
+                    self.assertIn("has a new commit", str(refused))
+                    outcomes.append("refused")
+                self.assertEqual(self.merged, [])
+        self.assertEqual({*outcomes}, {"waits", "refused"})
+
+    def test_an_update_the_log_has_no_line_of_waits_from_the_go(self):
+        self.tools.required = ()
+        for logged in ([], [{"at": "1970-01-01T00:00:00+00:00", "type": "merge_updated", "pr": URL, "base": "b0"}]):
+            with self.subTest(logged=logged):
+                self.begin()
+                self.engine.store.write(MERGING, {})
+                with mock.patch.object(self.engine.store, "history", lambda: logged):
+                    self.go()
+                self.assertEqual(self.merged, [])
+                self.later(CI_SETTLE - 1)
+                self.assertEqual(self.merged, [])
+                self.lands()
+
+    def test_a_draft_that_cannot_be_marked_ready_leaves_no_merge_and_the_go_free(self):
+        for saved in (True, False):
+            with self.subTest(saved=saved):
+                self.begin(draft=True)
+                if not saved:
+                    self.engine.store.write(MERGING, {})
+                before, late = len(self.ended()), [{"at": "1970-01-01T00:00:00+00:00", "type": "merge_updated", "pr": URL, "base": "b1"}]
+                self.now += CI_SETTLE + 1
+                with mock.patch.object(self.tools, "mark_ready", side_effect=ToolError("HTTP 403")), mock.patch.object(self.engine.store, "history", lambda: late):
+                    with self.assertRaisesRegex(ToolError, "couldn't be marked ready"):
+                        self.go()
+                self.assertEqual((self.merged, self.saved(), self.ended()[before:]), ([], {}, []))
+                self.go()
+                self.lands()
+
+    def test_a_draft_marked_ready_before_the_command_waits_for_the_checks_that_starts(self):
+        build = {"name": "build", "state": "SUCCESS", "link": ""}
+        self.tools.required = ("ci", "build")
+        self.begin(draft=True)
+        self.tools.pr["isDraft"] = False
+        self.now += CI_SETTLE + 1
+        self.assertIn("It merges once its checks pass", self.go())
+        self.later()
+        self.assertEqual(self.merged, [])
+        self.tools.ci = [*self.green, build]
+        self.lands()
 
     def test_a_merge_of_main_by_another_ends_the_go_where_the_table_allows_the_merge_too(self):
         table = {"merge": ["S-medium"]}
