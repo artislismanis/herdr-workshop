@@ -136,7 +136,7 @@ class Gates(unittest.TestCase):
             self.prove("a")
 
     def test_a_gate_the_principal_can_settle_counts_against_no_person_while_a_chat_runs(self):
-        with mock.patch.object(owners, "principal_live", return_value=True):
+        with mock.patch.object(owners, "principal_live", return_value=True), mock.patch.object(principal_wait, "at_work", return_value=True):
             run = self.at_release()
             saved = owners.Saved(self.engine, {"repos": {}}, True, [run])
             self.assertEqual(full_pile([run], [], 1, theirs=owners.their_gates(saved, [run])), "")

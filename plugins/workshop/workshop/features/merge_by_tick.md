@@ -53,7 +53,7 @@ A link to a PR on GitHub has more than one spelling, such as `pull/09` or `www.g
 
 In that spelling, the host has plain letters, digits, `.` and `-` alone. The owner and repo can have `_` too, and the number has digits alone. Workshop refuses any other form as `not a PR link`.
 
-`workshop pr`, `reply`, `fix-ci` and `fix-conflict` save the link in this form too. They keep the owner and repo as typed. They name the run by the plain number. The holds of the tick also count a run saved in another form.
+`workshop pr`, `reply`, `fix-ci` and `fix-conflict` save the link in this form too. They keep the owner and repo as typed. They name the run by the plain number. Workshop matches a run to its PR however the run spells the link.
 
 A run at work on the PR ends a saved merge, however the run spells the link. A review doesn't end it. Nor does the run that listed the PR, or a conflict fix your go waits for.
 

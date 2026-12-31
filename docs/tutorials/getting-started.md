@@ -67,7 +67,7 @@ If you run this again for the same issue, workshop refuses. The issue has a run 
 workshop open-board
 ```
 
-You see the board, with your issue on a row under With agents. Press `enter` on the row to see each step of the run.
+You see the board, with your issue on a row under With agents. The [Principal chat](../reference/operator.md#talk-to-the-principal) and a shell open in the tabs beside it. Press `enter` on the row to see each step of the run.
 
 An agent plans the change, and a fresh one builds it. Then your tests run, and another agent reviews the work. Workshop opens a draft PR and waits for CI.
 

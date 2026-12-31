@@ -23,7 +23,7 @@ from .backlog import github_repo
 from .boardview import TickMerges
 from .checkouts import mark_merged
 from .engine import STOPS, Engine, ci_state
-from .engine_base import CANCELLED, CI_MINUTES, CI_SETTLE, DROPPED, FAILED_CHECKS, KEY_HELD, TICK_MERGES, TICK_MERGE_LEFT, MERGE_ANSWER, MERGE_HEADS, MERGE_ROUNDS, MERGED_PRS, MERGES, MERGING, READY_POLL, UPDATES, UPDATES_CHECKED, UPDATES_POLL, VERDICTS, end_go, hold_listed, listed_prs, merge_heads, one_spelling, pr_key, unfinished, unproven_by
+from .engine_base import CANCELLED, CI_MINUTES, CI_SETTLE, DROPPED, FAILED_CHECKS, KEY_HELD, TICK_MERGES, TICK_MERGE_LEFT, MERGE_ANSWER, MERGE_HEADS, MERGE_ROUNDS, MERGED_PRS, MERGES, MERGING, READY_POLL, UPDATES, UPDATES_CHECKED, UPDATES_POLL, VERDICTS, end_go, hold_listed, listed_prs, merge_heads, one_spelling, pr_key, same_pr, unfinished, unproven_by
 from .finishing import on_its_own
 from .keep import waiting
 from .launch import acts_of, begin_fix_conflict, repo_of, unlocked
@@ -90,11 +90,6 @@ def head_moved(engine: Engine, repo: str, url: str, approved: str, head: str) ->
 
 def log_refusal(engine: Engine, repo: str, refusal: tools.HeadMoved) -> None:
     engine.store.note(repo, key_of(engine, refusal.url), "merge_refused", pr=refusal.url, approved=refusal.approved, head=refusal.head)
-
-
-def same_pr(saved: str, url: str) -> bool:
-    """Whether a run's saved link is for this PR, however it is spelled. Text pr_key() can't read matches itself alone, and a blank matches nothing."""
-    return bool(saved) and (saved == url or pr_key(saved) == pr_key(url) != "")
 
 
 def key_of(engine: Engine, url: str) -> str:

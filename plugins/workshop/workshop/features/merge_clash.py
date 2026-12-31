@@ -6,7 +6,7 @@ from typing import Any
 
 from ..boardview import number_of
 from ..engine import STOPS, Engine
-from ..engine_base import TICK_MERGES, MERGED_PRS, MERGING, ci_state, stack_of
+from ..engine_base import TICK_MERGES, MERGED_PRS, MERGING, ci_state, same_pr, stack_of
 from ..etags import _fits
 from ..merging import delivered, delivers
 from ..open_prs import shared
@@ -210,8 +210,8 @@ def first_of(engine: Engine, cfg: dict[str, Any], runs: list[Run], entry: dict[s
     under_way |= {url for url, tried in engine.store.read(TICK_MERGES).items() if tried.get("sent")}
 
     def rank(url: str) -> tuple[bool, bool, int, int]:
-        ordered = url in entry["below"] or any(run.below or run.merge_after for run in runs if run.pr == url)
-        one = asks.Found("", "", "", holds=[asks.name(run) for run in runs if run.pr == url and not run.on_a_pr])
+        ordered = url in entry["below"] or any(run.below or run.merge_after for run in runs if same_pr(run.pr, url))
+        one = asks.Found("", "", "", holds=[asks.name(run) for run in runs if same_pr(run.pr, url) and not run.on_a_pr])
         asks.count_held(engine, cfg, [one], runs)
         return url not in under_way, ordered, -len(one.holds), int(url.rstrip("/").rsplit("/", 1)[-1])
 
@@ -219,7 +219,7 @@ def first_of(engine: Engine, cfg: dict[str, Any], runs: list[Run], entry: dict[s
 
 
 def finished(runs: list[Run], url: str) -> bool:
-    return any(run.pr == url and delivered(runs, run.repo, url) and not run.merged_by for run in runs)
+    return any(same_pr(run.pr, url) and delivered(runs, run.repo, url) and not run.merged_by for run in runs)
 
 
 def current(engine: Engine, runs: list[Run] | None = None) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:

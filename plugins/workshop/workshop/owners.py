@@ -9,7 +9,7 @@ from . import transcripts
 from .backlog import SNAPSHOT
 from .boardview import NO_BELOW, NO_CELL, NO_CHAT, NO_QUESTIONS, NO_RULE, NO_RUN, NOBODY, PERSON, PRINCIPAL, TickMerges, Row, heading, moved_at, name, number_of
 from .engine import Engine
-from .engine_base import KEY_HELD, MERGES, UNMERGED, at_gate, pr_key
+from .engine_base import KEY_HELD, MERGES, UNMERGED, at_gate, pr_key, same_pr
 from .engine_steps import BLOCKED_AT_TRUST
 from .features import asks, second_check
 from .features.release_steps import AIM_MISSED
@@ -102,7 +102,7 @@ class Saved:
         pr, tick_merges = self.prs.get(url, {}), self.tick_merges
         if pr.get("state") in ("merged", "closed"):
             return ""
-        on = [run for run in self.runs if run.pr == url and not run.over]
+        on = [run for run in self.runs if same_pr(run.pr, url) and not run.over]
         if why := next((run.hold_reason for run in on if run.hold_reason and (not run.on_a_pr or heading(run) == "Needs you")), ""):
             return f"It is on hold: {why}"
         work = next((run for run in on if run.stands == "finished" and not run.on_a_pr), None)

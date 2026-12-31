@@ -31,6 +31,7 @@ from .profiles import can_prepare, preparing, stand_in, table
 from .pipeline import RISKS, SIZES, EFFORT, PipelineError, blocks, config_path, folders, keeps_skills, load, prose_skill, pipeline_source, prompt_dirs, prompts_of, shipped, shipped_steps, standards, workflow_choices, workflow_files
 from .quarantine import label_for, standing
 from .publishers import publishers, warnings as publisher_warnings
+from .review import html_comments
 from .schedule import TIMER
 from .scoring import scorers
 from .shell import GITHUB_HOST, HALT, ToolError, bounded, dns_failure, halt, herdr_run, herdr_socket, hosts, jira_host, on_screen, own_group, run, run_json, unresolved
@@ -399,7 +400,10 @@ def prose_skill_check(name: str, config: Path | None = None) -> Result:
 def workflow(name: str, path: Path) -> Result:
     """Which workflow.md files the repo's agents get, the shared one first, so a file in the wrong folder shows by its absence."""
     files = workflow_files(path, name)
-    return Result(f"{name} workflow", True, note=", ".join(map(str, files)) if files else "workshop's own")
+    note = ", ".join(map(str, files)) if files else "workshop's own"
+    if unclosed := [str(file) for file in files if html_comments(file.read_text(encoding="utf-8", errors="replace")).open]:
+        note = f"warning: a `<!--` in {', '.join(unclosed)} has no `-->`, so the text after it still counts. Close it or take it out. Agents get {note}"
+    return Result(f"{name} workflow", True, note=note)
 
 
 def standards_in_use(name: str, path: Path, base: str) -> Result:
