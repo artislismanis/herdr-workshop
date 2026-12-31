@@ -1571,6 +1571,7 @@ class Tools:
         but: list[str] = []
         if only or branch and branch_goes:
             been, safe, but = [*been, *safe], [], [f"--exclude={branch}"]
+        been += self._unplaced(work)
 
         def lone() -> str:
             return run("git", "rev-list", "--max-count=1", "--ignore-missing", *been, "--not", *but, "--branches", "--remotes=origin", "--tags", f"--glob={KEPT}", *safe, cwd=work).strip()
@@ -1593,6 +1594,14 @@ class Tools:
         log = work / run("git", "rev-parse", "--git-path", f"logs/{ref}", cwd=work).strip()
         moved_from = re.findall(rb"^[0-9a-f]+", log.read_bytes(), re.MULTILINE) if log.is_file() else []
         return list(dict.fromkeys([*moved_to, *(commit.decode() for commit in moved_from)]))
+
+    def _unplaced(self, work: Path) -> list[str]:
+        """Each commit that any log of the repo holds only as the one a line moved from, where git keeps no log files for `_been_on` to read. Git doesn't say which log: features/leftovers.md, "Logs kept in `reftable`"."""
+        if run("git", "config", "--local", "--default", "files", "--get", "extensions.refstorage", cwd=work).strip() == "files":
+            return []
+        held = run("git", "rev-list", "--no-walk", "--reflog", cwd=work).split()
+        moved_to = set(run("git", "log", "--walk-reflogs", "--all", "--format=%H", "--", cwd=work).split())
+        return [commit for commit in held if commit not in moved_to]
 
     def fork_point(self, work: Path, base: str, ref: str = "HEAD") -> str:
         return run("git", "merge-base", tracking_ref(base), ref, cwd=work).strip()

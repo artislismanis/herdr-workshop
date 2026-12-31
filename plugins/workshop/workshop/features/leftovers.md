@@ -88,7 +88,14 @@ The worktree can go if each commit is kept somewhere else. A local branch, a tag
 
 That log outlasts the worktree, but not the branch. Before the tick lets a merged branch go, it checks both. Where a commit is safe only there, the worktree goes and the branch stays. On a branch made after the merge, such a commit keeps the worktree too. Otherwise the next step uses that branch again, at its old commit.
 
-Each line of a log has the commit you left and the commit you moved to. Git drops old lines one by one, and a commit can lose either line first. Workshop reads both commits of each line. Where git keeps its logs in `reftable`, workshop reads only the commit you moved to.
+Each line of a log has the commit you left and the one you moved to. Git drops old lines one by one, so one can go while the next stays. Workshop reads both commits of each line.
+
+## Logs kept in `reftable`
+
+In a `reftable` repo, git lists the commits you left without the log of each. Workshop checks each one that no log has as a commit you moved to. It is safe on a branch, a tag, `origin`, the PR or a saved ref. Otherwise:
+
+- Workshop [saves the commit](#commits-that-workshop-saves) before it removes a worktree or a branch. The log of another branch can still have that commit.
+- The hourly look saves nothing, so it keeps the worktree. It does so for a commit from the branch of the run too.
 
 ## Commits that workshop saves
 

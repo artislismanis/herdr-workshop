@@ -1,6 +1,7 @@
 """A commit that only a log holds is saved before the worktree or the branch of its run goes: features/leftovers.md, "Commits that workshop saves"."""
 
 import isolation  # noqa: F401
+import os
 import random
 import sys
 import unittest
@@ -28,6 +29,14 @@ class KeptCommits(base.World):
         super().setUp()
         self.source.is_closed = False
         self.pr("MERGED")
+
+    def afresh(self, kind):
+        """A new world, with the logs of its repos kept in `files` or in `reftable`."""
+        made = mock.patch.dict(os.environ, {"GIT_DEFAULT_REF_FORMAT": kind})
+        made.start()
+        self.addCleanup(made.stop)
+        self.setUp()
+        self.assertEqual(git(self.work, "rev-parse", "--show-ref-format"), kind)
 
     def pr(self, state):
         head = git(self.work, "rev-parse", "HEAD")
@@ -141,23 +150,48 @@ class KeptCommits(base.World):
     def held(self):
         return set(git(self.repo, "rev-list", "--all", "--reflog").split())
 
-    def test_no_end_of_a_run_loses_a_commit_once_old_lines_of_its_logs_have_gone(self):
-        for how in ENDS:
-            for seed in range(6):
-                with self.subTest(how=how, seed=seed):
-                    self.setUp()
+    def lose_lines(self, goes):
+        """Takes old lines out of both logs of the checkout, as git does once they are too old. `goes` gets the commit a line moved to."""
+        for log in ("HEAD", f"refs/heads/{git(self.work, 'branch', '--show-current')}"):
+            lines = list(enumerate(git(self.work, "log", "--walk-reflogs", "--format=%H", log, "--").split()))
+            if old := [f"{log}@{{{n}}}" for n, commit in reversed(lines[1:]) if goes(commit)]:  # the last first, as each one moves those after it up
+                git(self.work, "reflog", "delete", *old)
 
-                    def arrange(dice=random.Random(f"gone {how}{seed}")):
-                        self.at_random(dice)
-                        for log in self.logs():
-                            *old, last = log.read_text().splitlines(keepends=True)
-                            log.write_text("".join(line for line in old if dice.random() < 0.5) + last)
-                        return self.held()
-                    self.assertLessEqual(self.end(how, arrange), self.held())
+    def test_no_end_of_a_run_loses_a_commit_once_old_lines_of_its_logs_have_gone(self):
+        for kind in ("files", "reftable"):
+            for how in ENDS:
+                for seed in range(6):
+                    with self.subTest(kind=kind, how=how, seed=seed):
+                        self.afresh(kind)
+
+                        def arrange(dice=random.Random(f"gone {how}{seed}")):
+                            self.at_random(dice)
+                            self.lose_lines(lambda commit: dice.random() < 0.5)
+                            return self.held()
+                        self.assertLessEqual(self.end(how, arrange), self.held())
 
     def lose_the_line_of(self, commit):
-        for log in self.logs():
-            log.write_text("".join(line for line in log.read_text().splitlines(keepends=True) if line.split()[1] != commit))
+        self.lose_lines(lambda moved_to: moved_to == commit)
+
+    def test_in_reftable_the_hourly_look_keeps_the_worktree_for_a_commit_a_line_moved_from(self):
+        """Git doesn't say there that the log of the branch holds it."""
+        self.afresh("reftable")
+        lone = self.reset_away()
+        self.lose_the_line_of(lone)
+        self.finished(unremoved=True, stands="wait")
+        self.look()
+        self.assertTrue(self.work.exists())
+        self.assertIn(f"it has {lone[:12]}, a commit found nowhere else", self.status())
+
+    def test_in_reftable_a_merge_saves_from_another_branch_only_what_no_line_moved_to(self):
+        self.afresh("reftable")
+        work, self.work = self.work, self.work.with_name("other")
+        git(self.repo, "worktree", "add", "-q", "-b", "other", str(self.work))
+        gone, _ = self.reset_away("line gone"), self.reset_away("line there")
+        self.lose_the_line_of(gone)
+        self.work = work
+        self.end("merge", lambda: None)
+        self.assertEqual((self.work.exists(), list(self.refs().values())), (False, [gone]))
 
     def test_the_hourly_look_keeps_the_branch_for_a_commit_a_line_moved_from(self):
         lone = self.reset_away()
