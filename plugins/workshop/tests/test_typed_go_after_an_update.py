@@ -266,31 +266,81 @@ class AfterAnUpdate(typed.Merged):
                     self.assertEqual((self.merged, self.saved()["since"]), ([], self.now))
                     self.lands()
 
-    def test_a_compare_that_fails_refuses_and_leaves_the_go_free(self):
-        compare, failing, refused = self.tools.took_base, 1, True
-        while refused:  # each compare of the command in turn, until one more than it makes
-            with self.subTest(failing=failing):
+    def failing(self, name, number, error):
+        """Fails each call of a read of GitHub or git from the numbered one on. The list it gives has each call made."""
+        read, calls = getattr(self.tools, name), []
+
+        def fails(*given, **how):
+            calls.append(given)
+            if len(calls) >= number:
+                raise error
+            return read(*given, **how)
+
+        return calls, mock.patch.object(self.tools, name, fails)
+
+    def test_a_read_that_fails_refuses_and_leaves_the_go_free(self):
+        for name, error in (("took_base", Uncompared("the files of a2 can't be compared")), *((name, ToolError("HTTP 502")) for name in ("checks", "parents", "pr_state", "commit_checks", "open_threads", "numbered", "blockers", "open_below", "stale_below", "look_alikes"))):
+            number, reached = 1, True
+            while reached:  # each call the command makes in turn, until one more than it makes
+                with self.subTest(name, number=number):
+                    self.begin()
+                    self.engine.store.write(MERGING, {})
+                    calls, fault = self.failing(name, number, error)
+                    with fault:
+                        try:
+                            self.go()
+                        except ToolError as failed:
+                            self.assertIs(failed, error)
+                            self.assertEqual((self.merged, self.saved(), self.ended()[self.used :]), ([], {}, []))
+                        else:
+                            self.assertLess(len(calls), number)  # so no failed call is passed over
+                    reached = len(calls) >= number
+                    if reached:
+                        self.go()
+                    self.lands()
+                number += 1
+            self.assertGreater(number, 2)
+
+    def test_a_record_that_cannot_be_read_refuses_and_leaves_the_go_free(self):
+        for name, error, why in ((SECOND_VERDICTS, ToolError, f"{SECOND_VERDICTS} can't be read"), (UPDATES, ValueError, "")):
+            with self.subTest(name):
                 self.begin()
                 self.engine.store.write(MERGING, {})
-                calls, refused = [], False
-
-                def took_base(*given):
-                    calls.append(given)
-                    if len(calls) == failing:
-                        raise Uncompared("the files of a2 can't be compared")
-                    return compare(*given)
-
-                with mock.patch.object(self.tools, "took_base", took_base):
-                    try:
-                        self.go()
-                    except Uncompared:
-                        refused = True
-                if refused:
-                    self.assertEqual((self.merged, self.saved(), self.ended()[self.used :]), ([], {}, []))
+                path = self.engine.store.state_path(name)
+                whole = path.read_text(encoding="utf-8")
+                path.write_text(whole[:-5], encoding="utf-8")
+                with self.assertRaisesRegex(error, why):
                     self.go()
+                self.assertEqual((self.merged, self.saved(), self.ended()[self.used :]), ([], {}, []))
+                path.write_text(whole, encoding="utf-8")
+                self.go()
                 self.lands()
-            failing += 1
-        self.assertGreater(failing, 3)
+
+    def test_second_checks_that_cannot_be_read_while_the_merge_waits_end_it(self):
+        self.begin()
+        self.go()
+        self.engine.store.state_path(SECOND_VERDICTS).write_text("{", encoding="utf-8")
+        self.later()
+        self.assertEqual((self.merged, self.saved()), ([], {}))
+        self.assertIn(f"{SECOND_VERDICTS} can't be read", self.engine.store.read(DROPPED)[URL]["why"])
+
+    def test_a_failed_read_of_the_pr_keeps_the_waiting_merge(self):
+        self.tools.required = ("ci", "build")
+        number, reached = 1, True
+        while reached:  # as above, for one look of the tick
+            with self.subTest(number=number):
+                self.begin(draft=True)
+                self.go()
+                self.tools.pr["isDraft"] = False  # the person marked it ready, so it waits for `build` too
+                calls, fault = self.failing("pr_state", number, ToolError("HTTP 502"))
+                with fault:
+                    self.later()
+                self.assertEqual((self.merged, bool(self.saved())), ([], True))
+                self.tools.ci = [*self.green, {"name": "build", "state": "SUCCESS", "link": ""}]
+                self.lands()
+            reached = len(calls) >= number
+            number += 1
+        self.assertGreater(number, 3)
 
     def test_a_draft_that_cannot_be_marked_ready_ends_the_waiting_merge_and_stays_a_draft(self):
         self.begin(draft=True)
