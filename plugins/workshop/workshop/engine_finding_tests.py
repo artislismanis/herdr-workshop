@@ -234,7 +234,9 @@ class FindingTests:
         if not problems:
             self._check_passed(run, step["id"])
             run.step += 1
-        elif rule := step.get("then", {}).get("FAILED"):
+            return
+        self._stop_breaks(run)
+        if rule := step.get("then", {}).get("FAILED"):
             self._follow(run, step, rule | {"prompt": RETURN}, verdict, f"See {report}.")
         else:
             raise Stop(f"{step['id']} failed. See {report}.", "failed", word="step-failed")

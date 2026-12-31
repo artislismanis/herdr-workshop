@@ -844,6 +844,7 @@ class Steps:
                 run.phase = ""
                 run.set_command()
                 if qa:
+                    self._stop_breaks(run)
                     self._log_qa_tests(run, since, finished)
                 what = "process died without an exit code" if gone and not hung else "ran past its time limit"
                 also = self._also_changed(run, step, report)
@@ -866,6 +867,8 @@ class Steps:
             return
         self.store.event(run, "step", step=step["id"], state="done", verdict=verdict)
         run.qa_failed_tree = run.qa_tree if verdict == "FAILED" else ""
+        if qa and verdict == "FAILED":
+            self._stop_breaks(run)
         if verdict == "PASS":
             self._check_passed(run, step["id"])
             run.step += 1
@@ -873,6 +876,12 @@ class Steps:
             self._follow(run, step, rule, verdict, where)
         else:
             raise Stop(f"{step['id']} failed. {where}", "failed", word=failed)
+
+    def _stop_breaks(self, run: Run) -> None:
+        """What the script finds on a tree that fails qa counts for nothing."""
+        from .features import breaks  # here, as `workshop update` loads no feature file
+
+        self._feature_hook(run, "breaks", "stop", partial(breaks.stop, self, run))
 
     def _gone(self, run: Run) -> bool:
         """A pid of 0 reads as alive to `running`, so it never counts as gone."""
@@ -945,6 +954,10 @@ class Steps:
         run.set_command(*self.tools.start_command(self._step_commands(run, step), Path(run.worktree), report, finished, "workshop advance", limit=limit, stack_dump=stack_dump, **line))
         run.phase, run.started_at = "prompted", self.clock()
         self.store.event(run, "step", step=step["id"], state="running")
+        if step["id"] == "qa" and not run.reviewing:  # after qa, so it stands ahead in the pool of cores
+            from .features import breaks  # here, as `workshop update` loads no feature file
+
+            self._feature_hook(run, "breaks", "start", partial(breaks.start, self, run, run.qa_tree, again=True))
 
     def _step_commands(self, run: Run, step: dict[str, Any]) -> str | list[str]:
         """What the step runs. qa's own commands come first, then `whole_repo`, then the tests `touched` picks for this change."""
