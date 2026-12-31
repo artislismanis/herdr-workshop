@@ -39,7 +39,7 @@ A missing PR drops no clash in three cases:
 
 - No read of the list has worked yet.
 - The last read failed.
-- The list holds 25 of your open PRs, the most its search gives.
+- The last search gave 25 of your open PRs, the most it can give. A [trial PR](merge_together.md) counts, though the list leaves it out.
 
 A `[prs] search` setting can leave an open PR out. You then see none of its clashes. The same is true of a new PR until the next read.
 

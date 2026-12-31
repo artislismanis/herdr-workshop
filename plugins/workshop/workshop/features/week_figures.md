@@ -1,10 +1,12 @@
 ## Week figures
 
-The first tick of a UTC day works out [the figures for Grafana](../../../../docs/how-to/see-what-to-fix-next.md). It logs one `week_figure` event for each row of the page. It also logs [a verdict for each trial](trial.md#read-the-verdict).
+The first tick of a UTC day works out [the figures for Grafana](../../../../docs/how-to/see-what-to-fix-next.md). It logs one `week_figure` event for each row of the page. It logs one more for late faults. That row is for [the delivery dashboard](../../../../docs/how-to/see-delivery-over-time.md#what-counts-as-a-late-fault). It also logs [a verdict for each trial](trial.md#read-the-verdict).
 
 Each figure is for the 7 whole UTC days up to the last midnight, with the 7 days before beside it. The helpers behind [`workshop stats`](stats.md) work them out, from the events logged in those days. `workshop stats --json` has the same rows under `week_figures`.
 
 The `time` rows leave out `your-review`. The `cost` rows keep its spend.
+
+The `late` row counts each revert and follow-up fix once. It counts in the 7 days it was first logged.
 
 ### Spend by try
 

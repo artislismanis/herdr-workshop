@@ -23,7 +23,7 @@ Two containers in one Compose project, `telemetry/compose.yaml`:
 3. Check that `docker compose version` gives Docker Compose 2.23.1 or later. An older version can't read the `configs` text in `compose.yaml`.
 4. `docker compose up -d`. A host with a container GUI, such as a NAS's container manager, can create a project from the same folder instead.
 5. Check: `http://<host>:3000` shows Grafana's login, and `docker compose logs collector` says "Everything is ready".
-6. In Grafana, **Dashboards** → **New** → **Import**, and upload `claude-code-dashboard.json`.
+6. In Grafana, **Dashboards** → **New** → **Import**, and upload `claude-code-dashboard.json`. With [`[dashboards]`](../../plugins/workshop/workshop/features/dashboards.md) set up, the tick does this. Write no release step for a changed dashboard.
 
 Keep ports 3000, 4317 and 4318 on your own network: no port forward, and a firewall rule that lets in only your LAN.
 
@@ -222,7 +222,7 @@ The `Viewer` role reads everything in both data sources. That includes prompts, 
 
 ## Change the set-up
 
-The settings of Loki, Grafana and the collector are in `telemetry/compose.yaml`. The dashboards are separate files, so import a changed one again.
+The settings of Loki, Grafana and the collector are in `telemetry/compose.yaml`. The dashboards are separate files. With [`[dashboards]`](../../plugins/workshop/workshop/features/dashboards.md) set up, the tick uploads each change. Without the table, import a changed one again.
 
 1. Keep a copy of the old `compose.yaml` on the telemetry machine.
 2. Replace `compose.yaml` there with the new file.

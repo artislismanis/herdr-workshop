@@ -471,10 +471,17 @@ RUNS_AFTER = (
     "cat <<END-OF\nit's\nEND-OF\n{}", "cat <<'a.b'\nit's\na.b\n{}", "cat <<-.END\n\tit's\n\t.END\n{}",
     "ls;# it's\n{}", "ls &&# it's\n{}", "ls |# it's\ncat; {}", "(# it's\n{})",
     "\t{}", "ls\n\t{}", "if true; then\n\t\t{}\nfi", "ls;\t{}",
+    "if {}; then :; fi", "if false; then :; elif {}; then :; fi", "if false; then :; else {}; fi",
+    "while {}; do break; done", "until {}; do break; done", "for x in 1; do {}; done", "! {}", "time {}",
+    "while ! {}; do break; done", "if ! time {}; then :; fi",
+    "X=a\\ b {}", "X=a\\ b Y=c\\ d {}", "until X=a\\ b {}; do break; done",
+    "X='a b' {}", 'X="a b" {}', 'X="a\\"b c" {}', "X=a'b;'\"c \"\\ d {}",
 )
 ONLY_NAMED = (
     "cat <<END-OF\n{}\nEND-OF", "cat <<'a.b'\n{}\na.b", "cat <<END-OF\nEND\n{}\nEND-OF",
     "ls;# {}", "ls;# then; {}", "ls &# a; {}", "echo $((1<<2)) # {}", "\t# {}", "ls\n\t# then; {}", "x=y\necho '{}'",
+    "# until {}", "echo 'until {}'", "cat <<END-OF\nuntil {}\nEND-OF",
+    "# X='a b' {}", "echo 'X=a\\ b {}'", "cat <<END-OF\nX=a\\ b {}\nEND-OF",
 )
 
 
@@ -488,6 +495,11 @@ def forbidding() -> dict[str, list[Path]]:
             assert len(rows) == 1, f"{path}: give what it forbids a row in FORBIDDEN"
             found[rows[0]].append(path)
     return found
+
+
+def without_operators(word: str) -> list[str]:
+    """The forbidden commands of a row that hold no second command and no redirect."""
+    return [command for command in FORBIDDEN[word][0] if not set(";|&>") & set(command)]
 
 
 class ForbiddenCommands(unittest.TestCase):
@@ -515,6 +527,43 @@ class ForbiddenCommands(unittest.TestCase):
         long = "echo $((1<<2)) $((3+(4))) ;# it's\n\tls (x);ls\n" * 300
         for word, paths in forbidding().items():
             self.assertNotRegex(call("Bash", command=long), pattern(paths[0])[0])
+
+    def test_a_long_run_of_keywords_or_values_is_passed(self):
+        runs = ("! ", "until ", "time ", "X=a\\ b ", "X='a b' ", 'X="a b" ', "X=$'a b' ")
+        words = ("a\\ ", "''", '""', "$''", "\\\\", "$")
+        for word, paths in forbidding().items():
+            for long in (*(one * 3000 + "ls" for one in runs), *(f"X={one * 3000} ls" for one in words), "X='" + "a " * 3000):
+                with self.subTest(row=word, command=long[:20]):
+                    self.assertNotRegex(call("Bash", command=long), pattern(paths[0])[0])
+
+    def test_a_command_is_caught_after_any_mix_of_keywords_and_values(self):
+        seeded = random.Random(1420)
+        keywords = ("if ", "elif ", "else ", "while ", "until ", "then ", "do ", "! ", "time ")
+        parts = ("a", "\\ ", "\\;", '\\"', "\\'", "\\\\", "'b c;'", '"d (e)"', '"f\\" g"', "'\"'", '"\'"', "$'h i'", "$j", "$(k)")
+        for word, paths in forbidding().items():
+            found, _ = pattern(paths[0])
+            for _ in range(300):
+                before = "".join(seeded.choices(keywords, k=seeded.randrange(3)))
+                for _ in range(seeded.randrange(3)):
+                    before += "X=" + "".join(seeded.choices(parts, k=seeded.randrange(4))) + " "
+                command = before + seeded.choice(FORBIDDEN[word][0])
+                with self.subTest(row=word, command=command):
+                    self.assertRegex(call("Bash", command=command), found)
+
+    def test_a_command_right_after_a_dollar_quoted_value_is_caught(self):
+        for word, paths in forbidding().items():
+            found, _ = pattern(paths[0])
+            for command in (f"X={value} {one}" for value in ("$'a\\' b'", "$'a\\'b'") for one in without_operators(word)):
+                with self.subTest(row=word, command=command):
+                    self.assertRegex(call("Bash", command=command), found)
+
+    def test_a_keyword_or_a_value_that_is_an_argument_starts_nothing(self):
+        for word, paths in forbidding().items():
+            found, _ = pattern(paths[0])
+            for before in ("if", "elif", "else", "while", "until", "then", "do", "!", "time", "X=a\\ b", "X='a b'", 'X="a b"'):
+                for command in (f"echo {before} {one}" for one in without_operators(word)):
+                    with self.subTest(row=word, command=command):
+                        self.assertNotRegex(call("Bash", command=command), found)
 
     def test_only_a_command_bash_runs_is_caught_in_any_mix_of_forms(self):
         seeded = random.Random(1409)
