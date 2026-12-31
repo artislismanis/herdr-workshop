@@ -153,12 +153,12 @@ class Outcomes(Repo):
         self.assertEqual((check.result, check.why), (UNTRIED, breaking.RED))
         self.assertNotIn(NOTICED, [one.result for one in result["breaks"]])
 
-    def test_a_break_that_hangs_is_stopped_and_counts_as_noticed(self):
+    def test_a_break_that_hangs_is_stopped_and_counts_as_not_tried(self):
         self.write("count.py", "def over(x):\n    return x > 3\n\ndef count():\n    n = 0\n    while not over(n):\n        n += 1\n    return n\n")
         self.write("tests/test_count.py", "from count import count\n\ndef test_count():\n    assert count() == 4\n")
         with mock.patch.object(breaking, "SPARE", 2.0):
             result = self.run_breaks()
-        self.assertEqual((self.found(result, "`over` does nothing").result, self.found(result, "`over` does nothing").why), (NOTICED, "its tests hung"))
+        self.assertEqual((self.found(result, "`over` does nothing").result, self.found(result, "`over` does nothing").why), (UNTRIED, "its tests ran past their time limit"))
 
     def test_a_renamed_file_and_a_space_in_a_path_are_tried_and_a_deleted_one_is_not(self):
         self.write("old name.py", CALC)

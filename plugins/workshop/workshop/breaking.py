@@ -33,7 +33,7 @@ NO_TEST = "no test runs it"
 STOPPED = "the script stopped before it"
 RED = "its tests fail with nothing broken"
 MOST_FILES = 100  # test files recorded, as the whole suite can take longer than the limit
-SPARE = 10.0  # seconds a run on broken code has on top of three times its normal time, before it counts as hung
+SPARE = 10.0  # seconds a run on broken code has on top of three times its normal time, before it is stopped
 SAVE_EVERY = 2.0  # seconds, as each save writes every break again
 MARK = "WORKSHOP_BREAKS"  # in the env of every test run, and so of all it starts
 RECORDER = Path(__file__).resolve().parent / "recorder"
@@ -619,7 +619,7 @@ class Tests:
                     change.found.tests = left
                     return tell(change.found, MISSED, "")
                 if code is None:
-                    return tell(change.found, NOTICED, "its tests hung")
+                    return tell(change.found, UNTRIED, "its tests ran past their time limit")
                 failed = tuple(sorted(row[1] for row in rows if row[0] == "=" and not row[2] and row[1] in left))
                 suspects = failed or tuple(left)
                 if suspects not in proven:  # a test that fails when run like this says nothing about the break
