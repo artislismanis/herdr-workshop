@@ -92,12 +92,12 @@ class Doctor(unittest.TestCase):
 
         with mock.patch("workshop.doctor.github_repo", return_value="o/r"), mock.patch("workshop.doctor._call", side_effect=call), mock.patch("workshop.doctor.git_uses_token", return_value=Result("r git uses the Principal token", True)):
             found = list(lead_token_checks("r", Path("/r"), LEAD))
-        self.assertEqual([r.ok for r in found], [True] * 4)
+        self.assertEqual([r.ok for r in found], [True] * 3)
         self.assertIn("the token expires 2999-01-01", found[0].note)
         self.assertEqual(len(sent), 2)
         self.assertEqual(sent[0], ["gh", "api", "-i", "repos/o/r"])
         self.assertEqual(sent[1][:3], ["git", "push", "--dry-run"])
-        self.assertIn(LEAD_UNCHECKED, found[-1].note)
+        self.assertIn(LEAD_UNCHECKED, found[-1].untested[0])
         self.assertNotIn(LEAD, repr(found))
 
     def test_a_failed_read_and_a_failed_push_fail_their_results(self):
@@ -110,7 +110,7 @@ class Doctor(unittest.TestCase):
 
         with mock.patch("workshop.doctor.github_repo", return_value="o/r"), mock.patch("workshop.doctor._call", side_effect=call), mock.patch("workshop.doctor.git_uses_token", return_value=Result("r git uses the Principal token", True)):
             found = list(lead_token_checks("r", Path("/r"), LEAD))
-        self.assertEqual([r.ok for r in found], [False, True, False, True])
+        self.assertEqual([r.ok for r in found], [False, True, False])
 
     def test_a_repo_gets_the_principal_checks_only_with_the_token(self):
         with tempfile.TemporaryDirectory() as tmp:

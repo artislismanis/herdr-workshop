@@ -19,7 +19,7 @@ from ..backlog import SNAPSHOT
 from ..boardview import APPLY, ASK_AGAIN, DONE_HOURS, LISTED, YOUR_MOVE, Row, Standing, ago, change_of, doing, heading, moved_at, name, next_move, number_of, rank, red_advice, title_in
 from ..card import RECOMMENDED, bare, joined, parse, spell
 from ..engine import Engine, Stop
-from ..engine_base import DROPPED, KEY_HELD, MERGED_PRS, MERGES, MERGING, WORK_ITEM_CLOSED, at_gate, listed_prs
+from ..engine_base import DROPPED, KEY_HELD, MERGED_PRS, MERGES, MERGING, WORK_ITEM_CLOSED, at_gate, listed_prs, same_pr
 from ..events import NAME, NUMBER, Event, Field
 from ..finishing import here
 from ..launch import repo_of
@@ -603,9 +603,9 @@ def to_do(row: Row, runs: list[Run], waits: dict[tuple[str, str], list[str]], ti
     if not (row.red or asked):
         return None
     url, number = row.url, number_of(row.url)
-    waiting = sorted({ref for run in runs if run.pr == url for ref in behind(runs, run.repo, run.key, waits)})
-    starts = [*(name(run) for run in runs if run.pr == url and not run.on_a_pr), *waiting]
-    order = (row.group != "Needs you", rank(row.word))
+    waiting = sorted({ref for run in runs if same_pr(run.pr, url) for ref in behind(runs, run.repo, run.key, waits)})
+    starts = [*(name(run) for run in runs if same_pr(run.pr, url) and not run.on_a_pr), *waiting]
+    order =(row.group != "Needs you", rank(row.word))
     if row.red:
         way = "Press enter on it on the board to read what lifts it."
         return Found(f"red|{url}|{row.red['commit']}", "red", f"{row.red['branch']} is red since #{number}. Fix it?", ref=url, why_now=[red_advice(row.red)], holds_up=f"Every merge into {row.red['branch']} waits on this.", since=row.since, order=order, holds=starts, repo=row.red["repo"], names=[url], to_do=way, title=title)
@@ -626,7 +626,7 @@ def gather(engine: Engine, cfg: dict[str, Any], merged: set[str], seen: Seen | N
     prs = {p["url"]: p for p in read_state(engine.store, SNAPSHOT).get("prs", {}).get("items", [])}
     on_board = {row.url for row in standing.rows if row.group in ("Needs you", "Snoozed")}
     over = {run.pr for run in runs if run.merged_by}  # a merged PR soon leaves the snapshot
-    left = {url: why for url in {*prs, *on_board} - over if url not in dropped and prs.get(url, {}).get("move") != "done" and (why := standing.tick_merges.left(url))}
+    left = {url: why for url in {*prs, *on_board} if url not in dropped and prs.get(url, {}).get("move") != "done" and (why := standing.tick_merges.left(url)) and not any(same_pr(one, url) for one in over)}
     found: list[Found] = []
     covered: set[str] = set()  # PRs a run's row stands for, unless your go on one was dropped
     shown: set[str] = set()  # PRs a run's row names, so they get no row of their own
@@ -642,7 +642,7 @@ def gather(engine: Engine, cfg: dict[str, Any], merged: set[str], seen: Seen | N
         for run in row.people:
             if heading(run) != "Needs you":
                 continue
-            if run.stands == "finished" and not run.on_a_pr and KEY_HELD in (dropped[run.pr]["why"] if run.pr in dropped else left.get(run.pr, "")):
+            if run.stands == "finished" and not run.on_a_pr and KEY_HELD in next((dropped[url]["why"] if url in dropped else left[url] for url in (*dropped, *left) if same_pr(run.pr, url)), ""):
                 continue  # the merge of its PR is what waits, so the row for that stands for it
             covered.add(run.pr)
             folder = engine.store.files(run)
@@ -652,7 +652,7 @@ def gather(engine: Engine, cfg: dict[str, Any], merged: set[str], seen: Seen | N
             one = run_row(engine, run, logged.get((run.repo, run.key), []), runs, aside, waits, logged)
             names = set(listed(folder, runs)) if any(command == "merge-listed" for card in one.cards for _, command, _ in card.options) else set()
             names |= {run.pr} if one.kind == "draft" else set()
-            one.dropped = [f"Your go on #{url.rsplit('/', 1)[-1]} was dropped: {dropped[url]['why']}" for url in sorted(names & set(dropped))]
+            one.dropped = [f"Your go on #{url.rsplit('/', 1)[-1]} was dropped: {dropped[url]['why']}" for url in sorted(dropped) if any(same_pr(link, url) for link in names)]
             one.why_now += one.dropped
             one.names = sorted(names)
             shown |= names
@@ -660,14 +660,14 @@ def gather(engine: Engine, cfg: dict[str, Any], merged: set[str], seen: Seen | N
     ready = {url for url, pr in prs.items() if pr["mine"] and pr["move"] != "done" and YOUR_MOVE.get(pr["state"]) == "merge"}
     for url in sorted(ready | set(dropped) | set(left)):
         pr = prs.get(url, {})
-        working = any(run.pr == url and run.stands == "working" for run in runs)
-        if url in shown or (url in covered and url not in dropped) or (url in merging and url not in left) or url in merged or (url not in dropped and (working or url in in_already)):
+        working = any(same_pr(run.pr, url) and run.stands == "working" for run in runs)
+        if any(same_pr(link, url) for link in shown) or (url not in dropped and any(same_pr(link, url) for link in covered)) or (url in merging and url not in left) or url in merged or (url not in dropped and (working or url in in_already)):
             continue
-        waiting = sorted({ref for run in runs if run.pr == url for ref in behind(runs, run.repo, run.key, waits)})
-        starts = [*(name(run) for run in runs if run.pr == url and not run.on_a_pr), *waiting]
+        waiting = sorted({ref for run in runs if same_pr(run.pr, url) for ref in behind(runs, run.repo, run.key, waits)})
+        starts = [*(name(run) for run in runs if same_pr(run.pr, url) and not run.on_a_pr), *waiting]
         number = url.rsplit("/", 1)[-1]
         repo, head = pr.get("repo") or url.split("/pull/")[0].rsplit("/", 1)[-1], pr.get("head", "")
-        made = next((run.repo for run in runs if run.pr == url and not run.on_a_pr), "") or configured(cfg, url, repo)
+        made = next((run.repo for run in runs if same_pr(run.pr, url) and not run.on_a_pr), "") or configured(cfg, url, repo)
         barred = "" if url in left or url in dropped else second_check.bars(engine, cfg, made, url, head, runs, log)
         why = dropped[url]["why"] if url in dropped else left.get(url) or (f"Workshop holds it: {barred}." if barred else "It's ready to merge.")
         ask = f"Your go on #{number} was dropped. Merge it?" if url in dropped else f"Workshop won't merge #{number}. Merge it?" if url in left else f"Merge #{number}, {pr['title']}?"
@@ -722,7 +722,7 @@ def run_row(engine: Engine, run: Run, events: list[dict[str, Any]], runs: list[R
 
 def began_at(run: Run, logged: dict[tuple[str, str], list[dict[str, Any]]], runs: list[Run]) -> str:
     """The highest risk its work item was given at prepare or began with, by the files alone. A fix has that of the run that opened the PR."""
-    ours = [one for one in runs if one.pr == run.pr and not one.on_a_pr] if run.on_a_pr else [run]
+    ours = [one for one in runs if same_pr(one.pr, run.pr) and not one.on_a_pr] if run.on_a_pr else [run]
     given = {(e["type"], e["repo"], e["key"]): e.get("risk") for one in ours for key in (one.key, f"prep-{one.work_item}") for e in logged.get((one.repo, key), []) if e["type"] in ("profiled", "rated")}
     return max({risk for one in ours for risk in (one.cell.partition("-")[2], one.risk, given.get(("profiled", one.repo, one.key)), given.get(("rated", one.repo, f"prep-{one.work_item}")))} & {*RISKS}, key=RISKS.index, default="")
 

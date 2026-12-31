@@ -21,7 +21,7 @@ from test_one_off_settings import reading  # noqa: E402
 from test_prepare_sizes import own_folder  # noqa: E402
 from workshop import transcripts  # noqa: E402
 from workshop.transcripts import LIMIT, NOTICE, TASK  # noqa: E402
-from workshop.doctor import PROBE_TURN, Result, other_server, _repo, base_protected, doctor, expiry, git_uses_token, launch_test, models, pending_writes, pipelines, preflight, profiles, probe_run, prompts, prose_skill_check, quarantined, ready_merges, branch_cleanup, red_blocks, repo_settings, repo_trusted, run_folder, _tmpfs, settings_check, temp_space, source_check, standards_in_use, token_file, token_pushes, token_reads, token_writes, workflow, worktree_files  # noqa: E402
+from workshop.doctor import BYPASS, NOT_PROBED, PROBE_TURN, UNSEEN, Result, other_server, _repo, base_protected, doctor, expiry, git_uses_token, launch_test, models, pending_writes, pipelines, preflight, profiles, probe_run, prompts, prose_skill_check, quarantined, ready_merges, branch_cleanup, red_blocks, repo_settings, repo_trusted, run_folder, _tmpfs, settings_check, temp_space, source_check, standards_in_use, token_file, token_pushes, token_reads, token_writes, workflow, worktree_files  # noqa: E402
 from workshop.pipeline import SHIPPED, blocks, load  # noqa: E402
 from workshop.store import Store  # noqa: E402
 from workshop.gh_login import NEW_SESSION, agent_env  # noqa: E402
@@ -137,15 +137,13 @@ class Launch(unittest.TestCase):
     def test_what_the_agent_never_did_is_a_note_not_a_failure(self):
         found = self.launch(unread=[([], [TASK, NOTICE])])
         self.assertTrue(found.ok)
-        self.assertIn(TASK, found.note)
-        self.assertIn("background agents", found.note)
-        self.assertIn("background agents", self.launch().note)
-        self.assertNotIn("never had the chance", self.launch().note)
+        self.assertIn(UNSEEN, found.untested)
+        self.assertEqual(self.launch().untested, (NOT_PROBED,))
 
     def test_the_limit_notices_fields_going_unchecked_is_a_note(self):
         found = self.launch(unread=[([], list(LIMIT))])
         self.assertTrue(found.ok)
-        self.assertIn("apiErrorParams.rate_limit_info.resetsAt", found.note)
+        self.assertEqual((found.note, found.untested), ("", (NOT_PROBED, UNSEEN)))
 
     def test_an_agent_that_stops_to_ask_while_the_notice_is_due_is_blocked(self):
         found = self.launch(unread=[([NOTICE], [])], status=["idle", "blocked"])
@@ -991,7 +989,7 @@ class TokenChecks(unittest.TestCase):
         found, calls = self.asked(check, both)
         self.assertEqual((found.ok, calls[0].kwargs["env"]["GH_TOKEN"]), (True, "yours"))
         self.assertNotIn("warning", found.note)
-        self.assertIn("bypass actors aren't checked", found.note)
+        self.assertEqual(found.untested, (BYPASS,))
         self.assertIn("rules/branches/release%2F1", calls[0].args[0][2])
         some = done(out=json.dumps([{"type": "deletion"}, {"type": "non_fast_forward"}]))
         full = {"required_pull_request_reviews": {}, "allow_force_pushes": {"enabled": False}, "enforce_admins": {"enabled": True}}  # classic protection
@@ -1390,7 +1388,7 @@ class Models(unittest.TestCase):
 
     def test_nothing_is_probed_without_a_launch(self):
         found, probed = self.check(steps(("a", {"model": "opus"})), launch=False)
-        self.assertEqual((probed, found["models"].note), ([], "not probed under --no-launch"))
+        self.assertEqual((probed, found["models"].note, found["models"].skipped), ([], "not probed under --no-launch", True))
 
     def test_a_step_in_a_file_that_names_an_advisor_warns(self):
         folder = Path(tempfile.mkdtemp())

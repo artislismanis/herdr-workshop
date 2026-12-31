@@ -41,9 +41,11 @@ from .store import UnknownFormat, run_from, stamp
 
 BOARD = "workshop"  # the board's workspace
 BOARD_TAB = "Dashboard"
+SHELL_TAB = "CLI"
 PRINCIPAL_CHAT = Path(__file__).parent.parent / "principal-chat.md"
 OPEN_BOARD = "prefix+shift+b opens it on the board."
 STOP_ENV = "WORKSHOP_STOP"  # features/asks.md
+KEPT = "refs/workshop/kept"  # features/leftovers.md, "Commits that workshop saves"
 HANDED_STOP: ContextVar[str] = ContextVar("handed_stop", default="")  # each thread of the board has its own
 REVIEW_WAIT = 40  # half-second checks while hunk starts
 PREFLIGHT_SECONDS = 120  # a login check that takes longer is waiting for someone to sign in
@@ -1586,6 +1588,10 @@ class Tools:
     def own_commits(self, work: Path, since: str, tip: str = "HEAD") -> int:
         return int(run("git", "rev-list", "--count", f"{since}..{tip}", cwd=work))
 
+    def unread_commits(self, work: Path, read: str, tip: str) -> int:
+        """The commits on tip that `read` has no copy of. A rebase leaves copies."""
+        return int(run("git", "rev-list", "--count", "--right-only", "--cherry-pick", f"{read}...{tip}", cwd=work))
+
     def reset_onto(self, work: Path, base: str) -> None:
         run("git", "fetch", "--no-tags", "origin", tracking_refspec(base), cwd=work)
         run("git", "reset", "--keep", tracking_ref(base), cwd=work)
@@ -1605,19 +1611,21 @@ class Tools:
             run("git", "fetch", "-q", "origin", f"refs/pull/{url.rstrip('/').rsplit('/', 1)[-1]}/head", cwd=work)
         return subprocess.run(["git", "merge-base", "--is-ancestor", "HEAD", pr_head], cwd=work, capture_output=True).returncode == 0
 
-    def lone_commit(self, work: Path, url: str = "", pr_head: str = "", branch_goes: bool = False) -> str:
-        """A commit this worktree has been on that would go with it, or "". One is safe on a local branch, on origin, in the PR, or in the log of the branch checked out, which outlasts the worktree. Where `branch_goes` too, that branch and its log keep nothing safe."""
-        been = self._been_on(work, "HEAD")
-        if not been:
+    def lone_commit(self, work: Path, url: str = "", pr_head: str = "", branch_goes: bool = False, only: str = "") -> str:
+        """A commit this worktree has been on that would go with it, or "". One is safe on a local branch, a tag, on origin, in the PR, under a ref of `keep_lone`, or in the log of the branch checked out, which outlasts the worktree. Where `branch_goes` too, that branch and its log keep nothing safe. `only` is a branch that goes with no worktree, so `HEAD` of `work` is left out."""
+        logged = only or subprocess.run(["git", "reflog", "exists", "HEAD"], cwd=work, capture_output=True).returncode == 0  # with none, git gives the log of the branch in its place
+        been = [f"refs/heads/{only}"] if only else self._been_on(work, "HEAD")
+        if not logged or not been:
             raise ToolError("git kept no log of its HEAD, so a commit it moved away from can't be seen")
-        branch = self.current_branch(work)
+        branch = only or self.current_branch(work)
         safe = self._been_on(work, f"refs/heads/{branch}") if branch else []
         but: list[str] = []
-        if branch and branch_goes:
+        if only or branch and branch_goes:
             been, safe, but = [*been, *safe], [], [f"--exclude={branch}"]
+        been += self._unplaced(work)
 
         def lone() -> str:
-            return run("git", "rev-list", "--max-count=1", *been, "--not", *but, "--branches", "--remotes=origin", *safe, cwd=work).strip()
+            return run("git", "rev-list", "--max-count=1", "--ignore-missing", *been, "--not", *but, "--branches", "--remotes=origin", "--tags", f"--glob={KEPT}", *safe, cwd=work).strip()
 
         if (found := lone()) and pr_head:
             self.on_pr(work, url, pr_head)  # fetches the head where it isn't here
@@ -1625,8 +1633,26 @@ class Tools:
             return lone()
         return found
 
+    def keep_lone(self, repo: Path, branch: str, commit: str) -> str:
+        """Saves a commit under a ref that outlasts the branch, and gives the ref: features/leftovers.md, "Commits that workshop saves"."""
+        ref = f"{KEPT}/{branch}/{commit[:12]}"
+        run("git", "update-ref", ref, commit, "", cwd=repo)  # "" refuses a ref that is there, which holds another commit
+        return ref
+
     def _been_on(self, work: Path, ref: str) -> list[str]:
-        return list(dict.fromkeys(run("git", "log", "--walk-reflogs", "--format=%H", ref, "--", cwd=work).split()))
+        """Each commit in the log of a ref, from both sides of each line: features/leftovers.md, "Which commits are safe". One that a line moved from can be all zeros, or gone from git."""
+        moved_to = run("git", "log", "--walk-reflogs", "--format=%H", ref, "--", cwd=work).split()
+        log = work / run("git", "rev-parse", "--git-path", f"logs/{ref}", cwd=work).strip()
+        moved_from = re.findall(rb"^[0-9a-f]+", log.read_bytes(), re.MULTILINE) if log.is_file() else []
+        return list(dict.fromkeys([*moved_to, *(commit.decode() for commit in moved_from)]))
+
+    def _unplaced(self, work: Path) -> list[str]:
+        """Each commit that any log of the repo holds only as the one a line moved from, where git keeps no log files for `_been_on` to read. Git doesn't say which log: features/leftovers.md, "Logs kept in `reftable`"."""
+        if run("git", "config", "--local", "--default", "files", "--get", "extensions.refstorage", cwd=work).strip() == "files":
+            return []
+        held = run("git", "rev-list", "--no-walk", "--reflog", cwd=work).split()
+        moved_to = set(run("git", "log", "--walk-reflogs", "--all", "--format=%H", "--", cwd=work).split())
+        return [commit for commit in held if commit not in moved_to]
 
     def fork_point(self, work: Path, base: str, ref: str = "HEAD") -> str:
         return run("git", "merge-base", tracking_ref(base), ref, cwd=work).strip()
@@ -1673,12 +1699,32 @@ class Tools:
         for space in run_json("herdr", "workspace", "list")["result"]["workspaces"]:
             if space.get("label") == BOARD:
                 self._revive_board(space["workspace_id"])
+                self._in_order(space["workspace_id"])
                 run("herdr", "workspace", "focus", space["workspace_id"])
                 return
         made = run_json("herdr", "workspace", "create", "--cwd", str(Path.home()), "--label", BOARD, "--focus")
         run("herdr", "tab", "rename", made["result"]["tab"]["tab_id"], BOARD_TAB)
         run("herdr", "pane", "run", made["result"]["root_pane"]["pane_id"], f"exec {Path.home()}/.local/bin/workshop board")
         self._to_top(made["result"]["workspace"]["workspace_id"])
+
+    def open_workspace(self, principal: Callable[..., None]) -> None:
+        """Open the board, the Principal and a shell: docs/reference/board.md."""
+        self.open_board()
+        space, front = next((s["workspace_id"], s.get("active_tab_id")) for s in run_json("herdr", "workspace", "list")["result"]["workspaces"] if s.get("label") == BOARD)
+        labels = {tab["label"] for tab in run_json("herdr", "tab", "list", "--workspace", space)["result"]["tabs"]}
+        if SHELL_TAB not in labels:
+            run("herdr", "tab", "create", "--workspace", space, "--cwd", str(Path.home()), "--label", SHELL_TAB, "--no-focus")
+        failed = None
+        if PRINCIPAL_TAB not in labels:
+            try:
+                principal(board_open=True)
+            except (ToolError, OSError) as why:
+                failed = why
+            run("herdr", "tab", "focus", front)
+        self._in_order(space)
+        if failed:
+            self.notify("The Principal didn't start", str(failed))
+            raise ToolError(f"The board is open, but the Principal didn't start: {failed}")
 
     def _revive_board(self, space: str) -> None:
         tab = next((t["tab_id"] for t in run_json("herdr", "tab", "list", "--workspace", space)["result"]["tabs"] if t["label"] == BOARD_TAB), None)
@@ -1693,17 +1739,19 @@ class Tools:
             run("herdr", "tab", "focus", tab)
         run("herdr", "pane", "run", pane, f"exec {Path.home()}/.local/bin/workshop board")
 
-    def open_principal(self, home: Path, servers: list[str] | None = None, allow: list[str] | None = None, name: str = PRINCIPAL_TAB, work_items: str = "", fresh: bool = False, remote_control: bool = False) -> None:
+    def open_principal(self, home: Path, servers: list[str] | None = None, allow: list[str] | None = None, name: str = PRINCIPAL_TAB, work_items: str = "", fresh: bool = False, remote_control: bool = False, board_open: bool = False) -> None:
         """A Claude session to talk things through with, in a tab beside the board. A second press goes back to it. `fresh` opens a new chat from the handover and closes the old tab. A `work_items` tag lets it close and comment, and starts its comments with that tag. `remote_control` lets the person reach it from a phone."""
         if fresh and not handed_over(home):
             raise ToolError(f"Write {handover()} first, as the fresh chat starts from it.")
-        self.open_board()
+        if not board_open:
+            self.open_board()
         space = next(s["workspace_id"] for s in run_json("herdr", "workspace", "list")["result"]["workspaces"] if s.get("label") == BOARD)
         old = [tab["tab_id"] for tab in run_json("herdr", "tab", "list", "--workspace", space)["result"]["tabs"] if tab["label"] == PRINCIPAL_TAB]
         if old and not fresh:
             run("herdr", "tab", "focus", old[0])
             return
         self._lead_tab(space, home, principal_brief(work_items), servers, [*(allow or []), *(WORK_ITEM_PHRASES if work_items else ())], PRINCIPAL_TAB, name, resume=True, issues=False, prepare=False, keep=WORK_ITEM_KEEPS if work_items else (), remote_control=remote_control)
+        self._in_order(space)
         for tab in old:
             run("herdr", "tab", "close", tab)  # last, as the Principal runs this in the tab it closes
 
@@ -1749,17 +1797,35 @@ class Tools:
         return pane
 
     def _to_top(self, workspace: str) -> None:
-        # Only the socket API can reorder workspaces. The board works anywhere, so failing here doesn't matter.
+        self._ask_herdr("workspace.move", {"workspace_id": workspace, "insert_index": 0})  # The board works anywhere, so failing here doesn't matter.
+
+    def _in_order(self, space: str) -> None:
+        """Move the board, the Principal and the shell ahead of all other tabs."""
+        try:
+            tabs = json.loads(self._ask_herdr("tab.list", {"workspace_id": space}))["result"]["tabs"]
+        except (ValueError, KeyError):  # no answer, or an error in place of the tabs
+            return
+        ids = [tab["tab_id"] for tab in tabs]
+        named = {tab["label"]: tab["tab_id"] for tab in tabs}  # the last of a name wins, as a fresh Principal comes before the old one closes: docs/reference/board.md
+        for place, tab in enumerate(named[label] for label in (BOARD_TAB, PRINCIPAL_TAB, SHELL_TAB) if label in named):
+            if ids[place] != tab:
+                self._ask_herdr("tab.move", {"tab_id": tab, "insert_index": place})
+                ids.remove(tab)
+                ids.insert(place, tab)
+
+    def _ask_herdr(self, method: str, params: dict[str, Any]) -> bytes:
+        """The answer of the socket API, as the CLI can't move a workspace or a tab. Empty where no server answers."""
         path = herdr_socket()  # never the caller's own, which can be another server's
-        request = {"id": "workshop", "method": "workspace.move", "params": {"workspace_id": workspace, "insert_index": 0}}
+        request = {"id": "workshop", "method": method, "params": params}
         try:
             with socket.socket(socket.AF_UNIX) as server:
                 server.settimeout(5)
                 server.connect(path)
                 server.sendall(json.dumps(request).encode() + b"\n")
-                server.recv(4096)
+                with server.makefile("rb") as answer:
+                    return answer.readline()
         except OSError:
-            pass
+            return b""
 
     def split(self, pane: str, path: Path) -> str:
         last = last_pane(run_json("herdr", "pane", "layout", "--pane", pane)["result"]["layout"], pane)

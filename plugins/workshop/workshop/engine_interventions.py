@@ -10,7 +10,7 @@ from typing import Any
 from . import answers, features, findings as ledger, hidden, stops, work_item_copy
 from .card import parse
 from .cost import figures, summary
-from .engine_base import BESIDE, DATA_GATES, DATA_WAIT, EDIT_FILE, MOVED, OTHERS, OUTLINE, PLACES, PLACES_ANSWER, RETHINK, RETHINK_OPEN, REVIEW_CALL, SETTINGS, YOUR_REVIEW_FILES, SIDE_FILES, STOPS, WORK_ITEM_CLOSED, WAITING, Stop, _agreed_as, _at_cap, _review_files, _sorts_findings, at_gate, awaits_files, counted, drop_merge, failed_word, fix_step, gate_code, gate_word, holding, next_number, no_rule, on_change, sharing, spoken, delivers, files_of, planned, unbuilt, usual
+from .engine_base import BESIDE, DATA_GATES, DATA_WAIT, EDIT_FILE, MOVED, OTHERS, OUTLINE, PLACES, PLACES_ANSWER, RETHINK, RETHINK_OPEN, REVIEW_CALL, SETTINGS, YOUR_REVIEW_FILES, SIDE_FILES, STOPS, WORK_ITEM_CLOSED, WAITING, Stop, _agreed_as, _at_cap, _review_files, _sorts_findings, at_gate, awaits_files, counted, drop_merge, failed_word, fix_step, gate_code, gate_word, holding, next_number, no_rule, on_change, same_pr, sharing, spoken, delivers, files_of, planned, unbuilt, usual
 from .engine_proof import DEPARTURES, DISPUTED
 from .findings import FILE as FINDINGS
 from .pipeline import blocks, moves_branch
@@ -146,7 +146,7 @@ class Interventions:
 
     def log_go(self, url: str) -> None:
         """Puts your go on a merge by its link in the decision log, before it merges."""
-        repo, key = next(((r.repo, r.key) for r in self.store.all() if r.pr == url), ("", "merge"))
+        repo, key = next(((r.repo, r.key) for r in self.store.all() if same_pr(r.pr, url)), ("", "merge"))
         self.store.decided("", repo, key, "approved", step="merge", by=self.answered_by(), pr=url)
 
     def answered_by(self) -> str:
@@ -519,7 +519,7 @@ class Interventions:
         self._let_go(run)
         run.stands, run.reason, run.blocked_at, run.cut_step, run.wake_at, run.ci_owed, run.measure_ready = "working", "", 0.0, "", 0.0, False, False
         if step["id"] != "restack":  # its saved prompt is for the step after it
-            run.next_prompt = ""
+            run.next_prompt, run.sender = "", ""
         if paired := [one["id"] for one in taken if run.paired(one)]:
             try:
                 tree = self.tools.snapshot(Path(run.worktree))

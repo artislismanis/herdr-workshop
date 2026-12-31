@@ -339,6 +339,11 @@ def show_list(cfg: dict[str, Any], as_json: bool) -> None:
         print(json.dumps({"repos": found}, indent=2))
 
 
+def open_principal(engine: Engine, cfg: dict[str, Any], prefix: str, fresh: bool = False, **opened: bool) -> None:
+    chat = role_settings(cfg, "principal")
+    engine.tools.open_principal(engine.store.state_path("principal"), chat.get("mcp", []), chat.get("allow", []), chat.get("name", tools.PRINCIPAL_TAB), prefix if "work_items" in acts_of(cfg) else "", fresh=fresh, remote_control=chat.get("remote_control", False), **opened)
+
+
 def show_refresh(cfg: dict[str, Any], store: Store) -> None:
     snapshot = poll(cfg, store)
     for name, repo in snapshot["repos"].items():
@@ -351,13 +356,15 @@ def show_refresh(cfg: dict[str, Any], store: Store) -> None:
 
 
 def say_result(r: Result) -> None:
-    said = ": ".join(part for part in (r.need, r.note if r.ok else r.detail) if part)
+    said = ": ".join(part for part in ("passed" if r.ok and not r.skipped else "", r.need, r.note if r.ok else r.detail) if part)
     print(f"{'skip' if r.skipped else 'ok  ' if r.ok else 'FAIL'} {r.name}{': ' + said if said else ''}", flush=True)
 
 
 def show_doctor(cfg: dict[str, Any], launch: bool, probe: bool) -> int:
     with left_as_found(state_root()):
         results = doctor(cfg, launch, state_root() / "runs", agent_token(cfg), probe, read_only_token(cfg), lead_token(cfg), say_result)
+    if untested := dict.fromkeys(item for r in results for item in r.untested):
+        print(f"Nothing for you to fix here. Doctor can't test {'; or '.join(untested)}.")
     return 0 if all(r.ok for r in results) else 1
 
 
@@ -814,7 +821,7 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
             case "board":
                 show(engine, cfg)
             case "open-board":
-                engine.tools.open_board()
+                engine.tools.open_workspace(partial(open_principal, engine, cfg, prefix))
             case "workstream":
                 if argv[1] not in ("on", "off", "open") or len(argv) > 4:
                     print(help_text(command), file=sys.stderr)
@@ -832,8 +839,7 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
                     return 2
                 if argv[1:] == ["--fresh"] and (why := principal_wait.keep_chat(engine, engine.store.state_path("principal"))):
                     raise ToolError(f"The Principal stays open, as {why}. Where the person asks for a restart anyway, run `workshop lead --fresh --now`.")
-                chat = role_settings(cfg, "principal")
-                engine.tools.open_principal(engine.store.state_path("principal"), chat.get("mcp", []), chat.get("allow", []), chat.get("name", tools.PRINCIPAL_TAB), prefix if "work_items" in acts_of(cfg) else "", fresh="--fresh" in argv, remote_control=chat.get("remote_control", False))
+                open_principal(engine, cfg, prefix, fresh="--fresh" in argv)
             case _:
                 return added[command].run(engine, cfg, [*argv, "--json"] if as_json else argv, partial(waited, root)) or 0
         return 0

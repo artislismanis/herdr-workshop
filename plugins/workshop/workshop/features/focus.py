@@ -18,7 +18,7 @@ from ..backlog import github_repo, slug_of
 from ..basewatch import BASE_RED
 from ..boardview import change_of, moved_at
 from ..engine import Engine
-from ..engine_base import BESIDE, STOPS, VERDICTS, _sorts_findings, ci_state, delivers, pr_key
+from ..engine_base import BESIDE, STOPS, VERDICTS, _sorts_findings, ci_state, delivers, pr_key, same_pr
 from ..events import came_back
 from ..launch import being_prepared, prepare_source, running
 from ..merging import MERGING, saved_tick_merges
@@ -214,7 +214,7 @@ class Look:
                 yield url, name, health
 
     def on(self, url: str) -> list[Run]:
-        return [run for run in self.runs if run.pr == url]
+        return [run for run in self.runs if same_pr(run.pr, url)]
 
     def passed(self, url: str, name: str, head: str) -> float:
         """When the latest second AI review of the PR passed this very commit, else 0."""
@@ -270,7 +270,7 @@ def person_may_merge(look: Look, run: Run) -> bool:
     tick_merges = saved_tick_merges(look.engine.store, look.cfg, lambda file: if_written(look.engine.store.state_path(file)))
     if tick_merges.waits_for(run.pr, run, moved_at(look.events).get((run.repo, run.key), ""), look.now):
         return False
-    return run.with_you or any(pr["url"] == run.pr and pr["state"] in ("approved", "ready to merge") for pr in look.snapshot["prs"]["items"])
+    return run.with_you or any(same_pr(run.pr, pr["url"]) and pr["state"] in ("approved", "ready to merge") for pr in look.snapshot["prs"]["items"])
 
 
 def built_outside(look: Look, name: str, key: str) -> bool:

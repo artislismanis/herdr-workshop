@@ -391,10 +391,12 @@ def keep_sent(engine: "Engine", run: "Run", body: str) -> None:
 
 def keep_edit(engine: "Engine", pr: str, change: Callable[[str], str]) -> None:
     """Makes the same change to the saved copy as workshop made on GitHub. A copy that can't be used is left for the next round to report."""
+    from .engine_base import same_pr  # here, as engine_base imports this file
+
     for run in engine.store.all():
-        if run.pr == pr and not run.on_a_pr:
+        if same_pr(run.pr, pr) and not run.on_a_pr:
             try:
-                said = _last_sent(_sent_path(engine, run), pr)
+                said = _last_sent(_sent_path(engine, run), run.pr)
             except (OSError, ValueError):
                 continue
             keep_sent(engine, run, change(said))

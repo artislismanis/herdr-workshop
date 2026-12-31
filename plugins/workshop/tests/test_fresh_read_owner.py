@@ -8,6 +8,7 @@ from functools import partial
 
 from test_asks import CARD
 from test_fresh_read import Reading
+from test_who_is_told_of_a_wait import chat_wait
 from workshop import boardview, owners, quarantine, remind
 from workshop.features import asks, catch_up, focus
 
@@ -46,11 +47,13 @@ class Owner(Reading):
                 self.stopped()
                 self.assertEqual(self.listed(), dict.fromkeys(self.listed(), not chat))
 
-    def test_with_no_chat_the_stop_sends_one_notice_and_leaves_the_work_item(self):
-        for chat, wanted in ((True, 0), (False, 1)):
-            with self.subTest(chat=chat):
+    def test_only_a_principal_at_work_keeps_the_notice_from_you_and_the_work_item_stays(self):
+        for name, chat, waits, wanted in (("no chat", False, True, 1), ("an unused chat", True, False, 1), ("a chat at work", True, True, 0)):
+            with self.subTest(name):
                 self.setUp()
                 self.chat = chat
+                if waits:
+                    chat_wait(self.engine)
                 self.sent(3)
                 moves, said = list(self.source.moves), list(self.source.sent)
                 self.answer()
@@ -73,6 +76,7 @@ class Owner(Reading):
                 self.assertEqual(found.holds, ["repo/DE-1"])
 
     def test_a_chat_that_closes_or_opens_later_moves_it_at_the_next_tick(self):
+        chat_wait(self.engine)
         self.stopped()
         for chat in (False, True, False):
             with self.subTest(chat=chat):

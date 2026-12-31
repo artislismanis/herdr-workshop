@@ -975,14 +975,19 @@ class Engine(Steps, Rules, Interventions, AfterMerge, Keeping, Planning, Reviews
 
         release_steps.opens(self, run)
         from . import owners  # here, as that file loads this one
+        from .features import principal_wait
 
-        theirs = owners.principals_now(self, run)  # `workshop wait` tells them, so no notice goes to your desktop: features/principal_wait.md
+        theirs = owners.principals_now(self, run)
+        heard = theirs and principal_wait.at_work(self)  # its `workshop wait` tells it, so no notice goes to your desktop: features/principal_wait.md
         if theirs and run.for_principal:
-            self._post(run, f"Workshop is waiting: {reason} The Principal can settle this, with a proof for each step.")
+            text = f"Workshop is waiting: {reason} The Principal can settle this, with a proof for each step."
+            if not heard:
+                self._notify(run, "needs you", text)
+            self._post(run, text)
             return
         asks = [item["Ask"] for item in decisions(reason)[1] if "Ask" in item]  # the brief is for the card, and the work item keeps the record
         text = spoken(run.said_outside) or ("Workshop needs a decision: " + " ".join(asks) if asks else f"Workshop is waiting: {reason}")
-        self._post(run, self._for_builder(run, text)) if theirs else self._tell(run, text)
+        self._post(run, self._for_builder(run, text)) if heard else self._tell(run, text)
 
     def ask_again(self, run: Run, brief: str, code: str, word: str = "") -> None:
         """A question workshop puts itself, such as after a refused merge. It waits as an agent's does, and the agent isn't resumed."""

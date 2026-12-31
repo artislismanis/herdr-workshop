@@ -31,6 +31,7 @@ from .profiles import can_prepare, preparing, stand_in, table
 from .pipeline import RISKS, SIZES, EFFORT, PipelineError, blocks, config_path, folders, keeps_skills, load, prose_skill, pipeline_source, prompt_dirs, prompts_of, shipped, shipped_steps, standards, workflow_choices, workflow_files
 from .quarantine import label_for, standing
 from .publishers import publishers, warnings as publisher_warnings
+from .review import html_comments
 from .schedule import TIMER
 from .scoring import scorers
 from .shell import GITHUB_HOST, HALT, ToolError, bounded, dns_failure, halt, herdr_run, herdr_socket, hosts, jira_host, on_screen, own_group, run, run_json, unresolved
@@ -50,7 +51,9 @@ CHOSEN_BY_CLAUDE = ("best", "default", "opusplan")  # names that don't say which
 NOTICE_WAIT = 60  # seconds for a background command's notice, which comes after the agent first goes quiet
 # The background command is there so the transcript holds the fields that say work is still running.
 LAUNCH_PROMPT = "Run `sleep 10` with the Bash tool, with run_in_background set to true. Don't wait for it or check on it: end your turn. When you're told it has finished, reply with the single word ready."
-NOT_PROBED = "stopping a task, background agents and a notice taken up mid-turn aren't checked"
+NOT_PROBED = "stopping a task, background agents and a notice taken up mid-turn"
+UNSEEN = "parts of a transcript that the test agent had no chance to write"
+BYPASS = "who may bypass a branch ruleset"
 PROBE_TURN = 180  # seconds a probe's no-op turn may take
 REPOS_AT_ONCE = 4  # more, and GitHub may slow or refuse the calls
 WAKE_SECONDS = 0.1  # a Ctrl-C the kernel hands a worker is acted on only when the main thread wakes
@@ -69,6 +72,7 @@ class Result:
     note: str = ""  # what to know when it didn't
     skipped: bool = False  # not run, so it neither passed nor failed
     need: str = ""  # REQUIRED or OPTIONAL, for a tool or a part of the install
+    untested: tuple[str, ...] = ()  # what no check could try, said once after all the results
 
 
 class _Said(list[Result]):
@@ -232,8 +236,7 @@ def launch_test(repo: Path, name: str, base: str, token: str = "", read: str = "
             return Result(title, False, f"agent is blocked: {Tools().screen(pane)}")
         if missing:
             return Result(title, False, f"its transcript lacks what workshop reads, so a step could look finished early or cost nothing: {', '.join(missing)}")
-        skipped = f"the launched agent never had the chance to show these, so they weren't checked: {', '.join(unseen)}. " if unseen else ""
-        return Result(title, True, note=f"{skipped}{NOT_PROBED}")
+        return Result(title, True, untested=(NOT_PROBED, UNSEEN) if unseen else (NOT_PROBED,))
     except (ToolError, OSError, ValueError) as stop:
         return Result(title, False, f"{stop} {Tools().screen(pane)}".strip())
     finally:
@@ -399,7 +402,10 @@ def prose_skill_check(name: str, config: Path | None = None) -> Result:
 def workflow(name: str, path: Path) -> Result:
     """Which workflow.md files the repo's agents get, the shared one first, so a file in the wrong folder shows by its absence."""
     files = workflow_files(path, name)
-    return Result(f"{name} workflow", True, note=", ".join(map(str, files)) if files else "workshop's own")
+    note = ", ".join(map(str, files)) if files else "workshop's own"
+    if unclosed := [str(file) for file in files if html_comments(file.read_text(encoding="utf-8", errors="replace")).open]:
+        note = f"warning: a `<!--` in {', '.join(unclosed)} has no `-->`, so the text after it still counts. Close it or take it out. Agents get {note}"
+    return Result(f"{name} workflow", True, note=note)
 
 
 def standards_in_use(name: str, path: Path, base: str) -> Result:
@@ -521,7 +527,7 @@ def models(loaded: list[dict[str, Any]], launch: bool, token: str = "") -> Itera
     yield from (Result(f"advisor {where}", True, note=f"warning: advisor is {advisor}{' in ' if repos else ''}{', '.join(repos)}. Claude Code turns the advisor off on 5 January 2027, so take the setting out") for (where, advisor), repos in advised.items())
     yield from (Result(f"trial {where}", True, note="warning: the model and effort of the trial are the step's own, so both arms run alike and the trial measures nothing") for where in same)
     if not launch:
-        yield Result("models", True, note="not probed under --no-launch")
+        yield Result("models", True, note="not probed under --no-launch", skipped=True)
         return
     yield from (probe(model, list(steps), token) for model, steps in named.items())
 
@@ -773,7 +779,7 @@ def base_protected(name: str, found: str, base: str, rules: subprocess.Completed
     except (ValueError, TypeError, KeyError):
         kinds = set()
     if {"pull_request", "non_fast_forward"} <= kinds:
-        return Result(title, True, note="a ruleset covers it. Its bypass actors aren't checked, so give it none")
+        return Result(title, True, note="a ruleset covers it", untested=(BYPASS,))
     classic = _call(["gh", "api", f"repos/{found}/branches/{branch}/protection"])
     if classic.returncode == 0:
         try:
@@ -897,7 +903,7 @@ LEAD_UNCHECKED = "merge, mark ready, branch update, rerun, filed work item, push
 
 
 def lead_token_checks(name: str, path: Path, token: str) -> Iterator[Result]:
-    """What the Principal token does in a repo, by reads and a dry-run push. The actions with no call that can't act are named, not tried."""
+    """What the Principal token does in a repo, by reads and a dry-run push. The actions with no call that can't act are listed as untested."""
     found = github_repo(path)
     if not found:
         yield Result(f"{name} Principal token reads", False, f"{path} has no origin to check the Principal token against")
@@ -905,8 +911,7 @@ def lead_token_checks(name: str, path: Path, token: str) -> Iterator[Result]:
     yield token_reads(name, found, token, "Principal ")
     yield git_uses_token(name, path, token, "Principal ")
     push = _call(["git", "push", "--dry-run", "--no-verify", "origin", f"HEAD:refs/heads/{PROBE_BRANCH}"], path, token)
-    yield Result(f"{name} Principal token pushes", push.returncode == 0, "" if push.returncode == 0 else f"the Principal token can't push to {found}: {_said(push)}")
-    yield Result(f"{name} Principal token unchecked", True, note=f"not checked, as no call is safe: {LEAD_UNCHECKED}")
+    yield Result(f"{name} Principal token pushes", push.returncode == 0, "" if push.returncode == 0 else f"the Principal token can't push to {found}: {_said(push)}", untested=(f"these uses of the Principal token: {LEAD_UNCHECKED}",))
 
 
 def lead_login(token: str) -> Result:

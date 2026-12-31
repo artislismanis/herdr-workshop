@@ -144,7 +144,9 @@ def _named(store: Store, words: list[str], usage: str, event: Mapping[str, Any])
 
 def _find(store: Store, ref: str) -> Run | None:
     if ref.startswith("http"):
-        runs = [run for run in store.all() if run.pr == ref.rstrip("/")]
+        from ..engine_base import same_pr  # here, as only a stopped call needs it
+
+        runs = [run for run in store.all() if same_pr(run.pr, ref.rstrip("/"))]
         return next((run for run in runs if not (run.on_a_pr or run.solo or run.independent)), runs[0] if runs else None)
     repo, _, key = ref.rpartition("/")
     return store.load(repo, key) if repo else store.find(key)
