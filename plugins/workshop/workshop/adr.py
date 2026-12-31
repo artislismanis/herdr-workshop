@@ -29,6 +29,7 @@ PATHS = ("x-workshop-paths", "x-repo-docs-paths")
 FRONT = re.compile(r"\A[\ufeff\s]*---[ \t]*\n(?:(.*?)^---[ \t]*$)?", re.MULTILINE | re.DOTALL)  # no group where it never closes
 KEY = re.compile(r"""(["']?)([^\s"'#\[\]{},:-][^"'#:]*?)\1\s*:(?=\s|$)(.*)""")
 QUOTED = r"""(?<![^\s,\[])(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*')"""
+BLOCK_ITEM = re.compile(r"^([ \t]*)-(?=\s)(?:[ \t\n]|#[^\n]*\n)*([|>][-+\d]*(?:[ \t]+#[^\n]*)?[ \t]*\n(?:[ \t]*\n)*(\1[ \t]+)(?=\S)[^\n]*(?:\n(?:\3[^\n]*|[ \t]*(?=\n|\Z)))*)", re.MULTILINE)
 GLOSSARY_TOP = """---
 type: Glossary
 title: "Glossary"
@@ -241,7 +242,7 @@ def _bare(raw: str, in_list: bool = False) -> str:
 
 def _scalar(raw: str) -> str:
     """One YAML string, or a ValueError where it isn't one."""
-    if block := re.match(r"\s*([|>])[-+\d]*[ \t]*\n(.*)", raw, re.DOTALL):
+    if block := re.match(r"\s*([|>])[-+\d]*(?:[ \t]+#[^\n]*)?[ \t]*\n(.*)", raw, re.DOTALL):
         first = re.search(r"^[ \t]*(?=\S)", block[2], re.MULTILINE)
         lines = re.sub(rf"^[ \t]{{0,{len(first[0]) if first else 0}}}", "", block[2], flags=re.MULTILINE).split("\n")
         return ("\n".join(lines) if block[1] == "|" else " ".join(line for line in lines if line.strip())).strip()
@@ -258,7 +259,7 @@ def _scalar(raw: str) -> str:
 
 def _list(raw: str) -> list[str]:
     """A YAML list of strings, on one line or with a line for each, or a ValueError where it isn't one."""
-    text = _bare(raw)
+    text = _bare(BLOCK_ITEM.sub(lambda item: f"{item[1]}- {_quoted(_scalar(item[2]))}", raw))
     if text.startswith("["):
         text = _bare(raw, in_list=True)
     if text in ("", "~", "null"):
