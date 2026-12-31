@@ -451,6 +451,8 @@ def used_goes(engine: Engine) -> list[dict[str, Any]]:
 
 def says_no(now: Now, text: str, click: dict[str, Any]) -> bool:
     """Whether a message takes this go back: typed_go.md, "Taking a go back". One that picks the same option doesn't, such as `#12 do not split it`."""
+    if hide(text) == click.get("text"):
+        return False
     message = read(text)
     if not message.lost and any(one.act == "option" and asks.plain(one.words) == asks.plain(click["words"]) and its_go(now, one, click) for one in message.goes):
         return False

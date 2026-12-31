@@ -169,6 +169,30 @@ class NoAfterAGo(base.Decisions):
             self.type(text)
             self.assertEqual(self.counting(), ["r/1"])
 
+    def test_each_form_of_a_go_with_a_no_in_its_own_text_counts_each_time_it_is_typed(self):
+        card = "Ask: Which?\nWhy now: Two fit.\nOption 1: Split it\nOption 2: Do not split it\nRecommendation: 1, it fits.\n"
+        for form in ("send back {}: do not split it", "{} send back: do not split it", "ok, {} send back: not now, wait", "{} do not split it", "queue #7\nsend back {}: do not split it", "approve #2\nsend back {}: stop, undo it"):
+            for item in ("#1", "r/1", "{n}"):
+                with self.subTest(form=form, item=item):
+                    self.forget()
+                    for _ in range(2):
+                        self.source.held = ["size-s", "risk-high"]
+                        self.gate("2")
+                        self.plan_asks(card)
+                        self.source.held = ["size-s", "risk-high"]
+                        said = self.type(form.format(item.format(n=self.number("1"))))
+                        self.assertIn("is saved", said)
+                        for line in said.splitlines():
+                            code, _, err = self.run_main(*self.line(line))
+                            self.assertEqual(code, 0, err)
+
+    def test_the_same_words_from_a_machine_leave_a_go_with_a_no_in_its_own_text(self):
+        self.plan_asks()
+        text = "#1 send back: do not split it"
+        self.type(text)
+        self.says(text, user(text, None) | SYSTEM)
+        self.assertEqual(self.counting(), ["r/1"])
+
     def test_a_no_that_reads_as_an_option_of_the_gate_gets_no_reply(self):
         self.begin()
         self.type("approve #1")

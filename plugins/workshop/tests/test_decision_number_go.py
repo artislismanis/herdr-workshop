@@ -489,6 +489,14 @@ class Merges(base.Whole, Decisions):
         code, out, err = self.run_main("merge", URL)
         self.assertEqual((code, self.hub.merged), (0, [URL]), out + err)
 
+    def test_a_no_in_a_change_typed_beside_a_merge_ends_neither_go(self):
+        self.gate()
+        said = self.type("merge #9\nsend back #1: do not split it").splitlines()
+        for line in map(self.line, said):
+            code, out, err = self.run_main(*line)
+            self.assertEqual(code, 0, out + err)
+        self.assertEqual((len(said), self.hub.merged), (2, [URL]))
+
     def test_a_no_by_number_ends_a_merge_go_though_the_command_repairs_the_list(self):
         self.type("merge #9")
         self.type("no 42")

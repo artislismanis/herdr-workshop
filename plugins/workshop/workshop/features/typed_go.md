@@ -80,6 +80,7 @@ The hook ends no go and gives no reply to a no. A go ended by mistake costs you 
 
 - `no 42` ends a go given as `approve #12` too, where both are the same gate. It works after the decision got a new number.
 - Words in a marked paste don't count. Nor do words in the change after `send back`, in a link or in a name such as `my-app/no-cache`.
+- The message that gave a go never ends that go, as in `#12 send back: do not split it`. With the number of a decision first, as in `42 send back: do not split it`, it ends every other unused go.
 - An option of a gate can hold such a word, as in `#12 do not split it`. That still picks the option, where the message holds that option alone. `42 do not split it` picks it too, and ends every other unused go.
 - A go that was used already stays used. For a merge that waits, see [a merge you type](#a-merge-you-type).
 - A new go after a no counts once workshop saves it, in the same turn too. Until then the old go stays ended, even if you type the same words.
