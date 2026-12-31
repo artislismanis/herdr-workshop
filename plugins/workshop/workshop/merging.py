@@ -355,8 +355,7 @@ def attempt(engine: Engine, cfg: dict[str, Any], url: str, sha: str, run: str, t
     if sha and not names(sha, head) and not (pending and names(sha, pending["approved"])):
         raise head_moved(engine, repo, url, sha, head)
     heads = (tick or {}) | {url: head}
-    pr, usual = engine.tools.pr_state(url), cfg["repos"][repo].get("base", "main")
-    carried = after_update(engine, cfg, repo, url, head, pr, run or (held or {}).get("run", ""), bound) if own and not pending else {}
+    carried = after_update(engine, cfg, repo, url, head, run or (held or {}).get("run", ""), bound) if own and not pending else {}
     pending = carried or pending
     if pending and own:
         pending = pending | {"no_go": True}  # however the merge began: features/typed_go.md, "A merge you type"
@@ -366,6 +365,7 @@ def attempt(engine: Engine, cfg: dict[str, Any], url: str, sha: str, run: str, t
     checked = (pending.get("fixed") or pending["approved"]) if pending else ""  # a clean update keeps the check of this one
     if alone(engine, pending) and (why := second_check.refusal(engine, cfg, repo, url, head, checked)):
         raise ToolError(why)
+    pr, usual = engine.tools.pr_state(url), cfg["repos"][repo].get("base", "main")
     if pending and (engine.person and not bound or own and engine.typed != pending.get("typed")):
         pending = take_over(engine, url, pending, head, bound or target_of(engine, url, pr["baseRefName"], usual), seen=not sha or names(sha, head))
     go = {} if tick else pending or {"target": bound or target_of(engine, url, pr["baseRefName"], usual)}
@@ -531,14 +531,14 @@ def attempt(engine: Engine, cfg: dict[str, Any], url: str, sha: str, run: str, t
     return f"Merged {url}" + (" with admin override." if admin else ".") + (f" Still going, and not required: {', '.join(going)}." if going else "")
 
 
-def after_update(engine: Engine, cfg: dict[str, Any], repo: str, url: str, head: str, pr: dict[str, Any], run: str, bound: dict[str, Any] | None) -> dict[str, Any]:
+def after_update(engine: Engine, cfg: dict[str, Any], repo: str, url: str, head: str, run: str, bound: dict[str, Any] | None) -> dict[str, Any]:
     """The merge to save for a typed go where head only adds updates by workshop to the commit last checked, or else to that of the go. Nothing where both count for head: features/typed_go.md, "An update from the base after you type a merge"."""
     from .features import second_check
 
     was = next((one for one in (second_check.checked_head(engine, cfg, repo, url, head), engine.typed[pr_key(url)]["head"]) if one and one != head and same_code(engine, cfg, repo, url, one, head)), "")
     if not was:
         return {}
-    before, taken = engine.tools.parents(url, head)
+    pr, (before, taken) = engine.tools.pr_state(url), engine.tools.parents(url, head)
     target = bound or target_of(engine, url, pr["baseRefName"], cfg["repos"][repo].get("base", "main"))
     return {"approved": was, "from": before, "base": taken, "branch": pr["baseRefName"], "checks": [c["name"] for c in engine.tools.commit_checks(owner_repo(url), was)], "since": engine.clock(), "rounds": 1, "run": run, "target": target, "must_check": True} | ({"draft": True} if pr["isDraft"] else {}) | go_of(engine, None)
 
