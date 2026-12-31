@@ -197,6 +197,42 @@ def old_index(files, changed=None):
     return lines
 
 
+class LeftEdgeComment(unittest.TestCase):
+    def test_it_is_in_no_field(self):
+        pick = random.Random(1447)
+        front = ["title: |-", "title: >", "description: |", "status: >-", "status: deprecated", "x-workshop-paths:", "x-workshop-paths: [src/,", "  - src/", "  text", "  # indented", "- docs/", "]", "", 'title: "a', 'b"', "other: |"]
+        for _ in range(2000):
+            lines = pick.choices(front, k=pick.randint(0, 8))
+            for _ in range(pick.randint(1, 3)):
+                lines.insert(pick.randint(0, len(lines)), pick.choice(("# zz", "#zz", "# zz: 1", "#  - zz", '# zz"', "# zz |")))
+            text = "---\n" + "\n".join(lines) + "\n---\n\nContext: x.\n"
+            read = adr.read(text)
+            with self.subTest(text=text):
+                self.assertNotIn("zz", " ".join([read["title"], read["description"], read["status"], *read["paths"]]))
+
+    def test_it_ends_a_block_in_a_page_with_no_title(self):
+        for key in ("description", "status"):
+            for head in ("|", ">"):
+                read = adr.read(f"---\n{key}: {head}\n  kept\n# zz\n\n  # more\n---\n\nContext: x.\n")
+                with self.subTest(key=key, head=head):
+                    self.assertEqual((read[key], read["title"], read["unread"]), ("kept", "", False))
+
+    def test_indented_text_after_it_does_not_join_a_block(self):
+        for head in ("|", ">"):
+            read = adr.read(f"---\nstatus: {head}\n  deprecated\n# zz\n  more\n---\n")
+            with self.subTest(head=head):
+                self.assertEqual((read["status"], read["unread"]), ("deprecated", True))
+
+    def test_a_list_keeps_the_items_on_both_sides_of_it(self):
+        for paths in ("\n  - a\n# zz\n  - b", "\n- a\n# zz\n- b", " [a,\n# zz\n  b]"):
+            read = adr.read(f"---\nx-workshop-paths:{paths}\n---\n")
+            with self.subTest(paths=paths):
+                self.assertEqual((read["paths"], read["unread"]), (["a", "b"], False))
+
+    def test_an_old_format_adr_takes_its_title_from_the_body(self):
+        self.assertEqual(adr.read("---\n# zz\nstatus: accepted\n---\n\n# The title\n")["title"], "The title")
+
+
 class OldFormat(unittest.TestCase):
     def test_an_old_format_adr_gives_the_same_line_as_before(self):
         pick = random.Random(619)
