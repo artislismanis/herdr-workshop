@@ -1,12 +1,13 @@
 """The proof step: holds the builder to its acceptance criteria table, runs a bug's regression test at the base and with the change, runs any hidden acceptance tests with the change, and gives the reviewer the evidence without the builder's verdicts."""
 
+import json
 import re
 from collections import Counter, deque
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from . import hidden
+from . import hidden, hidden_runs
 from .engine_base import CHANGED, STEP_TIMEOUT, STOPS, Stop
 from .pipeline import REPO_PAIRS, REPO_STANDARDS
 from .proof import criteria, earlier_fix, earlier_fix_problems, regression, resolved, proof_problems, weakened, weakenings, from_another
@@ -15,6 +16,7 @@ from .review import section, with_needs_you
 from .said import said_by
 from .shell import Offline
 from .store import Run
+from .tools import KILL_GRACE
 
 EVIDENCE = "evidence.md"  # what the reviewer judges from: never the builder's own pass or fail
 DISPUTED = "disputed.md"  # what a re-review weighs of the builder's report, without the rest of it
@@ -95,6 +97,12 @@ class Proof:
 
     def _take_out_hidden(self, run: Run) -> list[str]:
         """Takes the hidden tests out of the worktree, and puts back a committed file at one of their paths. Returns the paths it left because an agent edited them."""
+        if run.phase.startswith(hidden.PHASE):
+            if run.phase == hidden.PHASE:
+                self._note_red(run)  # no tick runs between two tests, and a pass at this stop takes them
+            if run.command_pid:  # or a drop or a restart would leave it to start the next test
+                self.tools.stop_command(run.command_pid, started=run.command_started)
+                run.set_command()
         if not run.hidden_laid or not run.worktree or not Path(run.worktree).is_dir():
             return []
         left = self.tools.unlay(Path(run.worktree), self.store.files(run) / hidden.FOLDER / hidden.TREE, run.hidden_laid)
@@ -126,7 +134,7 @@ class Proof:
                 self._proof_done(run, step, problems)
                 return
             run.proof_tree = self.tools.proof_snapshot(work)
-            self._run_test(run, step, "hidden-0", self._hidden_tests(run)[0]["test"])
+            self._run_hidden(run, step)
             self.store.event(run, "step", step=step["id"], state="running")
             return
         if not run.commands.get("test"):  # before anything is asked of the builder or git
@@ -204,10 +212,16 @@ class Proof:
         key = self._line_key(run, entry)
         return next((line for line in run.passed_lines if line["key"] == key), None)
 
-    def _note_red(self, run: Run, entry: dict[str, Any]) -> None:
-        """Kept as each test ends, so a proof that stops partway still has it for your pass."""
-        if not self._passed(run, entry):
-            run.hidden_red.append({"key": self._line_key(run, entry), "line": self._line_text(run, entry["line"]), "name": self._done_line(run, entry["line"])})
+    def _hidden_result(self, run: Run, at: int) -> str:
+        return _exit_result(self.store.record(run, f"{hidden.PHASE}-{at}.exit"))
+
+    def _note_red(self, run: Run, but: int | None = None) -> None:
+        """So a proof that stops partway still has them for your pass. Read off the exit code files each time, so a tick that died partway lists none twice. `but` is a test whose result can't be trusted."""
+        run.hidden_red = [
+            {"key": self._line_key(run, entry), "line": self._line_text(run, entry["line"]), "name": self._done_line(run, entry["line"])}
+            for at, entry in enumerate(self._hidden_tests(run))
+            if at != but and self._hidden_result(run, at) not in ("", "0") and not self._passed(run, entry)
+        ]
 
     def _unwaved(self, run: Run, found: list[tuple[str, str]]) -> list[str]:
         """The problems among these weakenings, less the lines you passed. The lines are kept, as a pass lets them by."""
@@ -271,9 +285,28 @@ class Proof:
         """In seconds, for each run."""
         return (step.get("minutes") or self.qa_minutes_for(run) or STEP_TIMEOUT / 60) * 60
 
+    def _run_hidden(self, run: Run, step: dict[str, Any]) -> None:
+        """Starts one command that runs every hidden test, so they wait for cores once: hidden_runs.py."""
+        files, tests = self.store.files(run), self._hidden_tests(run)
+        log, finished = hidden.command_file(files, hidden.PHASE, "log"), self.store.record(run, f"{hidden.PHASE}.exit")
+        log.parent.mkdir(exist_ok=True)
+        started, spec = log.with_suffix(".line"), log.with_suffix(".json")
+        for stale in (*finished.parent.glob(f"{hidden.PHASE}*.exit"), *log.parent.glob(f"{hidden.PHASE}*.log"), log.with_suffix(".cores")):
+            stale.unlink(missing_ok=True)
+        run.hidden_red = []
+        started.write_text("", encoding="utf-8")  # empty while it waits for its cores, and the time limit with it
+        limit = self._proof_limit(run, step)
+        listed = [{"test": entry["test"], "log": str(log.with_name(f"{hidden.PHASE}-{at}.log")), "exit": str(self.store.record(run, f"{hidden.PHASE}-{at}.exit"))} for at, entry in enumerate(tests)]
+        spec.write_text(json.dumps({"tree": run.proof_tree, "limit": limit, "line": str(started), "tests": listed}), encoding="utf-8")
+        # Past the limit of one test by what its runner takes to end it, so the tick only stops a runner that hangs.
+        run.set_command(*self.tools.start_command(run.commands["test"], Path(run.worktree), log, finished, "workshop advance", limit=limit + 2 * KILL_GRACE, env={"PYTHONDONTWRITEBYTECODE": "1"}, line=started, full=False, runner=hidden_runs.launch(spec)))
+        run.phase, run.started_at = hidden.PHASE, self.clock()
+        self.save(run)
+
     def _test_ended(self, run: Run, step: dict[str, Any]) -> str:
-        """The exit code, or `timeout`, of the test now running, with the change's files back and unchanged. Empty while it runs."""
+        """The exit code, or `timeout`, of the command now running, with the change's files back and unchanged. Empty while it runs. For the one that runs every hidden test it's `0` once each has its own."""
         side = run.phase.removeprefix("proof-")
+        every = run.phase == hidden.PHASE
         finished = self.store.record(run, f"{run.phase}.exit")
         work = Path(run.worktree)
         # Asked before the file is read, as the command can end in between.
@@ -281,17 +314,30 @@ class Proof:
         result = _exit_result(finished)
         hung = False
         if not result and alive:
-            since = self._line_taken(run, hidden.command_file(self.store.files(run), run.phase, "log"))
-            if since is None or self.clock() - since <= self._proof_limit(run, step):
+            log = hidden.command_file(self.store.files(run), run.phase, "log")
+            since = self._line_taken(run, log)
+            limit = json.loads(log.with_suffix(".json").read_text(encoding="utf-8"))["limit"] + 2 * KILL_GRACE if every else self._proof_limit(run, step)
+            if since is None or self.clock() - since <= limit:
+                if every:
+                    self._note_red(run)
                 return ""
             ended = finished.exists()  # looked at before the stop, which can leave a code of its own
             self.tools.stop_command(run.command_pid, started=run.command_started)
             hung = ended  # with no code in its file, it ran past its limit rather than died
-            if not ended:
+            if not ended and not every:  # each hidden test has its own limit, so here it's their runner that hung
                 finished.write_text("timeout\n", encoding="utf-8")
                 result = "timeout"
         run.set_command()
         run.phase = ""
+        culprit, waiting = 0, False
+        if every:
+            self._note_red(run)
+            tests = len(self._hidden_tests(run))
+            ran = sum(bool(self._hidden_result(run, at)) for at in range(tests))
+            # A runner that finished, or saw the files change, was past its last result. Any other died in the next test.
+            after = result in ("0", str(hidden_runs.CHANGED_FILES))
+            culprit, waiting = max(ran - 1, 0) if after else min(ran, tests - 1), after and not ran
+            side, result = f"hidden-{culprit}", "0" if result == "0" else ""
         # Looked for before the restore writes over them. The raise below restores, as every stop here does.
         edited = self.tools.kept_edits(work, run.proof_base, run.proof_tree) if run.proof_laid else []
         lost = ""
@@ -312,9 +358,12 @@ class Proof:
                 raise
             raise Stop(f"{died} Workshop couldn't check whether it {CHANGED}: {failed}", "changed", word="proof-changed-files") from failed
         if now != run.proof_tree:
+            if every:
+                self._note_red(run, but=None if waiting else culprit)
             touched = ", ".join(self.tools.touched(work, run.proof_tree, now))
+            who = "wait for cores" if waiting else f"{side} run"
             raise Stop(
-                f"The proof's {side} run {CHANGED}: {touched}. The files before it are tree {run.proof_tree}, and now {now}. "
+                f"The proof's {who} {CHANGED}: {touched}. The files before it are tree {run.proof_tree}, and now {now}. "
                 f"`git diff {run.proof_tree} {now}` shows the changes, `git show {run.proof_tree}:<path> > <path>` restores a file, and delete one that's new.", "changed", word="proof-changed-files"
             )
         if not result:
@@ -323,25 +372,21 @@ class Proof:
 
     def _proof_ran(self, run: Run, step: dict[str, Any]) -> None:
         side = run.phase.removeprefix("proof-")
-        if not (result := self._test_ended(run, step)):
+        if not self._test_ended(run, step):
             return
-        if side.startswith("hidden-") and result != "0":
-            self._note_red(run, self._hidden_tests(run)[int(side.removeprefix("hidden-"))])
         if side == "base":
             self._run_test(run, step, "head", run.proof_test)
-            return
-        following = 0 if side == "head" else int(side.removeprefix("hidden-")) + 1
-        if following < len(tests := self._hidden_tests(run)):
-            self._run_test(run, step, f"hidden-{following}", tests[following]["test"])
-            return
-        self._finish_proof(run, step)
+        elif side != "hidden" and self._hidden_tests(run):  # `head`, or one hidden test that an earlier workshop started alone
+            self._run_hidden(run, step)
+        else:
+            self._finish_proof(run, step)
 
     def _hidden_failures(self, run: Run) -> tuple[dict[int, str], list[tuple[str, str]]]:
         """A problem for each hidden test that didn't pass, by its place among the tests, and apart from those, who passed the line and the problem for each one passed by hand. Never its code or its output, as the builder reads this."""
         problems: dict[int, str] = {}
         passed: list[tuple[str, str]] = []
         for at, entry in enumerate(self._hidden_tests(run)):
-            result = _exit_result(self.store.record(run, f"proof-hidden-{at}.exit"))
+            result = self._hidden_result(run, at)
             if not result:
                 raise Stop("A hidden test's run no longer has a readable exit code. Retry to run it again.", "broken", word="proof-lost")
             if result != "0":
@@ -363,9 +408,9 @@ class Proof:
         green = [
             {"key": self._line_key(run, entry), "line": self._line_text(run, entry["line"])}
             for at, entry in enumerate(self._hidden_tests(run))
-            if _exit_result(self.store.record(run, f"proof-hidden-{at}.exit")) == "0"
+            if self._hidden_result(run, at) == "0"
         ]
-        said = self._cores_said(run, [f"proof-hidden-{at}" for at in range(len(self._hidden_tests(run)))])
+        said = self._cores_said(run, [hidden.PHASE])
         waited = [f"Hidden tests: {said}"] if said else []
         if not run.bug:
             failed, waved = self._hidden_failures(run)
