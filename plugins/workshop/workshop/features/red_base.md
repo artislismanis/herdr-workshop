@@ -54,7 +54,9 @@ Each tick looks for a green base, where the required checks pass. With none requ
 - A newer commit on a red base can pass one of the failed tests. That ends the wait, and going back counts as a round. So can a cancelled check, where no other check there fails that test.
 - The wait has no time limit. `workshop drop` ends the run.
 
-A pass of a review [holds over the merge of a green base](early_update.md#what-still-holds). A `safe` second check holds too. Neither reads again for what the base alone changed.
+Some runs get [the base before a push](early_update.md). In those, a pass of a review holds over the merge of the green base. A `safe` second check holds too.
+
+In any other run, that merge makes the reviews start again. That goes for [the runs with no update](early_update.md#runs-with-no-update). It also goes for a repo with no rule that a branch must be up to date. A failed read of that rule counts as no rule, and workshop logs `check_failed`.
 
 Workshop reads the PR again once the wait ends. A push by someone else stops the run then. Where the base is green, a closed PR stops it too.
 

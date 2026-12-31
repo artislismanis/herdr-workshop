@@ -12,7 +12,7 @@ This is for a run that builds a work item. GitHub must ask for an up-to-date bra
 
 GitHub asks with a rule in a ruleset, or by calling the open PR `BEHIND`. Classic protection hides its rule, so there `BEHIND` alone counts. The first push under classic protection has no PR yet, so it leaves the base out.
 
-A [wait for a red base](red_base.md) is apart from this. Its green base comes in with or without the rule, whatever the list below says.
+A [wait for a red base](red_base.md) is apart from this. Its green base comes in with or without the rule. [How it ends](red_base.md#how-it-ends) says when the reviews start again.
 
 ## Runs with no update
 
@@ -32,7 +32,7 @@ The base can get a new commit after workshop reads it. Workshop then updates the
 
 ## What still holds
 
-A pass of `ai-review` or `security` holds over a merge of the base by workshop. A `safe` second check holds too. Any other new commit needs its own review and second check.
+A pass of `ai-review` or `security` holds over a recorded merge of the base. A `safe` second check holds too. Any other new commit needs its own review and second check.
 
 A later review round reads no line that came from the base alone. Where git can't add it to what a review saw, those lines count too.
 

@@ -267,12 +267,28 @@ def _go_on(engine: Engine, run: Run, work: Path, tip: str, health: dict[str, Any
             run.end_base_wait()
             return
         try:
-            early_update.merge(engine, run, work, tip, "ci")
+            _take_in(engine, run, work, tip)
         except Conflict:
             engine._clashes(run, work, engine.clock())
             return
     run.end_base_wait()
     run.phase = ""  # the start of `ci` pushes it, or waits for your go
+
+
+def _take_in(engine: Engine, run: Run, work: Path, tip: str) -> None:
+    """Merges the green base in, as workshop's own update only where a push would get one. The reviews read any other merge again."""
+    early_update.settle(engine, run, work, "ci")  # a note of a merge that a dead tick never made would put this one on record
+    try:
+        own = early_update.wanted(engine, run, work, "ci")
+    except Limited:
+        raise
+    except STOPS as failed:
+        own = False
+        engine.store.event(run, "check_failed", reason=f"reading whether {run.base} asks for an up-to-date branch: {failed}")
+    if own:
+        early_update.merge(engine, run, work, tip, "ci")
+    else:
+        engine.tools.merge_in(work, tip)
 
 
 def _rerun(engine: Engine, run: Run, work: Path, checks: list[dict[str, str]]) -> None:

@@ -19,12 +19,8 @@ EVENTS = {
 def before_push(engine: Engine, run: Run, work: Path, at: str) -> None:
     """Merges the newest base into the branch about to be pushed, where the base asks for an up-to-date one. `at` is `open-pr` or `ci`."""
     settle(engine, run, work, at)  # first, as a dead tick can have left one
-    if run.on_a_pr or run.preparing or run.sweeping or run.analysing or run.hold_reason or run.on_hold or at == "ci" and run.base_tip:
-        return
-    if run.pr and (theirs(engine, run, run.pr) or not engine.tools.unpushed(work, run.branch)):
-        return
     try:
-        if not _asked(run, work) or engine._stacked(run) or not run.pr and theirs(engine, run, engine.tools.find_pr(work, run.branch)):
+        if run.pr and not engine.tools.unpushed(work, run.branch) or not wanted(engine, run, work, at):
             return
         tip = engine.tools.tip(work, run.base)
     except Limited:
@@ -40,6 +36,15 @@ def before_push(engine: Engine, run: Run, work: Path, at: str) -> None:
         merge(engine, run, work, tip, at)
     except Conflict as failed:
         engine.store.event(run, "check_failed", reason=f"merging {run.base} before the push: {failed}")
+
+
+def wanted(engine: Engine, run: Run, work: Path, at: str) -> bool:
+    """Whether a merge of the base at this step is workshop's own update. Any other merge goes unrecorded, so the reviews read it."""
+    if run.on_a_pr or run.preparing or run.sweeping or run.analysing or run.hold_reason or run.on_hold or at == "ci" and run.base_tip:
+        return False
+    if run.pr and theirs(engine, run, run.pr) or not _asked(run, work) or engine._stacked(run):
+        return False
+    return bool(run.pr) or not theirs(engine, run, engine.tools.find_pr(work, run.branch))
 
 
 def theirs(engine: Engine, run: Run, pr: str) -> bool:

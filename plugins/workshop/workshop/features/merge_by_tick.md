@@ -21,7 +21,7 @@ The tick checks all of this before the PR leaves draft. It checks all of it agai
 
 Last, the tick reads the events and the comments of the PR on GitHub. It waits where it can't read them. It reads the comments only in a repo with `watch` on.
 
-A review stays good where the tick's waiting merge brings in the base cleanly. It also holds over a [merge of the base that workshop made before a push](early_update.md). Any other merge of the base before the tick starts needs a new review, as does a conflict fix.
+A review stays good where the tick's waiting merge brings in the base cleanly. It also holds over a [merge that workshop put on record](early_update.md#what-still-holds). That is a merge of the base before a push. Any other merge of the base before the tick starts needs a new review, as does a conflict fix.
 
 One PR merges at a time in each repo. None merges until the checks on the base have passed, or its tip is [proven](install.md#a-proven-commit) with no red check. While a merge waits, the tick looks at no other PR in that repo. `workshop status` then says `another merge in this repo goes first`, unless a PR has a reason of its own. The event log records each merge as `merged_by_tick`. Its `tip` says `waited` where the checks on the base had passed, and `proven` where the merge didn't wait for them.
 
