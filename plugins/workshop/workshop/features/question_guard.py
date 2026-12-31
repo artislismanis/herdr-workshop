@@ -132,11 +132,14 @@ def clashes(engine: Engine, cfg: dict[str, Any], name: str, key: str) -> str:
 
 def gate_facts(engine: Engine, cfg: dict[str, Any], run: Run, one: asks.Found) -> dict[str, str]:
     """The title, the rating, the stop and the card, which a click is tied to."""
-    try:
-        work_items = rules.pr_work_items(engine, cfg, run.repo, run.pr)[1] if run.on_a_pr else {run.work_item: rules.prepare_source(cfg, run.repo).work_item.labels(run.work_item)}
-        risk = rules.rating(engine, cfg, run.repo, work_items, run.cell)[1] or "not rated"
-    except STOPS as failed:  # a sweep has no work item to rate
-        risk = f"not known, as it can't be read: {flat(failed).rstrip('.')}"
+    if run.sweeping:
+        risk = "none, as a sweep has no work item to rate"
+    else:
+        try:
+            work_items = rules.pr_work_items(engine, cfg, run.repo, run.pr)[1] if run.on_a_pr else {run.work_item: rules.prepare_source(cfg, run.repo).work_item.labels(run.work_item)}
+            risk = rules.rating(engine, cfg, run.repo, work_items, run.cell)[1] or "not rated"
+        except STOPS as failed:
+            risk = f"not known, as it can't be read: {flat(failed).rstrip('.')}"
     step = run.current["id"] if run.current else ""
     return {"title": f"{asks.name(run)}: {flat(engine.source_for(run).get(run.key).title)}", "rated": f"Risk: {risk}. Step: {step}.", "stop": one.ident, "card": card_hash(one)}
 
@@ -156,7 +159,7 @@ def listed_row(engine: Engine, cfg: dict[str, Any], kind: str, ref: str) -> asks
 
 
 def risk_in(facts: dict[str, Any]) -> str:
-    """The risk that `gate_facts` read: one of RISKS, `not rated` or why it isn't known."""
+    """The risk that `gate_facts` read: one of RISKS, `not rated`, why a sweep has none or why it isn't known."""
     return facts["rated"].partition(".")[0].removeprefix("Risk: ")
 
 
@@ -276,7 +279,7 @@ def check_gate(engine: Engine, cfg: dict[str, Any], ref: str, questions: list[di
     one = listed_row(engine, cfg, "gate", asks.name(run)) or gate_row(engine, run)  # a gate the list leaves out is read by itself
     facts = gate_facts(engine, cfg, run, one)
     risk = risk_in(facts)
-    one = replace(one, risk=risk) if risk in RISKS else one  # whatever the run saved, as the click is tied to this one: question_guard.md
+    one = replace(one, risk=risk) if risk in RISKS or run.sweeping else one  # whatever the run saved, as the click is tied to this one: question_guard.md
     cards = gate_cards(one)
     if not 0 < len(cards) <= 4 or not all(card.options for card in cards):
         return f"\n{one.titled(numbered=True)}\nA box can't hold this gate, as its card gives it {len(cards)} questions or no option. Talk it through with `workshop talk {ref}`.", [], 0
