@@ -38,7 +38,7 @@ Ask the Principal to queue any work item. It opens a question box with the title
 - The Principal can use a click once, within 24 hours. The click ends early if the title, size or risk changes.
 - It queues only the work items the box names. A split work item needs its own question or a place on the list.
 - It doesn't count for a merge or for changed hooks. For a merge, [type the go](typed_go.md#a-merge-you-type).
-- `Not now` queues nothing and takes back an unused click.
+- `Not now` queues nothing and takes back an unused click. [A no you type later](typed_go.md#taking-a-go-back) in that chat ends it too.
 - `workshop events` lists each such work item as `queued_by_go`, with the question and your choice. These events stay on this machine.
 
 ### Settling a gate on your click
@@ -53,7 +53,8 @@ Words typed in the box save a click in three forms alone:
 
 Any other words save nothing and take back an unused click. That takes in a typed number or yes. The session gets them as your remark, with tokens hidden. Where the box got no answer, nothing is saved either.
 
-- A click belongs to the gate, so any session can use it once, within 24 hours. Of two clicks on one gate the last one holds. `Not now` takes it back.
+- A click counts once, within 24 hours, in the chat you made it in. A Claude process that chat started can use it too. Of two clicks on one gate the last one holds. `Not now` takes it back.
+- [A no you type later](typed_go.md#taking-a-go-back) in that chat ends the click too.
 - A change to the question, a reason, an option or [the background](question_guard.md#the-background-of-a-gate) ends the click. Workshop checks those when you click, and again when the command runs. It checks the title and the risk when the command runs.
 - An update of workshop can drop a command. A click saved with that command settles nothing, so click again.
 - No box offers `rethink`, so workshop refuses it at a gate in any Claude session. Workshop also refuses [a note that takes a run off its gate](note.md#refused-notes).
@@ -64,7 +65,7 @@ A session saves a click only where it has [the hook](question_guard.md#in-your-o
 
 One hook runs before the box opens. It checks the text against what workshop reads and notes the id of the call. It refuses a call that already holds `answers`. A second hook runs after your click and saves it only for a noted id.
 
-The noted id and the saved click are files in `agent-settings/goes/` in the state folder. A go you type is saved there too, and [the transcript proves it](typed_go.md#what-proves-you-typed-it). The Principal is refused writes there, but [your other sessions aren't](#limits-of-the-guard). A box saves nothing while `askUserQuestionTimeout` lets Claude Code end it by itself.
+The noted id and the saved click are files in `agent-settings/goes/` in the state folder. The saved click has the path of the transcript of its chat. It also has the place in that transcript where the click came. Where the transcript is gone or can't be read, the click doesn't count. A click from an older version has no such place, so click again. A go you type is saved there too, and [the transcript proves it](typed_go.md#what-proves-you-typed-it). The Principal is refused writes there, but [your other sessions aren't](#limits-of-the-guard). A box saves nothing while `askUserQuestionTimeout` lets Claude Code end it by itself.
 
 ### Queueing from a talk or the board
 

@@ -82,9 +82,15 @@ class Box(unittest.TestCase):
             patch.start()
             self.addCleanup(patch.stop)
 
+    def transcript(self):
+        """That of the nearest session, which has the name of the session."""
+        path = self.tmp / f"{self.sessions[0][0] if self.sessions else 'none'}.jsonl"
+        path.touch()
+        return path
+
     def hook(self, event, **call):
         [command] = [one["command"] for group in FILES[0]["hooks"][event] if group.get("matcher") == "AskUserQuestion" for one in group["hooks"]]
-        with mock.patch("sys.stdin", io.StringIO(json.dumps({"tool_name": "AskUserQuestion", **call}))):
+        with mock.patch("sys.stdin", io.StringIO(json.dumps({"tool_name": "AskUserQuestion", "transcript_path": str(self.transcript()), **call}))):
             code, out, err = self.run_main(*command.removesuffix(" || exit 1").split()[1:])
         said = json.loads(out)["hookSpecificOutput"] if out else {}
         return code, said.get("permissionDecisionReason") or said.get("additionalContext") or "", err

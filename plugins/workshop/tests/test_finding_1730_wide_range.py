@@ -1,4 +1,4 @@
-"""A no beside a range of numbers reads the runs no more often than a no beside one number. The hook runs on each message. features/typed_go.md."""
+"""A no beside a range of numbers reads the runs no more often than a no beside one number. A command reads each message after the go. features/typed_go.md."""
 
 import isolation  # noqa: F401
 import unittest
@@ -19,9 +19,11 @@ class WideRange(base.Decisions):
         self.store.write(asks.STATE, self.state() | {"closed": closed})
         self.assertEqual(asks.ident_of(self.store, "120"), "run|r/120|1")
         reads = {}
+        self.type(f"approve {self.number('1')}")
         for text in ("don't touch line 120", "don't touch lines 100-140"):
             with mock.patch.object(Store, "all", autospec=True, side_effect=Store.all) as every:
                 self.assertEqual(self.type(text), "")
+                self.assertEqual(self.counting(), [])
             reads[text] = every.call_count
         one, many = reads.values()
         self.assertLessEqual(many, one + 3, reads)

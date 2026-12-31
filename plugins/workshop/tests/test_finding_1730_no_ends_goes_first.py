@@ -1,4 +1,4 @@
-"""A no ends each go it reaches, also where the search for a used go fails. That search is for the words of the reply alone. features/typed_go.md, Taking a go back."""
+"""A no ends each go it reaches, also where a repo or its remote can't be read. features/typed_go.md, Taking a go back."""
 
 import isolation  # noqa: F401
 import unittest
@@ -17,10 +17,9 @@ class NoEndsGoesFirst(base.Merges):
         for text in (f"wait {merge} minutes", f"don't merge {merge}", f"no {merge} and {gate}"):
             with self.subTest(text):
                 self.type("approve r/1")
-                self.assertEqual(len(self.files()), 1)
+                self.assertEqual(self.counting(), ["r/1"])
                 self.type(text)
-                self.assertEqual(self.files(), [])
-                self.type("stop")
+                self.assertEqual(self.counting(), [])
 
     def test_with_every_repo_readable(self):
         self.ends_all()

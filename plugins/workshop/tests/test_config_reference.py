@@ -91,6 +91,7 @@ UNFOLLOWED = {
     ("features/hide_tokens.py", "repo / name", REPO),  # a path, with the name of a table in the comprehension above it
     # The rest share a field name with a class that holds a table.
     ("boardview.py", "{url: one for one in found if not one.run for url in one.nam", ("backlog",)),
+    ("features/breaks.py", "json.dumps(job)", (*REPO, "commands", "touched")),  # the script reads each pattern, and no key by name
     ("features/diff_rules.py", "any((rule.commands for rule in rules))", (*REPO, "commands")),
     ("features/otel.py", "(response.status, response.read(room))", ("scorers", "labels")),
     ("features/page.py", "asks.LINK.fullmatch(ref)", ("backlog",)),
