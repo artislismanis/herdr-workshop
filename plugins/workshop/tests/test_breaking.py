@@ -320,7 +320,7 @@ class Limits(Repo):
         self.assertEqual(len(set(times) - set(broken)), 1, times)  # the unbroken file keeps its own
 
     def test_the_results_are_not_saved_again_for_each_break(self):
-        with mock.patch.object(breaking, "write_whole", side_effect=breaking.write_whole) as write:
+        with mock.patch.object(breaking, "SAVE_EVERY", 600.0), mock.patch.object(breaking, "write_whole", side_effect=breaking.write_whole) as write:
             result = self.run_breaks()
         self.assertLess(write.call_count, 2 + len(result["breaks"]))
         self.assertEqual(breaking.load(self.root / "out.json")[0]["breaks"], result["breaks"])
