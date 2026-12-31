@@ -76,6 +76,17 @@ class Keeps(Case):
         self.assertTrue((self.kept() / "ai-review.md").exists())
         self.assertTrue(run.work_item_changed)
 
+    def test_a_half_review_is_never_put_back(self):
+        run = self.to_verify()
+        with mock.patch.object(self.tools, "api_error", return_value=("API Error: Overloaded", True)):
+            run = self.finish_agent(run, run.step_agent, "ai-review", FINDINGS)
+        self.assertEqual(run.cut_report, "ai-review", run.reason)
+        self.now += 61
+        with self.fail_send("ai-review"):
+            run = self.engine.advance(run)
+        self.assertEqual((run.stands, run.current["id"]), ("stop", "ai-review"), run.reason)
+        self.assertEqual([path.name for path in self.kept().glob("*ai-review*.md") if FINDINGS in path.read_text(encoding="utf-8")], ["stale-1.ai-review.md"])
+
 
 class Rules(Case):
     """The two rules of the change, each on generated inputs."""
@@ -88,6 +99,7 @@ class Rules(Case):
                 "sender": picks.choice(["", "ai-review"]),
                 "work_item_changed": picks.choice([True, False]),
                 "earlier": picks.choice([True, False]),
+                "cut": picks.choice([True, False]),
                 "error": picks.choice([ToolError(DOWN), Unanswered("no answer"), OSError("disk")]),
                 "then": picks.choice(["retry", "accept"]),
             }
@@ -103,6 +115,7 @@ class Rules(Case):
             old.unlink()
         if case["earlier"]:
             report.write_text("The round before.\n", encoding="utf-8")
+            run.cut_report = "build" if case["cut"] else ""
         self.tools.statuses[run.agent] = "idle"
         return run, report
 

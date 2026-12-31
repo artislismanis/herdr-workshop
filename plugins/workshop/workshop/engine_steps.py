@@ -1049,7 +1049,7 @@ class Steps:
             return
         held = run.next_prompt, run.sender, run.work_item_changed
         report = self._report(run, step)
-        earlier = report.with_stem(f"{report.stem}-{next_number(self._numbered(report))}") if report.exists() and run.cut_report != step["id"] else None
+        earlier = report.with_stem(f"{report.stem}-{next_number(self._numbered(report))}") if report.exists() and not step.get("interactive") else None  # a pass by hand would sign off the last round of a talk
         try:
             text = self._deliver_step(run, step, closed)
         except (Stop, *STOPS) as failed:
