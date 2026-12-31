@@ -184,6 +184,8 @@ class Run:
     leaks_noticed: bool = False  # the last scan that worked found a secret in a tick's move, which no stop has named
     counted_pr: str = ""  # the PR whose files outside the plan were counted, so a stop between finding a PR and counting it can't skip it
     pushed: str = ""  # the head workshop last pushed, so it only ever replaces its own push
+    base_merges: list[list[str]] = field(default_factory=list)  # each [head before, base commit, merge commit] of the base that workshop merged in itself, the last blank while it does: features/early_update.md
+    their_pr: str = ""  # the PR a person had opened when workshop first pushed, as it gets no early update
     origin_held: str = ""  # the last commit on origin it saw the checkout hold, which a push may replace too
     held_theirs: bool = False  # a check before a force push saw a commit made elsewhere on its branch. Each run on that branch goes by it. Never cleared, as git's log forgets: docs/reference/safety.md
     start: str = ""  # the commit its checkout held when it began, which a go on its PR must have seen
@@ -970,6 +972,10 @@ class Store:
         """The work items split off from this one at its sign-off, from the log, as agents can write the run's folder."""
         logged = [e for e in self.history() if e["type"] in ("part_filed", "split") and e["repo"] == repo and e["key"] == f"prep-{key}"]
         return list(dict.fromkeys(part for e in logged for part in (e["parts"] if e["type"] == "split" else [e["part"]])))
+
+    def dropped(self, repo: str, key: str) -> list[str]:
+        """The filed parts left out of the design at the last sign-off, from the log as `parts` is."""
+        return next((e["dropped"] for e in reversed(self.history()) if e["type"] == "signed_off" and "dropped" in e and e["repo"] == repo and e["key"] == f"prep-{key}"), [])
 
     def exists(self, repo: str, key: str) -> bool:
         return self.path(repo, key).exists()

@@ -41,7 +41,9 @@ touched = { "tests/*.bats" = "bats {files}", "tests/**/test_*.py" = "uv run pyte
 
 Patterns and file names start at the repo root, and `**` crosses folders. Workshop quotes each name, so leave `{files}` bare.
 
-A changed test file always runs if a pattern finds it. Up to 30 more run because they cover changed code, closest first. A test covers a changed file if it shares its name, mentions it or imports it.
+A changed test file runs if a pattern finds it and there is room to name it. Up to 30 more run because they cover changed code, closest first. A test covers a changed file if it shares its name, mentions it or imports it.
+
+All your `touched` commands share 100,000 bytes of file names, with changed test files first. Workshop passes the whole `qa` command as one argument, which Linux caps at 128 KiB. CI runs the files that get no room.
 
 If a test only imports something else that uses the file, CI alone runs it. The same goes for a test that scans every file, as nothing links it to the file you changed. Name those in [`whole_repo`](#tests-that-read-the-whole-repo).
 
@@ -56,7 +58,7 @@ This holds wherever the builder changes code or looks into a failed fix. `worksh
 
 With `touched` set, `qa` runs outside the line for full suites. Several can run at once, each on its own [cores](../reference/commands.md#sharing-the-cores). With `-n 4`, a command asks for 4 cores. It never gets more workers than cores. Keep any command that takes the line itself out of it: here, `LINT_IN_LINE=1 ./lint.sh`.
 
-- In `qa.md` you find a count of the test files. For covering ones past the 30, you get a count and up to ten paths. A list of them all can be too long to start `qa`. A command with no files is skipped, and `qa.md` says that too.
+- In `qa.md` you find a count of the test files. For changed or covering ones that don't run, you get a count and up to ten paths. A list of them all can be too long to start `qa`. A command with no files is skipped, and `qa.md` says that too.
 - Prompts tell agents to run test files by name, through `workshop suite --files`, and never the full suite.
 - The builder gets your `touched` commands. It puts its own test files in `{files}`.
 - A work item won't start on a pipeline with no `ci` step after `qa`.

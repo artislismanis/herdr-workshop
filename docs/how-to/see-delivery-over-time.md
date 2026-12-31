@@ -15,7 +15,9 @@ This picture has the marks for merges on. The page opens with them off. The pict
 
 1. Set up the telemetry store, as in [Track Claude Code spend](track-claude-code-spend.md).
 2. In Grafana, pick **Dashboards** → **New** → **Import**.
-3. Upload `telemetry/delivery-dashboard.json`. Upload it again after each change. Grafana doesn't read the repo.
+3. Upload `telemetry/delivery-dashboard.json`.
+
+With [`[dashboards]`](../../plugins/workshop/workshop/features/dashboards.md) set up, the tick uploads each change to the file. Write no release step for it. Without the table, upload it again after each change. Grafana doesn't read the repo.
 
 Pick machines with `host`, as on the **Claude Code usage** dashboard. Days are in UTC. The first day of the range is a part day.
 

@@ -50,6 +50,8 @@ class GitHub:
     def json(self, *argv, **_):
         if argv[1:3] == ("pr", "view"):
             return {"baseRefName": f"base-{argv[3].rsplit('/', 1)[-1]}", "author": {"login": self.author}}
+        if "/rules/branches/" in argv[2]:  # each later setUp of a test opens its PR over this fake: features/early_update.md
+            return []
         number, head = re.search(r"compare/base-(\d+)\.\.\.(\w+)", argv[2]).groups()
         self.read_at.append(head)
         files = self.changes.get(f"https://github.com/o/r/pull/{number}", [changed("a.py")])

@@ -13,6 +13,7 @@ from .review import HEADING, fenced
 
 STEP = "acceptance-tests"
 FOLDER = "hidden-tests"  # in the run's folder, so never in git
+PHASE = "proof-hidden"  # of a run while its hidden tests run. `-<n>` after it names one test's own files
 MANIFEST = "manifest.json"
 TREE = "tree"  # the test files, each at the path it takes in the worktree
 EARLIER = "earlier"  # the finished sets before the newest, numbered from 1, inside `FOLDER` so its deny rules cover them
@@ -360,4 +361,4 @@ def line_key(folder: Path, entry: dict[str, Any], text: str) -> str:
 
 def command_file(files: Path, phase: str, suffix: str) -> Path:
     """Where a proof run's log or exit code goes. A hidden test's are kept with the tests, as test output quotes their source."""
-    return (files / FOLDER / "runs" if phase.startswith("proof-hidden-") else files) / f"{phase}.{suffix}"
+    return (files / FOLDER / "runs" if phase.startswith(PHASE) else files) / f"{phase}.{suffix}"
