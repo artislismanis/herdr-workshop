@@ -21,6 +21,8 @@ from workshop.tools import Tools, script  # noqa: E402
 from fakes import Case, FakeSource, FakeThrottle, FakeTools  # noqa: E402
 
 TOUCHED = {"tests/*.bats": "bats {files}", "py/test_*.py": "pytest {files}"}
+# What the shell acts on, or what ends the quotes, comment or line that a name is written in.
+ODD = ["'", '"', "\\", "\n", "\r", "\t", " ", ";", "&", "|", ">hit", "<", "(", ")", "$(touch hit)", "`touch hit`", "\ntouch hit;", "';touch hit;'", "$HOME", "${X}", "*", "?", "[a]", "~", "#", "!", "-", "--", "=", "%s", "{files}", "{a,b}", "é", "是", "a"]
 PROMPTS = Path(__file__).resolve().parents[1] / "workshop" / "prompts"
 
 
@@ -178,6 +180,25 @@ class Files(unittest.TestCase):
             self.write(f"py/test_{number}\ntouch hit;.py", "import engine\n")
         subprocess.run(["sh", "-c", script(self.picked("app/engine.py", touched={"py/test_*.py": "true {files}"}))], cwd=self.work, capture_output=True, check=True)
         self.assertFalse((self.work / "hit").exists())
+
+    def test_every_generated_name_arrives_whole_and_runs_nothing(self):
+        out = Path(tempfile.mkdtemp()) / "names"
+        for seed in range(60):
+            pick = random.Random(seed)
+            self.work = Path(tempfile.mkdtemp())
+            tests = [f"{pick.choice(('', 'py/'))}{''.join(pick.choices(ODD, k=pick.randrange(1, 9)))}{number}.py" for number in range(MOST + 15)]
+            for path in tests:
+                self.write(path, "import engine\n")
+            changed = pick.sample(tests, pick.randrange(12))
+            code = pick.randrange(2)
+            got = commands(self.work, {"*.py": f"printf '%s\\0' {{files}} > \"$OUT\"; exit {code}"}, {"*.py": tests}, ["app/engine.py", *changed])
+            done = subprocess.run(["sh", "-c", script(got)], cwd=self.work, env=os.environ | {"OUT": str(out)}, capture_output=True, check=False)
+            arrived = os.fsdecode(out.read_bytes()).split("\0")[:-1]
+            near = _near(self.work, [path for path in tests if path not in changed], ["app/engine.py"])
+            with self.subTest(seed=seed):
+                self.assertEqual((done.returncode, done.stderr), (code, b""))
+                self.assertEqual(arrived, [f"./{path}" if path.startswith("-") else path for path in [*sorted(changed), *near[:MOST]]])
+                self.assertEqual({str(path.relative_to(self.work)) for path in self.work.rglob("*") if path.is_file()}, set(tests))
 
     def test_only_files_git_knows_or_would_add_are_tests(self):
         self.write("junk/test_a.py")
