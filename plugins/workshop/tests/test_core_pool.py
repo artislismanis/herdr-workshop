@@ -139,6 +139,12 @@ class Size(Pool):
                 with self.subTest(argv=argv):
                     self.assertEqual(cores.asked(argv), most)
 
+    def test_a_command_in_a_list_asks_for_its_workers(self):
+        for command, most in (("pytest -n 8 a.py", 8), ("bats --jobs 2 a.bats", 2)):
+            with self.subTest(command=command), mock.patch.object(suite, "run") as run:
+                suite.hold(["", "", "sh", "-c", workshop_tools.script(["true", command])])
+                self.assertEqual(cores.asked(run.call_args.args[0]), most)
+
     def test_the_most_workers_a_command_names_is_what_it_asks_for(self):
         for argv, most in ((["pytest", "-n", "4", "tests"], 4), (["pytest", "-n16"], 16), (["pytest", "--numprocesses=3"], 3), (["bats", "--jobs", "8"], 8), (["bats", "-j2"], 2), (["sh", "-c", "pytest -n 2 a && bats -j 6 b"], 6), (["pytest", "-n", "auto"], 0), (["pytest", "tests/test_n.py"], 0)):
             with self.subTest(argv=argv):

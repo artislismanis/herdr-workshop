@@ -1,11 +1,13 @@
 """Which test files `qa` runs for a change, where a repo leaves the full suite to CI: docs/how-to/write-a-qa-command.md."""
 
+import os
 import re
 import shlex
 from pathlib import Path, PurePosixPath
 
 MOST = 30  # test files run for changed code, on top of each changed test file
 NAMED = 10  # as one argument of a command holds only so much: docs/how-to/write-a-qa-command.md
+ROOM = 100_000  # bytes for every name in every `{files}`, for the same reason
 
 
 def commands(work: Path, touched: dict[str, str], found: dict[str, list[str]], changed: list[str]) -> list[str]:
@@ -14,14 +16,31 @@ def commands(work: Path, touched: dict[str, str], found: dict[str, list[str]], c
     edited = [path for path in tests if path in changed]
     near = _near(work, [path for path in tests if path not in edited], [path for path in changed if path not in tests])
     ran, left = [*edited, *near[:MOST]], near[MOST:]
-    said = f"{len(edited)} changed test file{'' if len(edited) == 1 else 's'} and {len(ran) - len(edited)} of the {len(near)} that cover changed code run here. CI runs all {len(tests)}."
+    names = {path: shlex.quote(f"./{path}" if path.startswith("-") else path) for path in ran}
+    fit = _fit(ran, names, touched, found)
+    ran, long, left = ran[:fit], ran[fit:], [*ran[fit:], *left]
+    own = min(fit, len(edited))
+    said = f"{own} changed test file{'' if own == 1 else 's'} and {len(ran) - own} of the {len(near)} that cover changed code run here. CI runs all {len(tests)}."
+    said += f" {len(long)} didn't fit in one command." if long else ""
     said += f" Left to CI: {len(left)}, closest first: {', '.join(left[:NAMED])}" if left else ""
     items = [_note(said)]
     for pattern, command in touched.items():
-        files = [path for path in ran if path in found[pattern]]
-        names = " ".join(shlex.quote(f"./{path}" if path.startswith("-") else path) for path in files)
-        items.append(command.replace("{files}", names) if files else _note(f"No test file to run for {pattern}, so its command is skipped."))
+        files = [names[path] for path in ran if path in found[pattern]]
+        items.append(command.replace("{files}", " ".join(files)) if files else _note(f"No test file to run for {pattern}, so its command is skipped."))
     return items
+
+
+def _fit(ran: list[str], names: dict[str, str], touched: dict[str, str], found: dict[str, list[str]]) -> int:
+    """How many of the files, from the first, there is room to name."""
+    takes = {pattern: (set(found[pattern]), command.count("{files}")) for pattern, command in touched.items()}
+    room = ROOM
+    for at, path in enumerate(ran):
+        # As `tools.script` quotes the whole command once more, which makes each quote in it five bytes.
+        size = len(os.fsencode(names[path].replace("'", "'\"'\"'"))) + 1
+        room -= size * sum(times for paths, times in takes.values() if path in paths)
+        if room < 0:
+            return at
+    return len(ran)
 
 
 def _note(text: str) -> str:
