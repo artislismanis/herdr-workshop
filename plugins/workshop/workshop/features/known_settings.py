@@ -9,7 +9,7 @@ from ..pipeline import role_settings, whole
 
 KNOWN = {
     (): {
-        "agents", "agents_skip_memory", "backlog", "budget_stop", "chat", "comment_prefix", "design_note", "done_hours", "focus", "github", "herdr_socket", "jira", "live_check", "max_active", "max_load", "max_usd",
+        "agents", "agents_skip_memory", "backlog", "budget_stop", "chat", "comment_prefix", "dashboards", "design_note", "done_hours", "focus", "github", "herdr_socket", "jira", "live_check", "max_active", "max_load", "max_usd",
         "max_waiting", "operator", "principal", "prompt_minutes", "prose_skill", "prs", "publishers", "quiet_minutes", "reconcile", "repos", "review", "scorers", "stall_minutes", "test_cores", "throttle", "update_checkouts",
     },
     ("repos", "*"): {

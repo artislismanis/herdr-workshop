@@ -1,5 +1,7 @@
 import isolation  # noqa: F401
 import json
+import os
+import random
 import sys
 import unittest
 from pathlib import Path
@@ -10,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from workshop import hidden  # noqa: E402
 from workshop.board import Board  # noqa: E402
+from workshop.features.hidden_check import NO_REASON  # noqa: E402
 from workshop.pipeline import expand, validate  # noqa: E402
 from fakes import Case  # noqa: E402
 from workshop.shell import ToolError  # noqa: E402
@@ -49,10 +52,32 @@ class Hidden(Case):
     def to_proof(self, **kwargs):
         return self.build(self.to_build(**kwargs))
 
-    def ran(self, run, side, code, output="ran"):
+    def listed(self):
+        """The `TEST` of each hidden test that the last command was given to run."""
+        return [one["test"] for one in json.loads(hidden.command_file(self.kept(), "proof-hidden", "json").read_text(encoding="utf-8"))["tests"]]
+
+    def changed(self):
+        """Looks at the files as the runner of the hidden tests does, and takes no tree from what the next look gets."""
+        trees = list(self.tools.proof_trees)
+        try:
+            return self.tools.proof_snapshot(self.tools.work) != self.engine.store.load("repo", "DE-1").proof_tree
+        except ToolError:
+            return False
+        finally:
+            self.tools.proof_trees = trees
+
+    def stand_in(self, side, code, output="ran"):
+        """What a test run leaves. For a hidden test it stands in for their runner, which ends after the last one, or after one that changed files."""
         log, finished = hidden.command_file(self.kept(), f"proof-{side}", "log"), self.records() / f"proof-{side}.exit"
         log.write_text(f"{output}\n", encoding="utf-8")
         finished.write_text(f"{code}\n", encoding="utf-8")
+        if side.startswith("hidden-") and code != "":
+            changed = self.changed()
+            if changed or int(side.removeprefix("hidden-")) + 1 == len(self.listed()):
+                (self.records() / "proof-hidden.exit").write_text("3\n" if changed else "0\n", encoding="utf-8")
+
+    def ran(self, run, side, code, output="ran"):
+        self.stand_in(side, code, output)
         return self.engine.advance(run)
 
     def both(self, run, first=0, second=0):
@@ -98,11 +123,10 @@ class Proved(Hidden):
 
     def test_green_hidden_tests_move_on_and_leave_the_worktree_as_it_was(self):
         run = self.to_proof()
-        self.assertEqual((run.phase, self.tools.envs[-1]["TEST"]), ("proof-hidden-0", "tests/test_lock.py::test_locks"))
+        self.assertEqual((run.phase, self.listed()), ("proof-hidden", ["tests/test_lock.py::test_locks", "tests/test_stays.py::test_stays"]))
         run = self.ran(run, "hidden-0", 0)
-        self.assertEqual(self.tools.envs[-1]["TEST"], "tests/test_stays.py::test_stays")
         run = self.ran(run, "hidden-1", 0)
-        self.assertEqual((run.current["id"], len(self.tools.commands)), ("ai-review", 2))
+        self.assertEqual((run.current["id"], len(self.tools.commands)), ("ai-review", 1))
         self.assertEqual(([self.copy().exists(), self.copy("test_stays.py").exists()], run.hidden_laid), ([False, False], []))
         for report in ("proof.md", "evidence.md"):
             self.assertIn("Done line 3, 'The message reads well.': Only a person can judge wording.", self.file(report))
@@ -117,7 +141,7 @@ class Proved(Hidden):
         run = self.both(self.to_proof(), 1)
         self.assertEqual((self.copy().exists(), run.hidden_laid), (False, []))
         run = self.build(run)
-        self.assertEqual(run.phase, "proof-hidden-0")
+        self.assertEqual(run.phase, "proof-hidden")
         self.assertIn(CODE, self.copy().read_text(encoding="utf-8"))
 
     def test_a_committed_file_that_differs_is_never_written_over_and_proof_stops(self):
@@ -155,7 +179,7 @@ class Proved(Hidden):
         self.copy().write_text(same, encoding="utf-8")
         self.tools.held = {"tests/test_lock.py": same}
         run = self.build(run)
-        self.assertEqual((run.stands, run.phase), ("working", "proof-hidden-0"))
+        self.assertEqual((run.stands, run.phase), ("working", "proof-hidden"))
         run = self.both(run)
         self.assertEqual(run.current["id"], "ai-review")
         self.assertEqual(self.copy().read_text(encoding="utf-8"), same)
@@ -170,7 +194,7 @@ class Proved(Hidden):
         self.tools.dead.clear()
         self.now += 10 * 60
         run = self.engine.advance(run)
-        self.assertEqual((run.phase, self.copy().exists()), ("proof-hidden-0", True))
+        self.assertEqual((run.phase, self.copy().exists()), ("proof-hidden", True))
         self.tools.dead.add(run.command_pid)
         run = self.ran(run, "hidden-0", "")
         self.assertEqual(run.stands, "stop")
@@ -179,7 +203,7 @@ class Proved(Hidden):
     def test_a_restart_of_the_run_still_knows_its_own_copies(self):
         self.both(self.to_proof(), 1)
         run = self.build(self.to_build(restart=True))
-        self.assertEqual((run.stands, run.phase), ("working", "proof-hidden-0"))
+        self.assertEqual((run.stands, run.phase), ("working", "proof-hidden"))
 
     def test_a_file_proof_didnt_put_there_is_never_written_over(self):
         run = self.to_build()
@@ -191,7 +215,7 @@ class Proved(Hidden):
         self.assertEqual(self.copy("test_stays.py").read_text(encoding="utf-8"), "the builder's")
         self.assertFalse(self.copy().exists())
         self.copy("test_stays.py").unlink()
-        self.assertEqual(self.engine.retry(run).phase, "proof-hidden-0")
+        self.assertEqual(self.engine.retry(run).phase, "proof-hidden")
 
     def test_a_file_where_a_folder_goes_stops(self):
         run = self.to_build()
@@ -204,10 +228,10 @@ class Proved(Hidden):
         run = self.to_proof()
         self.write_tests([ENTRIES[0], ENTRIES[1] | {"test": "swapped"}, ENTRIES[2]])
         run = self.ran(self.engine.store.load("repo", "DE-1"), "hidden-0", 1)
-        self.assertEqual(self.tools.envs[-1]["TEST"], "tests/test_stays.py::test_stays")
+        self.assertEqual(self.listed(), ["tests/test_lock.py::test_locks", "tests/test_stays.py::test_stays"])
         self.ran(self.engine.store.load("repo", "DE-1"), "hidden-1", 0)
         self.assertIn("Done line 1", self.file("proof.md"))
-        self.assertEqual(len(self.tools.commands), 2)
+        self.assertEqual(len(self.tools.commands), 1)
 
     def test_a_held_proof_passed_by_hand_leaves_no_copies(self):
         run = self.both(self.to_proof(), 1)
@@ -231,9 +255,9 @@ class Proved(Hidden):
         self.assertEqual(run.phase, "proof-base")
         run = self.ran(run, "base", 1)
         run = self.ran(run, "head", 0)
-        self.assertEqual((run.phase, run.stands), ("proof-hidden-0", "working"))
+        self.assertEqual((run.phase, run.stands), ("proof-hidden", "working"))
         run = self.both(run)
-        self.assertEqual((run.current["id"], len(self.tools.commands)), ("ai-review", 4))
+        self.assertEqual((run.current["id"], len(self.tools.commands)), ("ai-review", 3))
         self.assertIn("red at the base, green with the change.", self.file("proof.md"))
 
     def test_a_bugs_report_carries_its_own_result_and_the_hidden_one(self):
@@ -437,6 +461,131 @@ class PassedByHand(Hidden):
         self.assertEqual(self.engine.store.load(run.repo, run.key).passed_lines, [])
 
 
+class OneCommand(Hidden):
+    """The engine's side of the one command that runs every hidden test."""
+
+    def test_a_result_with_no_exit_code_is_never_a_pass(self):
+        for said in ("", "passed"):
+            with self.subTest(said=said):
+                self.setUp()
+                run = self.to_proof()
+                self.stand_in("hidden-0", said)
+                run = self.ran(run, "hidden-1", 0)
+                self.assertEqual((run.stands, run.reason_word), ("stop", "proof-lost"))
+
+    def test_one_command_is_given_every_test_and_no_look_starts_another(self):
+        run = self.to_proof()
+        self.assertEqual((run.phase, self.listed()), ("proof-hidden", [ENTRIES[0]["test"], ENTRIES[1]["test"]]))
+        run = self.ran(run, "hidden-0", 0)
+        self.assertEqual((run.current["id"], run.phase, len(self.tools.commands)), ("proof", "proof-hidden", 1))
+
+    def test_a_run_that_an_earlier_workshop_left_at_one_test_ends_its_proof(self):
+        run = self.to_proof()
+        run.phase = "proof-hidden-1"
+        self.engine.save(run)
+        run = self.ran(run, "hidden-1", 1)
+        self.assertEqual((run.stands, run.phase, self.listed()), ("working", "proof-hidden", [ENTRIES[0]["test"], ENTRIES[1]["test"]]))
+        run = self.both(run, 1, 0)
+        self.assertEqual(run.current["id"], "build")
+        self.assertIn("Done line 1", self.file("proof.md"))
+        self.assertNotIn("Done line 2, ", self.file("proof.md"))
+
+    def test_a_code_from_an_earlier_proof_never_counts(self):
+        self.to_proof()
+        records = self.records()
+        (records / "proof-hidden-1.exit").write_text("0\n", encoding="utf-8")
+        run = self.engine.start("repo", "DE-1", self.root, "main", self.engine.store.load("repo", "DE-1").pipeline, self.source, commands={"test": 'pytest "$TEST"'}, restart=True)
+        run = self.finish_agent(run, run.step_agent or run.agent, "tasks", TASKS)
+        self.write_tests(ENTRIES)
+        self.build(self.finish_agent(run, run.step_agent, "acceptance-tests", "VERDICT: READY\n"))
+        self.assertEqual(list(records.glob("proof-hidden*.exit")), [])
+
+    def test_a_second_death_still_lists_what_had_failed(self):
+        run = self.to_proof()
+        run.ruled["proof:process died"] = 1
+        run = self.ran(run, "hidden-0", 1)
+        self.tools.dead.add(run.command_pid)
+        run = self.engine.advance(run)
+        self.assertEqual(run.stands, "stop")
+        self.assertIn("The proof's hidden-1 run ended without a readable exit code", run.reason)
+        self.assertIn("Done line 1, 'A locked account is refused.'", run.reason)
+
+    def test_the_look_stops_only_a_runner_that_hangs_past_the_limit_it_was_given(self):
+        run = self.to_proof()
+        limit = self.tools.limits[-1][0]
+        hidden.command_file(self.kept(), "proof-hidden", "line").write_text(str(self.now), encoding="utf-8")
+        self.engine.qa_minutes_for = lambda run: 1  # a change partway reaches the next proof
+        self.now += limit
+        run = self.engine.advance(run)
+        self.assertEqual((run.phase, self.tools.stopped), ("proof-hidden", []))
+        self.now += 1
+        run = self.engine.advance(run)
+        self.assertEqual((self.tools.stopped, run.stands, run.wake_at), ([4242], "working", self.now + 10 * 60))
+        self.assertEqual(list(self.records().glob("proof-hidden*.exit")), [])
+
+    def test_a_drop_of_the_copies_stops_the_command_first(self):
+        run = self.to_proof()
+        self.engine._take_out_hidden(run)
+        self.assertEqual((self.tools.stopped, run.command_pid, self.copy().exists()), ([4242], 0, False))
+
+    def test_the_board_shows_the_wait_and_then_the_output_of_the_newest_test(self):
+        run = self.to_proof()
+        alive = lambda: " ".join(line.text for line in Board.alive(SimpleNamespace(store=self.engine.store), run, 100))
+        runner = hidden.command_file(self.kept(), "proof-hidden", "log")
+        runner.write_text("Waiting for cores. No core is free for it yet.\n", encoding="utf-8")
+        self.assertIn("Waiting for cores.", alive())
+        os.utime(runner, (1, 1))
+        hidden.command_file(self.kept(), "proof-hidden-0", "log").write_text("collected 1 item\n", encoding="utf-8")
+        self.assertIn("collected 1 item", alive())
+
+    def test_results_read_again_give_the_same_report_and_each_failed_line_once(self):
+        """The same result when run twice, over results and ticks built from a fixed seed."""
+        pick = random.Random(1792)
+        for turn in range(20):
+            codes = [pick.choice([0, 1, 137, "timeout"]) for _ in range(2)]
+            looks, deaths = pick.randrange(3), pick.randrange(3)
+            with self.subTest(turn=turn, codes=codes, looks=looks, deaths=deaths):
+                self.setUp()
+                run = self.to_proof()
+                self.stand_in("hidden-0", codes[0])
+                for _ in range(looks):
+                    run = self.engine.advance(run)
+                    self.assertEqual(len(run.hidden_red), codes[0] != 0)
+                self.stand_in("hidden-1", codes[1])
+                for _ in range(deaths):
+                    with patch.object(self.engine, "_finish_proof", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+                        self.engine.advance(self.engine.store.load("repo", "DE-1"))
+                run = self.engine.advance(self.engine.store.load("repo", "DE-1"))
+                failed = [text for text, code in zip(("A locked account is refused.", "It stays locked."), codes) if code != 0]
+                self.assertEqual(run.hidden_failed_before, failed)  # `hidden_red` as the proof ended
+                self.assertEqual(self.file("proof.md").count(": its hidden test "), len(failed))
+
+    def test_the_problems_and_verdict_match_those_of_one_test_at_a_time(self):
+        """Old and new code agree, over exit codes built from a fixed seed."""
+
+        def one_at_a_time(codes, texts):  # as the code before this wrote them, a test at a time
+            problems = []
+            for number, (text, code) in enumerate(zip(texts, codes), 1):
+                if str(code) != "0":
+                    ended = "ran past its time limit" if code == "timeout" else f"fails, with exit code {code}"
+                    problems.append(f"Done line {number}, {text!r}: its hidden test {ended}.")
+            return problems, "FAILED" if problems else "PASS"
+
+        texts = ("A locked account is refused.", "It stays locked.", "The message reads well.")
+        three = [{**ENTRIES[0], "line": line} for line in (1, 2, 3)]
+        pick = random.Random(1792)
+        for turn in range(20):
+            codes = [pick.choice([0, 0, 1, 2, 137, "timeout"]) for _ in texts]
+            with self.subTest(turn=turn, codes=codes):
+                self.setUp()
+                run = self.to_proof(entries=three)
+                for at, code in enumerate(codes):
+                    run = self.ran(run, f"hidden-{at}", code)
+                proof = self.file("proof.md")
+                problems = [line.removeprefix("- ").removesuffix(f" {NO_REASON}") for line in proof.splitlines() if ": its hidden test " in line]
+                self.assertEqual((problems, proof.split("VERDICT: ")[1].strip()), one_at_a_time(codes, texts))
+
+
 class RetriedBack(Hidden):
     def stopped(self):
         run = self.to_proof()
@@ -488,7 +637,7 @@ class RetriedBack(Hidden):
         self.write_tests(self.NEW)
         self.set("tree", "tests", "test_new.py").write_text("def test_new():\n    pass\n", encoding="utf-8")
         run = self.build(self.finish_agent(run, run.step_agent, "acceptance-tests", "VERDICT: READY\n"))
-        self.assertEqual((run.phase, self.tools.envs[-1]["TEST"]), ("proof-hidden-0", "tests/test_new.py::test_new"))
+        self.assertEqual((run.phase, self.listed()), ("proof-hidden", ["tests/test_new.py::test_new"]))
         self.assertEqual([e["test"] for e in run.hidden_entries if "test" in e], ["tests/test_new.py::test_new"])
 
     def test_the_first_writing_gets_no_word_of_a_build_or_of_older_tests(self):

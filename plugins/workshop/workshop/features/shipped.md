@@ -22,7 +22,7 @@ The title comes from the folder of the run. Without that folder, the line has no
 
 Where a line is too wide, the title gives way first. It takes the room left after the repo, work item and PR number. Next the name of the repo shortens, or drops out.
 
-A window too narrow for the work item and PR number cuts them too. A line with no run file keeps the work item atop its detail. A long link there breaks before the PR number.
+A window too narrow for the work item and PR number cuts the key at its end. The PR number stays on any window 56 columns or wider. A line with no run file keeps the work item atop its detail. A long link there breaks before the PR number.
 
 Each week heading adds up its lines. `workshop stats` leaves `rev-`, `check-` and `pr-` runs out of the cost of a merged PR.
 

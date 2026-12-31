@@ -126,6 +126,8 @@ Deny rules keep other agents from writing the report of a check. Workshop also [
 
 These rules match a command's text, so they stop mistakes and ordinary injected instructions, not a determined agent. [Two more checks](#checks-where-the-act-happens) sit behind them for `workshop` commands and base pushes. These get past them, among other wordings: `-n` further along a commit, such as `git commit -a -n` or `-an`, `-uf`, `git push origin +branch`, `git push --all`, a bare `git push` while on the base, another shell or option order such as `bash -e -c`, `env git`, a relative path such as `./git`, a script, a hook an agent writes into its settings, which Claude reloads while it runs, and a push from a one-off `claude` call of workshop's own. Workshop leaves the base rules out of that call. This keeps the deny list short, as auto mode limits its size. `workshop doctor` checks the list on a real launched agent. It also has that agent run a short background command, and fails if its transcript lacks a field that `workshop/transcripts.py` reads for cost or for work still running, naming it. If the agent runs no background command, doctor says what went unchecked. The fields of Claude Code's usage-limit refusal and of its own "Usage limit reached" notice are only checked on a launch that meets the limit. Stopping a task, background agents and a notice taken up mid-turn are never checked.
 
+Deny rules keep each agent from the token files in the config. They refuse the `Read` of one and a Bash command that names one. That covers the `[github]` keys and `token_file` of [`[dashboards]`](../../plugins/workshop/workshop/features/dashboards.md). The Grafana one stays covered inside a live check. A path in another spelling gets past.
+
 Each step tells its agent not to do a denied command another way, and to stop only where the work can't be finished without it. It is an instruction, so nothing enforces it. See [denied calls](../../plugins/workshop/workshop/features/denied.md) for the exceptions, what workshop counts and what it keeps off the work item.
 
 In a run with the `acceptance-tests` step, every other step's agent is also refused the `Read` and `Edit` of `hidden-tests/` in the run's folder, and any Bash command that names `hidden-tests`, at launch and on a resume. That covers `cat`, `head`, `grep`, `cp` and an interpreter given the path, however the path is spelled. It also refuses a command that only mentions the name, such as a `grep` of the code for `hidden-tests` or a commit message holding it. A command that reaches the tests without naming the folder still gets past: a glob such as `hidden-*`, `grep -r` or `find` over the run folder, a variable, or a script. Workshop doesn't block those, but flags them: after each round of a step, from the tests' being written until proof copies them in, and again once it has taken them out, it reads that round's transcripts, and logs a `hidden_touched` event when a call names the folder (in full, with `~` or with `$HOME`) or an output holds a line of a test that isn't in the plan, the work item or the code at the base. The run's card shows it as `Hidden tests:` and so does the handover, saying which step and where a call was refused. That line never quotes a test, and the flag changes no verdict. It reads no more than that: a call that names the folder some other way is caught only when its output quotes a test, and while proof has the copies in the worktree nothing is read. A talk beside a stopped run and the Principal aren't refused them at all. Only Claude Code's sandbox would close these, and workshop's agents run without it. To check the refusal on a real agent, run `workshop doctor --probe`.
@@ -167,6 +169,21 @@ List any other test runner of a repo in [`test_runners`](config.md#reposname), s
 The hook is best effort: any other call goes through, such as a script. An option between the listed words can get a call past. With `"npm run e2e"` listed, `npm --prefix web run e2e` goes through. One bad `test_runners` entry in any repo turns off all lists. So does a config the hook can't read.
 
 Run a script as `workshop suite --files -- bash <script>`. `workshop suite` refuses some calls, such as `make test`. Put those in a script too.
+
+### A command that prints the environment
+
+A variable can hold a secret. So a hook of workshop stops a Bash call that prints every variable, before it runs. It says to name the one you need, as in `printenv NAME`. Every agent that workshop starts has the hook, and a run agent keeps it after a resume. A session of your own has none.
+
+It stops these:
+
+- `env` with no command to run, such as `env | grep X` or `env A=1`
+- `printenv` with no name
+- `export`, `export -p`, `declare -p`, `typeset -p` and `set` with nothing after them
+- a read of `/proc/<pid>/environ`
+
+It looks past a full path, `sudo` or `timeout`. It reads inside `bash -c` and `$(...)`, and each place in a chain. A name in quotes, a heredoc or a commit message is only text. Where it can't read a command that holds one of these names, it stops that too.
+
+The hook reads the command alone. A program that prints the environment from inside goes through, such as `python3 -c` or a script. So does a command on another machine or in a container.
 
 ### Checks where the act happens
 

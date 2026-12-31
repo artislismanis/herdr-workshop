@@ -276,3 +276,7 @@ You can't use a model a step names. Claude Code would pick another. Change the m
 ### `work item writes`
 
 A comment or a move never reached the work item. Fix the login of the source, or the file the line names. The next write of the work item tries again. Check with `workshop doctor --no-launch`.
+
+### `dashboards upload to Grafana`
+
+A key in `[dashboards]` is missing or in the wrong form. Or workshop can't use the token file or `ca_file`. It uploads nothing until you fix that. Fix what the line names. The check also fails where others can read the token file. Run `chmod 600` on it. Then run `workshop doctor --no-launch`. See [set up the upload](../../plugins/workshop/workshop/features/dashboards.md#set-it-up).

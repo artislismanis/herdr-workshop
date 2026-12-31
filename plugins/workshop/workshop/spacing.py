@@ -131,6 +131,11 @@ def commands(text: str) -> Iterator[str]:
     return (part.translate(SHOW) for part in _parts(text))
 
 
+def split(command: str) -> list[list[str]]:
+    """The words of each command in the text, as written. A quoted text or a substitution stays in one word. Raises where the text can't be taken apart."""
+    return [[word.translate(SHOW) for word in fold(part).split()] for part in _parts(command, closed=True)]
+
+
 def glob(pattern: str, text: str) -> bool:
     """Whether `text` fits `pattern`, where a * takes any text. It takes the first place each piece fits, so the time grows with the text and not with its cube, as a regex with many `.*` does."""
     first, *rest = pattern.split("*")
@@ -203,6 +208,7 @@ def answer(judge: Callable[[str], str]) -> int:
 
 def main(flag: str) -> int:
     """The hook of a session that started with the settings in `flag`, which workshop starts for its agents alone."""
+    from . import env_dump  # here, as that file loads this one
     from .features.test_minutes import unpooled_refusal  # here, as most modules import this one and need no feature file
 
-    return answer(lambda stdin: refusal(stdin, Path(flag)) or unpooled_refusal(stdin))
+    return answer(lambda stdin: refusal(stdin, Path(flag)) or env_dump.refusal(stdin) or unpooled_refusal(stdin))

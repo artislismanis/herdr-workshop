@@ -14,7 +14,7 @@ from itertools import count
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from .. import followups, short, stops, workstreams
+from .. import followups, short, stops, work_item_copy, workstreams
 from ..backlog import SNAPSHOT
 from ..boardview import APPLY, ASK_AGAIN, DONE_HOURS, LISTED, YOUR_MOVE, Row, Standing, ago, change_of, doing, heading, moved_at, name, next_move, number_of, rank, red_advice, title_in
 from ..card import RECOMMENDED, bare, joined, parse, spell
@@ -67,6 +67,55 @@ CLOSED = {"ident": str, "read": dict, "called": str}
 CARD = {"ask": str, "why_now": list, "options": list, "picked": (int, type(None)), "why": str, "holds_up": str}
 
 
+def cut(title: str) -> str:
+    """A title as it goes beside a number: one line, with no token."""
+    return short.clip(short.cleaned([title])[0], TITLE)
+
+
+def unsaid(link: str, text: str) -> bool:
+    """Whether there is a link that `text` doesn't hold yet."""
+    return bool(link) and not re.search(rf"{re.escape(link)}(?![\w/-])", text)
+
+
+def linker(engine: Engine, runs: list[Run]) -> Callable[[str], tuple[str, str]]:
+    """Gives the title and full link of a PR's URL or a `<repo>/<key>`, from saved files alone."""
+    saved = read_state(engine.store, SNAPSHOT)
+    items = {f"{repo}/{item.get('key')}": item for repo, held in saved.get("repos", {}).items() for item in held.get("items", [])}
+    prs = {pr["url"]: pr for pr in saved.get("prs", {}).get("items", [])}
+    by_name = {name(run): run for run in runs}
+
+    def look(ref: str) -> tuple[str, str]:
+        if LINK.fullmatch(ref):
+            title = prs.get(ref, {}).get("title") or next((run_title(engine, run) for run in runs if run.pr == ref), "")
+            link = ref
+        elif run := by_name.get(ref):
+            item = items.get(f"{run.repo}/{run.work_item}", {})
+            title = run_title(engine, run) or item.get("title")
+            link = run.pr if run.on_a_pr else copied_url(engine, run) or item.get("url")
+        else:
+            item = items.get(ref, {})
+            title, link = item.get("title"), item.get("url")
+        return str(title or ""), short.cleaned([link or ""])[0]
+
+    return look
+
+
+def copied_url(engine: Engine, run: Run) -> object:
+    """The URL in the saved copy of the run's work item, or nothing."""
+    try:
+        return work_item_copy.loaded(engine.store.folder(run))["work_item"]["url"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return ""
+
+
+def about_of(one: "Found") -> str:
+    """What a decision is about, for its link: a PR's URL or a `<repo>/<key>`. A question of the Principal that holds up none or several is about none."""
+    if one.kind != "lead":
+        return name(one.run) if one.run else one.ref or one.url
+    held = {*refs_of(one.holds_up), *(link.rstrip(".,;:)>]") for link in LINK.findall(one.holds_up))}
+    return held.pop() if len(held) == 1 else ""
+
+
 @dataclass
 class Found:
     ident: str  # which decision this is, so it keeps its number while it waits
@@ -100,6 +149,8 @@ class Found:
     owner: str = ""  # who settles it, and why: owners.py
     owner_why: str = ""
     title: str = ""  # of its work item or PR, as anyone wrote it
+    link: str = ""  # the full link of that work item or PR
+    about: str = ""  # its title where `title` has none. Kept apart, as `title` is part of what the number stands for
 
     @cached_property
     def read(self) -> dict[str, str]:
@@ -122,7 +173,7 @@ class Found:
 
     @cached_property
     def short_title(self) -> str:
-        return short.clip(short.cleaned([self.title])[0], TITLE)
+        return cut(self.title)
 
     @property
     def called(self) -> str:
@@ -166,7 +217,7 @@ class Found:
         first, several = self.shorts[0], len(self.shorts) > 1
         whole = short.fitted("; ".join(one.ask for one in self.shorts), holds=first.holds) if several else first
         questions = [one.entry() for one in self.shorts] if several else []
-        return {"number": self.number, "title": self.short_title, "kind": self.kind, "ref": self.ref, "reference": self.reference, **whole.entry(), "holds": self.holds, "since": self.since, "choice": self.choice, "your_key": self.your_key, "questions": questions, "owner": self.owner, "owner_why": self.owner_why}
+        return {"number": self.number, "title": self.short_title or cut(self.about), "link": self.link, "kind": self.kind, "ref": self.ref, "reference": self.reference, **whole.entry(), "holds": self.holds, "since": self.since, "choice": self.choice, "your_key": self.your_key, "questions": questions, "owner": self.owner, "owner_why": self.owner_why}
 
 
 def sound(entry: object, kinds: dict[str, Any]) -> bool:
@@ -350,8 +401,11 @@ def listing(engine: Engine, cfg: dict[str, Any], seen: Seen | None = None, save:
         for one in moved:
             one.number = number_read(state, one)
     saved = seen.saved if seen and seen.saved else owners.Saved(engine, cfg, owners.principal_live(engine.store), runs, seen.log if seen else None)
+    look = linker(engine, runs)
     for one in found:
         one.owner, one.owner_why = owners.owner_of(saved, one)
+        title, one.link = look(about_of(one))
+        one.about = "" if one.title else title
     return found
 
 
@@ -712,12 +766,16 @@ def advice_of(one: Found, at: float) -> list[str]:
     return [f"Age: {ago(at - stamp(one.since))}", *chose]
 
 
-def text_of(one: Found) -> str:
+def text_of(one: Found, said: str = "") -> str:
+    """A decision in lines. `said` is the text printed already, so a link goes out once."""
     lines = []
     for n, part in enumerate(one.shorts):
         lines += [f"  {one.number}. {part.ask}" if n == 0 else f"     {part.ask}"]
         lines += [f"     {line}" for line in (one.label(part.place) if n else one.titled(part.place), *part.below(), *(f"{number}. {text}" for number, text in part.rows()), *part.advice())]
-    return "\n".join([*lines, *(f"     {line}" for line in advice_of(one, time.time()))])
+    lines += [f"     {line}" for line in advice_of(one, time.time())]
+    under = [line for line in (cut(one.about), one.link if unsaid(one.link, "\n".join([said, *lines])) else "") if line]
+    lines[2:2] = [f"     {line}" for line in under]  # under the line that names the decision
+    return "\n".join(lines)
 
 
 def record(engine: Engine, one: Found, choice: str, via: str) -> None:

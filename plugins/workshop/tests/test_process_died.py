@@ -130,7 +130,7 @@ class DeadHidden(Dies, test_hidden_check_passed_before.Reviewed):
         run = self.die(self.to_proof())
         self.waits(run)
         run = self.wait(run)
-        self.assertEqual(run.phase, "proof-hidden-0")
+        self.assertEqual(run.phase, "proof-hidden")
         run = self.die(run)
         self.assertEqual((run.stands, run.current["id"]), ("stop", "proof"))
         self.assertTrue(run.reason.startswith("The proof's hidden-0 run ended without a readable exit code"), run.reason)

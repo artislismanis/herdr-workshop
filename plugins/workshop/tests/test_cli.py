@@ -1004,6 +1004,7 @@ class JsonOutput(unittest.TestCase):
     @mock.patch("workshop.features.asks.listing", return_value=[])  # test_asks.py reads the list itself
     def test_needs_you_lists_what_the_board_does(self, _):
         engine = mock.Mock()
+        engine.store.folder.return_value = self.config.parent
         engine.store.all.return_value = [a_run("1", stands="stop", reason="tests fail"), a_run("2", stands="wait", reason="needs approval"), a_run("3", stands="working", your_turn=True), a_run("4", stands="working"), a_run("5", stands="stop", left_as="dropped")]
         engine.next_action.return_value = "a on the board"
         engine.choices_data.return_value = {"options": [], "typed": {"label": "Your answer", "command": "retry"}}
@@ -1013,9 +1014,9 @@ class JsonOutput(unittest.TestCase):
         code, out, _ = self.run_main("needs-you", "--json", engine=engine)
         shown = json.loads(out)
         self.assertEqual((code, set(shown)), (0, {"decisions", "runs", "dropped_merges", "red_bases", "clashes", "untested"}))
-        self.assertEqual(shown["dropped_merges"], [{"pr": "https://github.com/o/r/pull/9", "why": "DE-1 was rejected and is back at work"}])
+        self.assertEqual(shown["dropped_merges"], [{"pr": "https://github.com/o/r/pull/9", "why": "DE-1 was rejected and is back at work", "title": ""}])
         self.assertEqual([r["key"] for r in shown["runs"]], ["1", "2", "3"])
-        self.assertTrue(all(set(r) == RUN_KEYS | {"next", "choices"} for r in shown["runs"]))
+        self.assertTrue(all(set(r) == RUN_KEYS | {"next", "choices", "title", "link"} for r in shown["runs"]))
         self.assertTrue(shown["runs"][2]["your_turn"])
         code, text, _ = self.run_main("needs-you", engine=engine)
         self.assertEqual(re.findall(r"^\S+(?: turn)? +(r/\d)", text, re.M), ["r/1", "r/2", "r/3"])
@@ -1024,6 +1025,7 @@ class JsonOutput(unittest.TestCase):
     @mock.patch("workshop.features.asks.listing", return_value=[])
     def test_needs_you_says_a_draft_waits_for_your_review(self, _):
         engine = mock.Mock()
+        engine.store.folder.return_value = self.config.parent
         url = "https://github.com/o/r/pull/7"
         engine.store.all.return_value = [a_run("1", stands="finished", pr=url), a_run("2", stands="finished", pr=url, reviewing=True)]
         engine.reviewable.side_effect = lambda run: not run.on_a_pr
