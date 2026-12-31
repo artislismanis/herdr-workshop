@@ -4,7 +4,7 @@ import json
 import sys
 import time
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -27,15 +27,22 @@ class Ahead:
     steps: dict[str, bool]  # each step only the person can settle, and whether it only happens in some cases
     pr: str = ""
     risk: str = ""  # the highest given to its work item
+    title: str = ""  # of its work item or PR
+    link: str = ""  # the full link of that work item or PR
 
     def entry(self) -> dict[str, Any]:
-        return {"ref": self.ref, "steps": list(self.steps), "may": [step for step, may in self.steps.items() if may], "pr": self.pr}
+        return {"ref": self.ref, "title": self.title, "link": self.link, "steps": list(self.steps), "may": [step for step, may in self.steps.items() if may], "pr": self.pr}
 
     def wants(self) -> str:
         return ", ".join(f"{step} (may)" if may else step for step, may in self.steps.items())
 
-    def text(self) -> str:
-        return f"  {self.ref}: {self.wants()}" + (f"\n     {self.pr}" if self.pr and "merge" in self.steps else "")
+    def text(self, said: str = "") -> str:
+        """`said` is the text printed already, so a link goes out once."""
+        lines = [f"  {self.ref}: {self.wants()}", *([self.title] if self.title else [])]
+        for link in (self.link, self.pr if "merge" in self.steps else ""):
+            if asks.unsaid(link, "\n".join([said, *lines])):
+                lines.append(link)
+        return "\n     ".join(lines)
 
 
 def passed_over(steps: list[dict[str, Any]], at: int, asked: int) -> bool:
@@ -123,22 +130,30 @@ def coming(engine: Engine, cfg: dict[str, Any], cant: Callable[[str, object], No
     return [one for one in [*found, *queued(engine, cfg, cant)] if one.steps]
 
 
-def full_text(one: asks.Found) -> str:
+def full_text(one: asks.Found, said: str = "") -> str:
     """A decision as `needs-you` words it, then what it leaves out: its work item, and the full link of each PR."""
-    text = asks.text_of(one)
-    return "\n".join([text, *(f"     {ref}" for ref in dict.fromkeys([one.ref, *one.names]) if ref and ref not in text.split())])
+    text = asks.text_of(one, said)
+    return "\n".join([text, *(f"     {ref}" for ref in dict.fromkeys([one.ref, *one.names]) if ref and ref not in text.split() and not (asks.LINK.fullmatch(ref) and not asks.unsaid(ref, said)))])
 
 
 def show(engine: Engine, cfg: dict[str, Any], as_json: bool) -> None:
     decisions = asks.listing(engine, cfg)
-    ahead = coming(engine, cfg)
+    look = asks.linker(engine, engine.store.all())
+    ahead = [replace(one, title=asks.cut(title), link=link) for one in coming(engine, cfg) for title, link in [look(one.ref)]]
     if as_json:
         print(json.dumps({"decisions": [one.entry() | {"prs": one.names} for one in decisions], "ahead": [one.entry() for one in ahead]}, indent=2))
         return
+    said = ""
     for title, theirs in (("Waits on you now:", False), (f"{WITH_PRINCIPAL}:", True)):
         if listed := [one for one in decisions if (one.owner == PRINCIPAL) == theirs]:
-            print("\n".join([title, *map(full_text, listed)]))
+            print(title)
+            for one in listed:
+                print(text := full_text(one, said))
+                said += f"\n{text}"
     if ahead:
-        print("\n".join(["Will wait on you:", *(one.text() for one in ahead)]))
+        print("Will wait on you:")
+        for one in ahead:
+            print(text := one.text(said))
+            said += f"\n{text}"
     if not (decisions or ahead):
         print("Nothing waits on you tonight that workshop can see.")

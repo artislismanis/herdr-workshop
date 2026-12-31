@@ -2,6 +2,14 @@
   "calls": [
     {
       "argv": [
+        "api",
+        "repos/{owner}/{repo}/rules/branches/main?per_page=100"
+      ],
+      "stdout": [],
+      "code": 0
+    },
+    {
+      "argv": [
         "pr",
         "list",
         "--head",

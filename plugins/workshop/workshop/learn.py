@@ -14,7 +14,7 @@ from . import leaks, record_files
 from .events import ended_as, said_no
 from .pipeline import prompt_dirs, prompt_source, workflow_files
 from .reason_codes import kind_of
-from .review import finding_blocks, findings, load_notes, opens, stat_of, verdicts
+from .review import FILL, finding_blocks, findings, html_comments, load_notes, opens, stat_of, verdicts
 from .said import said_by
 from .shell import ToolError, passes
 from .store import Run, Store, stamp
@@ -39,15 +39,17 @@ def _kind(reason: str, code: str = "", word: str = "") -> str:
     return kind_of(reason, code, word=word)
 
 
-def _section(text: str) -> tuple[str, str, str, str]:
-    """A workflow.md around its standing decisions: what's before the heading, the heading or nothing, the decisions, and from the next heading on."""
-    head, mark, rest = text.partition(DECISIONS)
-    body, *after = re.split(r"^(?=##? )", rest, maxsplit=1, flags=re.MULTILINE)
-    return head, mark, body, "".join(after)
+def _section(text: str) -> tuple[str, str, str, str, str]:
+    """A workflow.md around its standing decisions: what's before the heading, the heading or nothing, the decisions and from the next heading on. Last come the decisions without comments. A heading in a comment doesn't count."""
+    head, mark, rest = html_comments(text).filled.partition(DECISIONS)
+    body = re.split(r"^(?=##? )", rest, maxsplit=1, flags=re.MULTILINE)[0]
+    start = len(head) + len(mark)
+    end = start + len(body)
+    return text[: len(head)], mark, text[start:end], text[end:], body.replace(FILL, "")
 
 
 def decisions(path: Path | None) -> str:
-    return "" if path is None else _section(path.read_text(encoding="utf-8"))[2].strip()
+    return "" if path is None else _section(path.read_text(encoding="utf-8"))[4].strip()
 
 
 def bare(line: str) -> str:
@@ -103,12 +105,18 @@ def unseen(line: str) -> bool:
     return visible(line) != line
 
 
+def marks_comment(line: str) -> bool:
+    return "<!--" in line or "-->" in line
+
+
 def refuse(line: str) -> None:
     """Stops a line that no file of decisions may have, as the file may be one every repo reads."""
     if kind := leaks.kind_of(line):
         raise leaks.SecretRefused(leaks.refusal(kind))
     if unseen(line):
         raise ToolError("the decision has a character that doesn't show, so it isn't written")
+    if marks_comment(line):
+        raise ToolError("the decision has `<!--` or `-->`, which could hide lines in workflow.md, so it isn't written")
 
 
 def new_workflow(target: Path) -> None:
@@ -119,7 +127,7 @@ def new_workflow(target: Path) -> None:
 def add_decision(workflow: Path, line: str) -> None:
     refuse(line)
     line = line.replace("\n", "\n  ")  # indented, so it reads back as one decision
-    head, mark, body, after = _section(workflow.read_text(encoding="utf-8"))
+    head, mark, body, after, _ = _section(workflow.read_text(encoding="utf-8"))
     if not mark:
         head, mark = head.rstrip() + "\n\n", DECISIONS
     gap = "\n" if after else ""
@@ -127,13 +135,21 @@ def add_decision(workflow: Path, line: str) -> None:
 
 
 def remove_decision(workflow: Path, line: str) -> bool:
-    """Takes it out of the standing decisions, and nowhere else in the file. False where it isn't one of them, and a wrapped one counts only whole, so nothing goes that you weren't shown."""
-    head, mark, body, after = _section(workflow.read_text(encoding="utf-8"))
-    lines = body.splitlines(keepends=True)
-    gone = {place for places, said in _items(lines) if said == bare(line) for place in places}
-    kept = [one for place, one in enumerate(lines) if place not in gone]
+    """Takes it out of the standing decisions, and nowhere else in the file. False where it isn't one of them, and a wrapped one counts only whole, so nothing goes that you weren't shown. Comments stay."""
+    text = workflow.read_text(encoding="utf-8")
+    head, mark, body, after, read = _section(text)
+    gone = {place for places, said in _items(read.splitlines()) if said == bare(line) for place in places}
     if not mark or not gone:
         return False
+    spans, start, kept = html_comments(text).spans, len(head) + len(mark), []
+    for place, one in enumerate(body.splitlines(keepends=True)):
+        end = start + len(one)
+        if place not in gone:
+            kept.append(one)
+        elif comment := "".join(text[max(a, start) : min(b, end)] for a, b in spans if a < end and b > start):
+            ending = one[len(one.splitlines()[0]) :]
+            kept.append(comment if comment.endswith(ending) else comment + ending)
+        start = end
     workflow.write_text("".join([head, mark, *kept, after]), encoding="utf-8")
     return True
 

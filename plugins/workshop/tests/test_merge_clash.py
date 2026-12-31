@@ -185,7 +185,7 @@ class Pairs(World):
         self.clash(1, 2, ["docs/log.md", "two\nlines.md"])
         self.tick()
         self.assertEqual(len(self.tried), 3)
-        self.assertEqual(self.needs_you(as_json=True)["clashes"], [{"prs": [url(1), url(2)], "files": ["docs/log.md", "two\nlines.md"], "merge_first": url(1)}])
+        self.assertEqual(self.needs_you(as_json=True)["clashes"], [{"prs": [url(1), url(2)], "files": ["docs/log.md", "two\nlines.md"], "merge_first": url(1), "titles": ["", ""]}])
         self.assertIn(f"clash     {url(1)} and {url(2)} clash in docs/log.md, 'two\\nlines.md'. Merge {url(1)} first.", self.needs_you())
 
     def test_a_second_tick_tries_nothing_and_a_moved_head_is_tried_again(self):
@@ -270,7 +270,7 @@ class Pairs(World):
         self.assertEqual((clashes, [one["prs"] for one in untested]), ([], [[url(1), url(2)], [url(2), url(3)]]))
         self.assertIn("git cat-file failed: h2", untested[0]["why"])
         self.assertIn(f"untested  {url(1)} and {url(2)} are untested: git cat-file failed", self.needs_you())
-        self.assertEqual(self.needs_you(as_json=True)["untested"], untested)
+        self.assertEqual(self.needs_you(as_json=True)["untested"], [pair | {"titles": ["", ""]} for pair in untested])
         self.tried = []
         self.tick()
         self.assertIn(("h1", "h2"), self.tried)

@@ -21,7 +21,7 @@ from typing import Any
 from . import acting, acting_guard, answers, autoapprove, causes, command_list, effects, events,features, followups, gh_login, label_check, line, old_names, operator, outcomes, reconcile, risk, session_token, shell, sizing, spacing, stops, tools, updates, workstream_lead
 from .backlog import SNAPSHOT, github_repo, poll
 from .board import show
-from .boardview import DONE_HOURS, LISTED, Standing, Work, heading, red_advice, red_merges
+from .boardview import DONE_HOURS, LISTED, Standing, Work, heading, number_of, red_advice, red_merges
 from .chat import CHAT, Chat
 from .doctor import doctor, left_as_found, machine, no_config, saved_files, Result
 from .engine_base import BASES, DATA_WAIT, DROPPED
@@ -272,33 +272,51 @@ def show_needs_you(engine: Engine, cfg: dict[str, Any], as_json: bool = False) -
     standing = Standing.of(engine.store, engine.reviewable, time.time(), cfg.get("done_hours", DONE_HOURS))
     runs = [run for row in standing.rows if row.group in LISTED for run in row.people if heading(run) == "Needs you"]
     dropped, red = read_state(engine.store, DROPPED), red_merges(read_state(engine.store, BASES))
-    clashes, untested = merge_clash.current(engine)
+    look = asks.linker(engine, engine.store.all())
+
+    def titled(ref: str) -> dict[str, str]:
+        title, link = look(ref)
+        return {"title": asks.cut(title), "link": link}
+
+    def under(pair: dict[str, Any]) -> str:
+        return "".join(f"\n          #{number_of(url)}: {title}" for url, title in zip(pair["prs"], pair["titles"]) if title)
+
+    clashes, untested = ([pair | {"titles": [titled(url)["title"] for url in pair["prs"]]} for pair in pairs] for pairs in merge_clash.current(engine))
     if as_json:
-        listed = [run_fields(run) | {"next": engine.next_action(run), "choices": engine.choices_data(run)} for run in runs]
+        listed = [run_fields(run) | {"next": engine.next_action(run), "choices": engine.choices_data(run)} | titled(asks.name(run)) for run in runs]
         decisions = [one.entry() for one in asks.listing(engine, cfg)]
-        print(json.dumps({"decisions": decisions, "runs": listed, "dropped_merges": [{"pr": url, "why": notice["why"]} for url, notice in dropped.items()], "red_bases": [{"pr": url, "why": red_advice(entry)} for url, entry in red.items()], "clashes": clashes, "untested": untested}, indent=2))
+        print(json.dumps({"decisions": decisions, "runs": listed, "dropped_merges": [{"pr": url, "why": notice["why"], "title": titled(url)["title"]} for url, notice in dropped.items()], "red_bases": [{"pr": url, "why": red_advice(entry), "title": titled(url)["title"]} for url, entry in red.items()], "clashes": clashes, "untested": untested}, indent=2))
         return
     found = asks.listing(engine, cfg)
     owned = {(one.repo, one.key): one.owner for one in found if one.run}
-    lines: dict[str, list[str]] = {owner: [] for owner in (owners.PERSON, owners.PRINCIPAL, owners.NOBODY)}
+    above = []
+    for word, url, why in [*(("dropped", url, notice["why"]) for url, notice in dropped.items()), *(("red", url, red_advice(entry)) for url, entry in red.items())]:
+        title = titled(url)["title"]
+        above.append(f"{word:9} {url} {why}" + (f"\n          {title}" if title else ""))
+    above += [f"{'clash':9} {merge_clash.said(clash)}{under(clash)}" for clash in clashes]
+    above += [f"{'untested':9} {merge_clash.said_untested(pair)}{under(pair)}" for pair in untested]
+    said = "\n".join(above)  # what goes out, so no link goes twice
+    texts: dict[str, list[str]] = {owner: [] for owner in (owners.PERSON, owners.PRINCIPAL, owners.NOBODY)}
+    for owner in texts:
+        for one in (one for one in found if one.owner == owner):
+            texts[owner].append(asks.text_of(one, said) + (f"\n     {one.owner_why}" if owner == owners.NOBODY else ""))
+            said += f"\n{texts[owner][-1]}"
+    lines: dict[str, list[str]] = {owner: [] for owner in texts}
     for run in runs:
         why = "" if (run.repo, run.key) in owned else f" A draft PR waits for your review: {run.pr}" if engine.reviewable(run) else f" {run.reason}"  # the list below gives it once
-        lines[owned.get((run.repo, run.key), owners.PERSON)].append(f"{run.label:9} {run.repo}/{run.key}{why}\n          {engine.next_action(run)}")
-    for line in lines[owners.PERSON]:
+        line = f"{run.label:9} {run.repo}/{run.key}{why}\n          {engine.next_action(run)}"
+        if (run.repo, run.key) not in owned:
+            title, link = titled(asks.name(run)).values()
+            if beside := " ".join(filter(None, (title, link if asks.unsaid(link, f"{said}\n{line}") else ""))):
+                line += f"\n          {beside}"
+            said += f"\n{line}"
+        lines[owned.get((run.repo, run.key), owners.PERSON)].append(line)
+    for line in [*lines[owners.PERSON], *above]:
         print(line)
-    for url, notice in dropped.items():
-        print(f"{'dropped':9} {url} {notice['why']}")
-    for url, entry in red.items():
-        print(f"{'red':9} {url} {red_advice(entry)}")
-    for clash in clashes:
-        print(f"{'clash':9} {merge_clash.said(clash)}")
-    for pair in untested:
-        print(f"{'untested':9} {merge_clash.said_untested(pair)}")
     for owner, title in ((owners.PERSON, "Decisions:"), (owners.PRINCIPAL, "With the Principal:"), (owners.NOBODY, "Waiting, with nothing to do yet:")):
-        texts = [asks.text_of(one) + (f"\n     {one.owner_why}" if owner == owners.NOBODY else "") for one in found if one.owner == owner]
-        above = [] if owner == owners.PERSON else lines[owner]
-        if texts or above:
-            print("\n".join([title, *above, *texts]))
+        over = [] if owner == owners.PERSON else lines[owner]
+        if texts[owner] or over:
+            print("\n".join([title, *over, *texts[owner]]))
 
 
 def show_list(cfg: dict[str, Any], as_json: bool) -> None:
@@ -319,6 +337,11 @@ def show_list(cfg: dict[str, Any], as_json: bool) -> None:
             found[name] = {"ready": [], "error": str(failed)}
     if as_json:
         print(json.dumps({"repos": found}, indent=2))
+
+
+def open_principal(engine: Engine, cfg: dict[str, Any], prefix: str, fresh: bool = False, **opened: bool) -> None:
+    chat = role_settings(cfg, "principal")
+    engine.tools.open_principal(engine.store.state_path("principal"), chat.get("mcp", []), chat.get("allow", []), chat.get("name", tools.PRINCIPAL_TAB), prefix if "work_items" in acts_of(cfg) else "", fresh=fresh, remote_control=chat.get("remote_control", False), **opened)
 
 
 def show_refresh(cfg: dict[str, Any], store: Store) -> None:
@@ -796,7 +819,7 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
             case "board":
                 show(engine, cfg)
             case "open-board":
-                engine.tools.open_board()
+                engine.tools.open_workspace(partial(open_principal, engine, cfg, prefix))
             case "workstream":
                 if argv[1] not in ("on", "off", "open") or len(argv) > 4:
                     print(help_text(command), file=sys.stderr)
@@ -814,8 +837,7 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
                     return 2
                 if argv[1:] == ["--fresh"] and (why := principal_wait.keep_chat(engine, engine.store.state_path("principal"))):
                     raise ToolError(f"The Principal stays open, as {why}. Where the person asks for a restart anyway, run `workshop lead --fresh --now`.")
-                chat = role_settings(cfg, "principal")
-                engine.tools.open_principal(engine.store.state_path("principal"), chat.get("mcp", []), chat.get("allow", []), chat.get("name", tools.PRINCIPAL_TAB), prefix if "work_items" in acts_of(cfg) else "", fresh="--fresh" in argv, remote_control=chat.get("remote_control", False))
+                open_principal(engine, cfg, prefix, fresh="--fresh" in argv)
             case _:
                 return added[command].run(engine, cfg, [*argv, "--json"] if as_json else argv, partial(waited, root)) or 0
         return 0

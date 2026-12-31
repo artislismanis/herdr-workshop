@@ -184,6 +184,8 @@ class Run:
     leaks_noticed: bool = False  # the last scan that worked found a secret in a tick's move, which no stop has named
     counted_pr: str = ""  # the PR whose files outside the plan were counted, so a stop between finding a PR and counting it can't skip it
     pushed: str = ""  # the head workshop last pushed, so it only ever replaces its own push
+    base_merges: list[list[str]] = field(default_factory=list)  # each [head before, base commit, merge commit] of the base that workshop merged in itself, the last blank while it does: features/early_update.md
+    their_pr: str = ""  # the PR a person had opened when workshop first pushed, as it gets no early update
     origin_held: str = ""  # the last commit on origin it saw the checkout hold, which a push may replace too
     held_theirs: bool = False  # a check before a force push saw a commit made elsewhere on its branch. Each run on that branch goes by it. Never cleared, as git's log forgets: docs/reference/safety.md
     start: str = ""  # the commit its checkout held when it began, which a go on its PR must have seen
@@ -703,10 +705,12 @@ TOP = "top.json"  # {"item": "repo/key"}, the top item
 
 def item_runs(runs: list[Run], name: str, key: str) -> tuple[Run | None, list[Run]]:
     """The own run of the work item `name/key`, and the live ones that help it: a check of it, or one on its PR. `workshop focus` and the pool of cores both count these."""
-    own = next((run for k in (key, f"prep-{key}") for run in runs if (run.repo, run.key) == (name, k)), None)
+    from .engine_base import same_pr  # here, as engine_base imports this file
+
+    own =next((run for k in (key, f"prep-{key}") for run in runs if (run.repo, run.key) == (name, k)), None)
     if not own:
         return None, []
-    return own, [r for r in runs if r.repo == name and r is not own and not r.over and (r.check_of == key or r.on_a_pr and own.pr and r.pr == own.pr)]
+    return own, [r for r in runs if r.repo == name and r is not own and not r.over and (r.check_of == key or r.on_a_pr and same_pr(r.pr, own.pr))]
 
 
 def copies() -> Path:
