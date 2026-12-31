@@ -353,7 +353,8 @@ class TheStop(Reading):
         self.sent(3)
         notes, moves, said = list(getattr(self.tools, "notes", [])), list(self.source.moves), list(self.source.sent)
         self.answer()
-        run = self.tick()
+        with mock.patch.object(principal_wait, "at_work", return_value=True):
+            run = self.tick()
         report = self.engine.store.files(run) / "fresh-read.md"
         self.assertEqual((run.stands, run.reason_code, run.current["id"]), ("stop", "fresh-read", "build"))
         self.assertEqual(run.reason, f"The fresh read of this run advises to go on. Its report is {report}.")

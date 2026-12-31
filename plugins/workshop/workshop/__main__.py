@@ -339,6 +339,11 @@ def show_list(cfg: dict[str, Any], as_json: bool) -> None:
         print(json.dumps({"repos": found}, indent=2))
 
 
+def open_principal(engine: Engine, cfg: dict[str, Any], prefix: str, fresh: bool = False, **opened: bool) -> None:
+    chat = role_settings(cfg, "principal")
+    engine.tools.open_principal(engine.store.state_path("principal"), chat.get("mcp", []), chat.get("allow", []), chat.get("name", tools.PRINCIPAL_TAB), prefix if "work_items" in acts_of(cfg) else "", fresh=fresh, remote_control=chat.get("remote_control", False), **opened)
+
+
 def show_refresh(cfg: dict[str, Any], store: Store) -> None:
     snapshot = poll(cfg, store)
     for name, repo in snapshot["repos"].items():
@@ -814,7 +819,7 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
             case "board":
                 show(engine, cfg)
             case "open-board":
-                engine.tools.open_board()
+                engine.tools.open_workspace(partial(open_principal, engine, cfg, prefix))
             case "workstream":
                 if argv[1] not in ("on", "off", "open") or len(argv) > 4:
                     print(help_text(command), file=sys.stderr)
@@ -832,8 +837,7 @@ def dispatch(argv: list[str], after: list[Callable[[int], None]] | None = None, 
                     return 2
                 if argv[1:] == ["--fresh"] and (why := principal_wait.keep_chat(engine, engine.store.state_path("principal"))):
                     raise ToolError(f"The Principal stays open, as {why}. Where the person asks for a restart anyway, run `workshop lead --fresh --now`.")
-                chat = role_settings(cfg, "principal")
-                engine.tools.open_principal(engine.store.state_path("principal"), chat.get("mcp", []), chat.get("allow", []), chat.get("name", tools.PRINCIPAL_TAB), prefix if "work_items" in acts_of(cfg) else "", fresh="--fresh" in argv, remote_control=chat.get("remote_control", False))
+                open_principal(engine, cfg, prefix, fresh="--fresh" in argv)
             case _:
                 return added[command].run(engine, cfg, [*argv, "--json"] if as_json else argv, partial(waited, root)) or 0
         return 0
