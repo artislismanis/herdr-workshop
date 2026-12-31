@@ -757,7 +757,32 @@ class Steps:
                 run.cut_report = ""
             if kept := self._set_unfinished_aside(run, step, cut) or self._keep_earlier(report):
                 text = f"{text}\n\nWorkshop set your report aside as `{kept}`. Write `{report}` again in full, whatever is asked above."
-        (send or self.tools.prompt)(agent, text)
+        self._send_prompt(run, agent, text, send)
+
+    def _send_prompt(self, run: Run, agent: str, text: str, send: Callable[[str, str], None] | None = None) -> None:
+        """Returns only once the agent has the message. One that stalls goes once more, at most once for each step of a run: docs/reference/operator.md, "What it keeps, and what it proposes"."""
+        send = send or self.tools.prompt
+        try:
+            send(agent, text)
+            return
+        except ToolError as stalled:
+            step = run.current
+            if run.check_of or not re.search(r"\bagent_prompt_stalled\b", str(stalled)) or run.ruled.get(f"{step['id']}:{rules.STALLED}"):
+                raise
+            self._count_rule(run, step, rules.STALLED)
+            try:
+                status = self.tools.agent_status(agent)
+            except Unanswered as silent:
+                raise stalled from silent
+            if status == "unknown":
+                raise
+            self.store.event(run, "rule_retried", step=step["id"], rule=rules.STALLED, reason=f"{step['id']} failed: {stalled}", until=0.0)
+        if status == "working":  # the first one arrived late
+            return
+        if run.independent:  # or a report planted since the first try would count
+            run.noted_report = ""
+            self._keep_earlier(self._report(run, run.pipeline["steps"][-1]))
+        send(agent, text)
 
     def _fail_step(self, run: Run, step: dict[str, Any], text: str) -> Path:
         """Ends the step FAILED with this as its report, for the caller to route."""
@@ -1210,7 +1235,7 @@ class Steps:
             run.phase, run.started_at = "prompted", self.clock()
             self.save(run)
         try:
-            self.tools.prompt(agent, f"{skill} Then read `{sent}` and follow it." if skill else f"Read `{sent}` and follow it.")
+            self._send_prompt(run, agent, f"{skill} Then read `{sent}` and follow it." if skill else f"Read `{sent}` and follow it.")
         except STOPS as failed:
             if looked_at and not isinstance(failed, Unanswered):
                 run.phase = "unsent"

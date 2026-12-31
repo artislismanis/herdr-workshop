@@ -1,7 +1,7 @@
 """Who a merge is for, and what each repo lets workshop merge without a person: features/without_me.md."""
 
 import sys
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -89,6 +89,16 @@ def cell_or_unread(engine: Engine, cfg: dict[str, Any], name: str, url: str) -> 
 def title_of(engine: Engine, url: str) -> str:
     slug, _, number = pr_key(url).partition("#")
     return engine.tools.numbered(slug, number).get("title", "")
+
+
+def updated_from(engine: Engine, url: str, head: str, runs: list[Run] | None = None) -> Iterator[str]:
+    """head, then each commit under it that only merges of the base lead up from, which workshop made before a push. Each needs its line in `updates.json`: features/early_update.md."""
+    yield head
+    noted = {merged: [before, tip] for run in (engine.store.all() if runs is None else runs) if pr_key(run.pr) == pr_key(url) for before, tip, merged in run.base_merges if merged}
+    made = engine.store.read(UPDATES).get(url, []) if noted else []
+    while (pair := noted.pop(head, None)) in made:
+        head = pair[0]
+        yield head
 
 
 def same_code(engine: Engine, cfg: dict[str, Any], name: str, url: str, was: str, head: str) -> bool:
@@ -212,13 +222,14 @@ def passed_by_hand(history: list[dict[str, Any]], runs: list[Run], step: str) ->
 def review_hold(engine: Engine, name: str, url: str, cell: str, head: str, now: str, left: str, checked: bool = False) -> str:
     """Why the reviews hold a merge the tick starts: features/merge_by_tick.md. head is the commit reviewed, now the one an update left and left the one the run pushed."""
     history = [e for e in engine.store.history() if e["repo"] == name]
-    said = [e["verdict"] for e in history if e["type"] == "second_ai_verdict" and e.get("head") in (head, now)]
+    runs = [r for r in engine.store.all() if r.repo == name and pr_key(r.pr) == pr_key(url)]
+    read = {*updated_from(engine, url, head, runs)}  # a review of any of these read this code
+    said = [e["verdict"] for e in history if e["type"] == "second_ai_verdict" and e.get("head") in {*read, now}]
     if said[-1:] == ["CHANGES_NEEDED"]:
         return ASKS_CHANGES
-    runs = [r for r in engine.store.all() if r.repo == name and pr_key(r.pr) == pr_key(url)]
     by_hand = passed_by_hand(history, runs, "ai-review")
     whole = [r for r in runs if not (r.replying or r.fixing)]  # those two review only their own commits
-    reviewed = said[-1:] == ["PASS"] or any(r.passed.get("ai-review", ["", ""])[1] == head for r in whole)
+    reviewed = said[-1:] == ["PASS"] or any(r.passed.get("ai-review", ["", ""])[1] in read for r in whole)
     if cell.endswith("-low") and head != left and not (checked or reviewed or by_hand) and head in reply_pushes(history, name, url):
         if not (owner := next((r for r in runs if r.review_head == head), None)):
             return DUE

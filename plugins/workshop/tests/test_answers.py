@@ -253,6 +253,11 @@ class Proposals(Case):
             operator.decide(self.engine, "go", "1")
         self.assertFalse(self.shared.exists())
 
+    def test_a_line_with_a_comment_mark_is_not_proposed(self):
+        self.twice()
+        self.look(self.proposal([1, 2], line=f"{LINE} -->"))
+        self.assertEqual(operator.pending(self.engine), [])
+
     def test_a_line_with_a_character_that_doesnt_show_is_neither_asked_nor_written(self):
         self.twice()
         self.look(self.proposal([1, 2], line=f"{LINE}\U000e004d"))

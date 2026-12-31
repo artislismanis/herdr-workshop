@@ -45,6 +45,7 @@ SHELL_TAB = "CLI"
 PRINCIPAL_CHAT = Path(__file__).parent.parent / "principal-chat.md"
 OPEN_BOARD = "prefix+shift+b opens it on the board."
 STOP_ENV = "WORKSHOP_STOP"  # features/asks.md
+KEPT = "refs/workshop/kept"  # features/leftovers.md, "Commits that workshop saves"
 HANDED_STOP: ContextVar[str] = ContextVar("handed_stop", default="")  # each thread of the board has its own
 REVIEW_WAIT = 40  # half-second checks while hunk starts
 PREFLIGHT_SECONDS = 120  # a login check that takes longer is waiting for someone to sign in
@@ -183,6 +184,7 @@ KILLS = (
 )
 # Run by path, so the repo's command gets no PYTHONPATH of workshop's.
 HUNG = 128 + signal.SIGRTMAX  # the exit code a shell gives a suite that workshop stopped
+STEP = "workshop_step"  # the shell function that runs one command of a list, which `cores.asked` reads as `sh -c`
 HOLD = "import sys; sys.path.insert(0, sys.argv.pop(1)); from workshop.suite import hold; sys.exit(hold(sys.argv[1:]))"
 KILL_LATER = "import sys; sys.path.insert(0, sys.argv[1]); from workshop.tools import kill_after; kill_after(int(sys.argv[2]), float(sys.argv[3]), sys.argv[4])"
 AGENT_ALLOW: list[str] = []  # phrases from [agents] allow: each lifts every deny rule that holds it, for every agent
@@ -339,6 +341,40 @@ def _by_dependabot(commit: dict[str, Any]) -> bool:
 
 def _checks(pr: dict[str, Any]) -> list[dict[str, str]]:
     return [{"name": c.get("name") or c.get("context", ""), "state": (c.get("conclusion") or c.get("status") or "") if c.get("__typename") == "CheckRun" else c.get("state", ""), "link": c.get("detailsUrl") or c.get("targetUrl") or ""} for c in pr["statusCheckRollup"] or []]
+
+
+NO_RULES = "to enable this feature"  # how GitHub refuses the rules of a private repo on a plan with none
+
+
+def _strict(rules: list[dict[str, Any]]) -> bool:
+    return any(rule["type"] == "required_status_checks" and rule["parameters"].get("strict_required_status_checks_policy") for rule in rules)
+
+
+def strict_rules(work: Path, branch: str) -> bool:
+    """Tools.strict() by the rulesets alone, where a guess on classic protection won't do."""
+    return _strict(run_json("gh", "api", f"repos/{{owner}}/{{repo}}/rules/branches/{quote(branch, safe='')}?per_page=100", cwd=work))
+
+
+def merge_state(url: str) -> str:
+    return run_json("gh", "pr", "view", url, "--json", "mergeStateStatus")["mergeStateStatus"]
+
+
+def commit_parents(work: Path, commit: str) -> list[str]:
+    """As the clone has them, so it can answer for a commit that isn't pushed."""
+    return run("git", "rev-parse", f"{commit}^@", cwd=work).split()
+
+
+def clean_merge(work: Path, ours: str, theirs: str, made: str) -> bool:
+    """Whether the commit made has the files of a merge of the two with no conflict."""
+    tools = Tools()
+    tree, conflicts = tools._merge_tree(work, ours, theirs)
+    return not conflicts and tree == tools.tree_id(work, made)
+
+
+def carried(work: Path, tree: str, fork: str, tip: str) -> str:
+    """A tree with what the base added from fork to tip merged in. A file that conflicts holds the markers, so it reads as changed."""
+    tools = Tools()
+    return tools._merge_tree(work, tools.commit_tree(work, tools.tree_id(work, tree), fork), tip)[0]
 
 
 def owner_repo(url: str) -> str:
@@ -539,11 +575,10 @@ def script(command: str | list[str]) -> str:
     """A command as one shell script. A list runs every step, so one report shows every failure, not only the first."""
     if isinstance(command, str):
         return command
-    lines = ["failed="]
-    for step in command:
-        quoted = shlex.quote(step)
-        lines += [f"printf '$ %s\\n' {quoted}", f"sh -c {quoted}; code=$?", f'[ $code = 0 ] || failed="$failed\n  "{quoted}" (exit $code)"']
-    return "\n".join([*lines, '[ -z "$failed" ] || { printf \'Failed:%s\\n\' "$failed"; exit 1; }'])
+    # Each command is written once, as the whole script is one argument: docs/how-to/write-a-qa-command.md.
+    run_step = f'{STEP}() {{\nprintf \'$ %s\\n\' "$1"\nsh -c "$1"; code=$?\n[ $code = 0 ] || failed="$failed\n  $1 (exit $code)"\n}}'
+    steps = [f"{STEP} {shlex.quote(step)}" for step in command]
+    return "\n".join(["failed=", run_step, *steps, '[ -z "$failed" ] || { printf \'Failed:%s\\n\' "$failed"; exit 1; }'])
 
 
 def _names(work: Path, *args: str, env: dict[str, str] | None = None) -> list[str]:
@@ -1553,6 +1588,10 @@ class Tools:
     def own_commits(self, work: Path, since: str, tip: str = "HEAD") -> int:
         return int(run("git", "rev-list", "--count", f"{since}..{tip}", cwd=work))
 
+    def unread_commits(self, work: Path, read: str, tip: str) -> int:
+        """The commits on tip that `read` has no copy of. A rebase leaves copies."""
+        return int(run("git", "rev-list", "--count", "--right-only", "--cherry-pick", f"{read}...{tip}", cwd=work))
+
     def reset_onto(self, work: Path, base: str) -> None:
         run("git", "fetch", "--no-tags", "origin", tracking_refspec(base), cwd=work)
         run("git", "reset", "--keep", tracking_ref(base), cwd=work)
@@ -1572,19 +1611,21 @@ class Tools:
             run("git", "fetch", "-q", "origin", f"refs/pull/{url.rstrip('/').rsplit('/', 1)[-1]}/head", cwd=work)
         return subprocess.run(["git", "merge-base", "--is-ancestor", "HEAD", pr_head], cwd=work, capture_output=True).returncode == 0
 
-    def lone_commit(self, work: Path, url: str = "", pr_head: str = "", branch_goes: bool = False) -> str:
-        """A commit this worktree has been on that would go with it, or "". One is safe on a local branch, on origin, in the PR, or in the log of the branch checked out, which outlasts the worktree. Where `branch_goes` too, that branch and its log keep nothing safe."""
-        been = self._been_on(work, "HEAD")
-        if not been:
+    def lone_commit(self, work: Path, url: str = "", pr_head: str = "", branch_goes: bool = False, only: str = "") -> str:
+        """A commit this worktree has been on that would go with it, or "". One is safe on a local branch, a tag, on origin, in the PR, under a ref of `keep_lone`, or in the log of the branch checked out, which outlasts the worktree. Where `branch_goes` too, that branch and its log keep nothing safe. `only` is a branch that goes with no worktree, so `HEAD` of `work` is left out."""
+        logged = only or subprocess.run(["git", "reflog", "exists", "HEAD"], cwd=work, capture_output=True).returncode == 0  # with none, git gives the log of the branch in its place
+        been = [f"refs/heads/{only}"] if only else self._been_on(work, "HEAD")
+        if not logged or not been:
             raise ToolError("git kept no log of its HEAD, so a commit it moved away from can't be seen")
-        branch = self.current_branch(work)
+        branch = only or self.current_branch(work)
         safe = self._been_on(work, f"refs/heads/{branch}") if branch else []
         but: list[str] = []
-        if branch and branch_goes:
+        if only or branch and branch_goes:
             been, safe, but = [*been, *safe], [], [f"--exclude={branch}"]
+        been += self._unplaced(work)
 
         def lone() -> str:
-            return run("git", "rev-list", "--max-count=1", *been, "--not", *but, "--branches", "--remotes=origin", *safe, cwd=work).strip()
+            return run("git", "rev-list", "--max-count=1", "--ignore-missing", *been, "--not", *but, "--branches", "--remotes=origin", "--tags", f"--glob={KEPT}", *safe, cwd=work).strip()
 
         if (found := lone()) and pr_head:
             self.on_pr(work, url, pr_head)  # fetches the head where it isn't here
@@ -1592,8 +1633,26 @@ class Tools:
             return lone()
         return found
 
+    def keep_lone(self, repo: Path, branch: str, commit: str) -> str:
+        """Saves a commit under a ref that outlasts the branch, and gives the ref: features/leftovers.md, "Commits that workshop saves"."""
+        ref = f"{KEPT}/{branch}/{commit[:12]}"
+        run("git", "update-ref", ref, commit, "", cwd=repo)  # "" refuses a ref that is there, which holds another commit
+        return ref
+
     def _been_on(self, work: Path, ref: str) -> list[str]:
-        return list(dict.fromkeys(run("git", "log", "--walk-reflogs", "--format=%H", ref, "--", cwd=work).split()))
+        """Each commit in the log of a ref, from both sides of each line: features/leftovers.md, "Which commits are safe". One that a line moved from can be all zeros, or gone from git."""
+        moved_to = run("git", "log", "--walk-reflogs", "--format=%H", ref, "--", cwd=work).split()
+        log = work / run("git", "rev-parse", "--git-path", f"logs/{ref}", cwd=work).strip()
+        moved_from = re.findall(rb"^[0-9a-f]+", log.read_bytes(), re.MULTILINE) if log.is_file() else []
+        return list(dict.fromkeys([*moved_to, *(commit.decode() for commit in moved_from)]))
+
+    def _unplaced(self, work: Path) -> list[str]:
+        """Each commit that any log of the repo holds only as the one a line moved from, where git keeps no log files for `_been_on` to read. Git doesn't say which log: features/leftovers.md, "Logs kept in `reftable`"."""
+        if run("git", "config", "--local", "--default", "files", "--get", "extensions.refstorage", cwd=work).strip() == "files":
+            return []
+        held = run("git", "rev-list", "--no-walk", "--reflog", cwd=work).split()
+        moved_to = set(run("git", "log", "--walk-reflogs", "--all", "--format=%H", "--", cwd=work).split())
+        return [commit for commit in held if commit not in moved_to]
 
     def fork_point(self, work: Path, base: str, ref: str = "HEAD") -> str:
         return run("git", "merge-base", tracking_ref(base), ref, cwd=work).strip()
@@ -2124,10 +2183,9 @@ class Tools:
         """Whether the base asks for an up-to-date branch. Classic protection hides that from read access, so GitHub's state for the PR stands in."""
         owner, repo = url.rstrip("/").split("/")[-4:-2]
         path, name = f"repos/{owner}/{repo}", quote(branch, safe="")
-        rules = run_json("gh", "api", f"{path}/rules/branches/{name}?per_page=100")
-        if any(rule["type"] == "required_status_checks" and rule["parameters"].get("strict_required_status_checks_policy") for rule in rules):
+        if _strict(run_json("gh", "api", f"{path}/rules/branches/{name}?per_page=100")):
             return True
-        state = run_json("gh", "pr", "view", url, "--json", "mergeStateStatus")["mergeStateStatus"]
+        state = merge_state(url)
         if state == "BEHIND":
             return True
         found = run_json("gh", "api", f"{path}/branches/{name}")
@@ -2140,7 +2198,7 @@ class Tools:
         try:
             return run_json("gh", "api", f"{path}/rules/branches/{name}?per_page=100")
         except ToolError as refused:
-            if "to enable this feature" not in str(refused):  # a private repo on a plan with no rules has none to enforce
+            if NO_RULES not in str(refused):  # a private repo on a plan with no rules has none to enforce
                 raise
             return []
 

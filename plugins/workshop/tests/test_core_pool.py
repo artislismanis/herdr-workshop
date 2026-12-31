@@ -139,6 +139,36 @@ class Size(Pool):
                 with self.subTest(argv=argv):
                     self.assertEqual(cores.asked(argv), most)
 
+    def test_a_command_in_a_list_asks_for_its_workers(self):
+        for command, most in (("pytest -n 8 a.py", 8), ("bats --jobs 2 a.bats", 2)):
+            with self.subTest(command=command), mock.patch.object(suite, "run") as run:
+                suite.hold(["", "", "sh", "-c", workshop_tools.script(["true", command])])
+                self.assertEqual(cores.asked(run.call_args.args[0]), most)
+
+    def test_every_generated_list_asks_for_the_most_workers_its_test_commands_name(self):
+        before = ("", "X=1 ", "cd a && ", "uv run ", "uvx --with pytest-xdist==3.9.0 ", "timeout 9 ", "true; ", "echo 'it''s' | ", "if true\nthen ", "cat <<'END@'\npytest -n 99\nEND@\n")
+        after = ("", " a.py", " 'a b.py' \"it's.py\"", " -k 'x -n 99'", " \\\n  a.py", " 2>&1 | tail -n 99", " # pytest -n 99", " && git log -n 99", "; make -j 99")
+        runners = {"pytest": ("-n {}", "-n{}", "-n={}", "--numprocesses {}", "--numprocesses={}"), "pytest@9.2.0": ("-n {}",), "bats": ("-j {}", "-j{}", "--jobs {}", "--jobs={}")}
+        none = ("true", "git log -n 99", "make -j 99 build", "echo 'pytest -n 99'", "# bats -j 99", "pytest a.py", "pytest -n auto", "tail -n 99 a | sort", "cat <<END@\nbats -j 99\nEND@")
+        for seed in range(500):
+            pick = random.Random(seed)
+            command, most = [], 0
+            for at in range(pick.randrange(1, 7)):
+                end = f"END{at}"  # its own, as two heredocs of a list with one end word can hide a command between them
+                if pick.random() < 0.4:
+                    command.append(pick.choice(none).replace("END@", end))
+                    continue
+                count, runner = pick.randrange(1, 33), pick.choice(list(runners))
+                start = pick.choice(before).replace("END@", end)
+                text = f"{start}{runner} {pick.choice(runners[runner]).format(count)}{pick.choice(after)}" + ("\nfi" if start.startswith("if") else "")
+                command.append(f"sh -c {shlex.quote(text)}" if pick.random() < 0.2 else text)
+                most = max(most, count)
+            with self.subTest(seed=seed, command=command), mock.patch.object(suite, "run") as run:
+                for one in command:
+                    subprocess.run(["sh", "-nc", one], check=True)  # a whole command, as the shell reads it
+                suite.hold(["", "", "sh", "-c", workshop_tools.script(command)])
+                self.assertEqual(cores.asked(run.call_args.args[0]), most)
+
     def test_the_most_workers_a_command_names_is_what_it_asks_for(self):
         for argv, most in ((["pytest", "-n", "4", "tests"], 4), (["pytest", "-n16"], 16), (["pytest", "--numprocesses=3"], 3), (["bats", "--jobs", "8"], 8), (["bats", "-j2"], 2), (["sh", "-c", "pytest -n 2 a && bats -j 6 b"], 6), (["pytest", "-n", "auto"], 0), (["pytest", "tests/test_n.py"], 0)):
             with self.subTest(argv=argv):

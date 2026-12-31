@@ -21,7 +21,7 @@ The tick checks all of this before the PR leaves draft. It checks all of it agai
 
 Last, the tick reads the events and the comments of the PR on GitHub. It waits where it can't read them. It reads the comments only in a repo with `watch` on.
 
-A review stays good where the tick's waiting merge brings in the base cleanly. A base merged in before the tick starts needs a new review. So does a conflict fix.
+A review stays good where the tick's waiting merge brings in the base cleanly. It also holds over a [merge that workshop put on record](early_update.md#what-still-holds). That is a merge of the base before a push. Any other merge of the base before the tick starts needs a new review, as does a conflict fix.
 
 One PR merges at a time in each repo. None merges until the checks on the base have passed, or its tip is [proven](install.md#a-proven-commit) with no red check. While a merge waits, the tick looks at no other PR in that repo. `workshop status` then says `another merge in this repo goes first`, unless a PR has a reason of its own. The event log records each merge as `merged_by_tick`. Its `tip` says `waited` where the checks on the base had passed, and `proven` where the merge didn't wait for them.
 
@@ -53,7 +53,7 @@ A link to a PR on GitHub has more than one spelling, such as `pull/09` or `www.g
 
 In that spelling, the host has plain letters, digits, `.` and `-` alone. The owner and repo can have `_` too, and the number has digits alone. Workshop refuses any other form as `not a PR link`.
 
-`workshop pr`, `reply`, `fix-ci` and `fix-conflict` save the link in this form too. They keep the owner and repo as typed. They name the run by the plain number. The holds of the tick also count a run saved in another form.
+`workshop pr`, `reply`, `fix-ci` and `fix-conflict` save the link in this form too. They keep the owner and repo as typed. They name the run by the plain number. Workshop matches a run to its PR however the run spells the link.
 
 A run at work on the PR ends a saved merge, however the run spells the link. A review doesn't end it. Nor does the run that listed the PR, or a conflict fix your go waits for.
 

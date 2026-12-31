@@ -28,6 +28,7 @@ FLAKY = "flaky check"  # not in RULES: a red check is no stop, so the ci step as
 OPTIONAL = "optional check"  # as FLAKY: the rerun of a red check the base doesn't require
 BUSY = "pane busy"  # not in RULES: herdr refusing a pane whose shell isn't ready is no stop, so the start tries again itself
 BUSY_WAITS = (5, 10)  # seconds before each further try at that start
+STALLED = "prompt stalled"  # not in RULES: the same message goes again from where it was sent, so no step starts again
 
 
 def match(reason: str, code: str, word: str = "") -> Rule | None:
