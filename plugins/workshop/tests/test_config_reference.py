@@ -12,7 +12,7 @@ from pathlib import Path
 from test_config_examples import REFERENCE, known_keys
 
 from workshop import gh_login, pipeline, profiles, publishers, scoring, throttle
-from workshop.features import focus, known_settings, without_me
+from workshop.features import dashboards, focus, known_settings, without_me
 
 PLUGIN = Path(__file__).resolve().parents[1]
 PAGE = (PLUGIN.parents[1] / "docs/reference/config.md").read_text(encoding="utf-8")
@@ -30,6 +30,7 @@ CONSTANTS = {
     ("github",): gh_login.FILE_KEYS,
     ("publishers",): publishers.KEYS,
     ("scorers",): scoring.KEYS,
+    ("dashboards",): dashboards.KEYS,
     CELL: profiles.CELL_KEYS,
     STEP: pipeline.STEP_KEYS - REFUSED,
     (*STEP, "then", "*"): pipeline.RULE_KEYS - {"word"},  # `expand` refuses it in a rule of a person
@@ -51,6 +52,7 @@ UNTRACED = {
     ("features/__init__.py", "cfg[name]", ()),  # each feature's check_settings gets the table named for its file
     ("features/__init__.py", "name in cfg", ()),
     ("features/board_errors.py", "table.items()", ()),  # it looks through each key for a token, and reads none by name
+    ("features/dashboards.py", "table.get(key, '')", ("dashboards",)),
     ("features/focus.py", "self.limits[limit]", ("focus",)),
     ("features/focus.py", "table.items()", ("focus",)),
     ("features/without_me.py", "table.items()", (*REPO, "without_me")),
@@ -91,7 +93,7 @@ UNFOLLOWED = {
     ("boardview.py", "{url: one for one in found if not one.run for url in one.nam", ("backlog",)),
     ("features/breaks.py", "json.dumps(job)", (*REPO, "commands", "touched")),  # the script reads each pattern, and no key by name
     ("features/diff_rules.py", "any((rule.commands for rule in rules))", (*REPO, "commands")),
-    ("features/otel.py", "(response.status, response.read(65536))", ("scorers", "labels")),
+    ("features/otel.py", "(response.status, response.read(room))", ("scorers", "labels")),
     ("features/page.py", "asks.LINK.fullmatch(ref)", ("backlog",)),
     ("features/page.py", "dict.fromkeys((ref for ref in [one.ref, *one.names] if asks.", ("backlog",)),
     ("features/tonight.py", "json.dumps({'decisions': [one.entry() | {'prs': one.names} f", ("backlog",)),

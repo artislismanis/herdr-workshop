@@ -336,6 +336,17 @@ The name of the emoji to use at each point. All but `claim` need `after_post = "
 |---|---|---|
 | `rounds` | Times one step sends the work back before the builder writes a [design note](../../plugins/workshop/workshop/features/design_note.md) | `2` |
 
+## `[dashboards]`
+
+[The upload of the dashboards](../../plugins/workshop/workshop/features/dashboards.md) in `telemetry/`. Leave the table out for no upload.
+
+| Key | What it does | Default |
+|---|---|---|
+| `url` | The address of Grafana | needed |
+| `folder` | The uid of the folder the dashboards are in | needed |
+| `token_file` | The path of the file with the token, never the token | needed |
+| `ca_file` | The certificate of a private authority | none |
+
 ## `[throttle]`
 
 How workshop keeps some of your Claude limits for you. The figures are percent, apart from the hours and days.

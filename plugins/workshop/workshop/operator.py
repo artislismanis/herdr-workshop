@@ -10,8 +10,8 @@ from typing import Any
 
 from . import answers, leaks, learn
 from .engine import STOPS, Engine
-from .learn import add_decision
-from .pipeline import workflow_files, workflow_source
+from .learn import add_decision, new_workflow
+from .pipeline import prompt_dirs, workflow_files, workflow_source
 from .engine_base import RETRY_AFTER
 from .reason_codes import PERSON, UNKNOWN, at_round_cap, only_a_person, own_code, refused, waiting
 from .review import finding_blocks, findings
@@ -150,8 +150,8 @@ def at_cap(run: Run) -> bool:
 
 
 def yours(engine: Engine, run: Run) -> bool:
-    """Whether only you may set this stop going: a decision about it is open, or it is high-risk at the cap."""
-    if run.stands not in ("stop", "wait"):
+    """Whether only you may set this run going: a decision about it is open, or it is high-risk at the cap."""
+    if run.stands == "working":  # a named run at work still gets its conflict agent: features/hold.md
         return False
     if set_aside(engine, run):
         return True
@@ -509,11 +509,20 @@ def asked_of(asked: str) -> str:
 
 def remember(run: Run, asked: str, text: str) -> None:
     """Your answer to a question the decisions didn't cover joins them, so no run asks it again."""
-    workflow = workflow_source(Path(run.repo_path), run.repo)
     ask = asked_of(asked)
-    if workflow is None or not ask or not text.strip():
-        return
-    add_decision(workflow, f"{ask} {text.strip()}")
+    if not ask:
+        raise ToolError(f"{run.key}: the question has no ask line to file your words under, so nothing was saved.")
+    line = f"{ask} {text.strip()}"
+    learn.refuse(line)  # before the file is made
+    repo = Path(run.repo_path)
+    workflow = workflow_source(repo, run.repo)
+    target = workflow or dict(prompt_dirs(repo, run.repo))["yours for this repo"].parent / "workflow.md"
+    try:
+        if workflow is None:
+            new_workflow(target)
+        add_decision(target, line)
+    except (OSError, UnicodeError) as failed:
+        raise ToolError(f"Nothing was saved, as {target} couldn't be written: {failed}") from failed
 
 
 def unsettled(engine: Engine, run: Run) -> str:
@@ -617,8 +626,7 @@ def decide(engine: Engine, word: str, number: str) -> str:
         if not target.is_file():
             if str(target) != one["shared"]:  # a repo's own file made anew would hide the shared one
                 raise ToolError(f"{target} has gone, so add `- {line}` under {learn.DECISIONS} by hand, or say no.")
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text("# Workflow choices\n", encoding="utf-8")
+            new_workflow(target)
         if not learn.stands([target], line):
             add_decision(target, line)
         engine.store.note(one["repo"], one["key"], "decision_kept")

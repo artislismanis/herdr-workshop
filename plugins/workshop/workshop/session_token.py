@@ -8,7 +8,7 @@ import sys
 from collections.abc import Callable, Iterable
 from pathlib import Path
 
-from . import gh_login, spacing
+from . import env_dump, gh_login, spacing
 from .livecheck import OUTER_STATE
 from .pipeline import ID
 from .tools import LOCAL_SETTINGS, refuses_acting
@@ -109,8 +109,8 @@ def guard_main(root: Path) -> int:
         local = Path(os.environ.get("CLAUDE_PROJECT_DIR") or json.loads(stdin or "{}").get("cwd") or "/") / LOCAL_SETTINGS
         if local.exists() and (refused := spacing.refusal(stdin, local)):
             return refused
-        # A session of yours in a delivered worktree keeps these settings, and its tests are its own affair.
-        return unpooled_refusal(stdin) if run_agent(root, stdin, dict(os.environ)) else ""
+        # A session of yours in a delivered worktree keeps these settings, and what it runs is its own affair.
+        return env_dump.refusal(stdin) or unpooled_refusal(stdin) if run_agent(root, stdin, dict(os.environ)) else ""
 
     return spacing.answer(judge)
 

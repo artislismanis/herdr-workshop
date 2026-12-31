@@ -11,7 +11,9 @@ The **Six questions** dashboard has six panels on one screen. Each asks a questi
 
 1. Set up the telemetry store, as in [Track Claude Code spend](track-claude-code-spend.md).
 2. In Grafana, pick **Dashboards** → **New** → **Import**.
-3. Upload `telemetry/questions-dashboard.json`, then `telemetry/trials-dashboard.json`. Upload a file again after each change to it. Grafana doesn't read the repo.
+3. Upload `telemetry/questions-dashboard.json`, then `telemetry/trials-dashboard.json`.
+
+With [`[dashboards]`](../../plugins/workshop/workshop/features/dashboards.md) set up, the tick uploads each change to these files. Write no release step for them. Without the table, upload a changed file again. Grafana doesn't read the repo.
 
 The panels fill after the first tick of a UTC day. Pick a machine with `host`. The list has no All, as medians from two machines don't add up.
 

@@ -302,6 +302,25 @@ class Review(Case):
                     self.assertEqual((run.stands, run.offered, report.exists()), (status, False, False))
                 self.assertIn("finished without writing second-ai-review.md", run.reason)
 
+    def test_a_report_planted_between_two_tries_at_a_stalled_prompt_is_never_taken(self):
+        run = self.asked(BLOCKED)
+        report = self.engine.store.files(run) / "second-ai-review.md"
+        real, tried = self.tools.prompt, []
+
+        def stalls_once(agent, text):
+            tried.append(text)
+            if len(tried) > 1:
+                return real(agent, text)
+            report.write_text(CLEAN, encoding="utf-8")
+            raise ToolError("agent_prompt_stalled")
+
+        self.tools.prompt = stalls_once
+        run = self.engine.answer(run, "the gross one")
+        self.assertEqual((run.stands, tried, report.exists()), ("working", [tried[0]] * 2, False), run.reason)
+        self.tools.statuses[run.step_agent] = "idle"  # it replies and leaves the file alone
+        run = self.engine.advance(run)
+        self.assertEqual((run.stands, run.offered, report.exists()), ("working", False, False), run.reason)
+
     def test_a_reviewer_sent_back_to_its_report_writes_it_again(self):
         self.draft()
         self.tick()
@@ -375,12 +394,12 @@ class Review(Case):
                         continue
                     if node.attr == "reviewer_report":
                         readers.add(where)
-                    if node.attr in ("prompt", "tell", "nudge") and getattr(node.value, "attr", "") == "tools" and id(node) not in routed:
+                    if node.attr == "_send_prompt" or node.attr in ("prompt", "tell", "nudge") and getattr(node.value, "attr", "") == "tools" and id(node) not in routed:
                         senders.add(where)
         self.assertEqual(readers, {"engine_reviews._finish_independent", "engine_reviews._finish_check", "engine_reviews.end_if_merged", "tick.start_reviews"})
         self.assertEqual(named, set())  # the path comes from the step, so no code builds its own
-        # A new turn sets the report aside, as `_prompt_agent` does itself. A your-review is the builder's.
-        self.assertEqual(senders, {"engine_steps._new_turn", "engine_steps._prompt_agent", "engine_steps._brief_lead"})
+        # A new turn sets the report aside, as `_prompt_agent` and the second try of `_send_prompt` do themselves. A your-review is the builder's.
+        self.assertEqual(senders, {"engine_steps._new_turn", "engine_steps._prompt_agent", "engine_steps._brief_lead", "engine_steps._send_prompt"})
 
         opened, real = set(), io.open
 
@@ -664,6 +683,24 @@ class LimitedStart(Review):
                     self.tick()
                     (review,) = self.reviews()
                     self.assertEqual(self.marks()[0], review.key)
+
+    def test_a_refused_second_ai_review_and_a_refused_second_check_are_both_tried_again(self):
+        self.draft()
+        with self.reading(Limited("used up")):
+            self.tick()
+        self.tick()
+        self.assertEqual(len(self.reviews()), 1)
+
+        self.doCleanups()
+        self.setUp()
+        self.cfg["repos"]["repo"]["second_check"] = ["medium"]
+        run = self.draft(wants=False)
+        run.cell, run.pushed, self.tools.heads = "S-medium", "one", ["one"]
+        self.engine.save(run)
+        with mock.patch("workshop.features.second_check.begin_check", side_effect=Limited("used up")):
+            self.tick()
+        self.tick()
+        self.assertEqual(len([r for r in self.engine.store.all() if r.check_of]), 1)
 
     def test_another_failure_keeps_the_mark_sends_one_notice_and_is_not_tried_again(self):
         self.draft()

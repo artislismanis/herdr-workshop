@@ -616,7 +616,10 @@ def name_parts(work_item: str) -> tuple[str, str, str]:
 
 
 def work_item_cell(work_item: str, width: int) -> str:
-    """A long repo name gives way before the work item's or PR's number. A key as long as a title is cut at its end."""
+    """A long repo name gives way before the work item's or PR's number. A key as long as a title is cut at its end, and the PR number stays."""
+    head, space, number = work_item.rpartition(" #")
+    if space and columns(space + number) < width < columns(work_item):
+        return cell(work_item_cell(head, width - columns(space + number)).rstrip() + space + number, width)
     repo, mark, key = name_parts(work_item)
     room = width - 1 - columns(key)
     return cell(f"{cell(repo, room)}{mark}{key}" if mark and 1 < room < columns(repo) else work_item, width)

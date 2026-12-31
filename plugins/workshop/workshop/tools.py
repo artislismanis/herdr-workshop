@@ -182,6 +182,7 @@ KILLS = (
 )
 # Run by path, so the repo's command gets no PYTHONPATH of workshop's.
 HUNG = 128 + signal.SIGRTMAX  # the exit code a shell gives a suite that workshop stopped
+STEP = "workshop_step"  # the shell function that runs one command of a list, which `cores.asked` reads as `sh -c`
 HOLD = "import sys; sys.path.insert(0, sys.argv.pop(1)); from workshop.suite import hold; sys.exit(hold(sys.argv[1:]))"
 KILL_LATER = "import sys; sys.path.insert(0, sys.argv[1]); from workshop.tools import kill_after; kill_after(int(sys.argv[2]), float(sys.argv[3]), sys.argv[4])"
 AGENT_ALLOW: list[str] = []  # phrases from [agents] allow: each lifts every deny rule that holds it, for every agent
@@ -338,6 +339,40 @@ def _by_dependabot(commit: dict[str, Any]) -> bool:
 
 def _checks(pr: dict[str, Any]) -> list[dict[str, str]]:
     return [{"name": c.get("name") or c.get("context", ""), "state": (c.get("conclusion") or c.get("status") or "") if c.get("__typename") == "CheckRun" else c.get("state", ""), "link": c.get("detailsUrl") or c.get("targetUrl") or ""} for c in pr["statusCheckRollup"] or []]
+
+
+NO_RULES = "to enable this feature"  # how GitHub refuses the rules of a private repo on a plan with none
+
+
+def _strict(rules: list[dict[str, Any]]) -> bool:
+    return any(rule["type"] == "required_status_checks" and rule["parameters"].get("strict_required_status_checks_policy") for rule in rules)
+
+
+def strict_rules(work: Path, branch: str) -> bool:
+    """Tools.strict() by the rulesets alone, where a guess on classic protection won't do."""
+    return _strict(run_json("gh", "api", f"repos/{{owner}}/{{repo}}/rules/branches/{quote(branch, safe='')}?per_page=100", cwd=work))
+
+
+def merge_state(url: str) -> str:
+    return run_json("gh", "pr", "view", url, "--json", "mergeStateStatus")["mergeStateStatus"]
+
+
+def commit_parents(work: Path, commit: str) -> list[str]:
+    """As the clone has them, so it can answer for a commit that isn't pushed."""
+    return run("git", "rev-parse", f"{commit}^@", cwd=work).split()
+
+
+def clean_merge(work: Path, ours: str, theirs: str, made: str) -> bool:
+    """Whether the commit made has the files of a merge of the two with no conflict."""
+    tools = Tools()
+    tree, conflicts = tools._merge_tree(work, ours, theirs)
+    return not conflicts and tree == tools.tree_id(work, made)
+
+
+def carried(work: Path, tree: str, fork: str, tip: str) -> str:
+    """A tree with what the base added from fork to tip merged in. A file that conflicts holds the markers, so it reads as changed."""
+    tools = Tools()
+    return tools._merge_tree(work, tools.commit_tree(work, tools.tree_id(work, tree), fork), tip)[0]
 
 
 def owner_repo(url: str) -> str:
@@ -538,11 +573,10 @@ def script(command: str | list[str]) -> str:
     """A command as one shell script. A list runs every step, so one report shows every failure, not only the first."""
     if isinstance(command, str):
         return command
-    lines = ["failed="]
-    for step in command:
-        quoted = shlex.quote(step)
-        lines += [f"printf '$ %s\\n' {quoted}", f"sh -c {quoted}; code=$?", f'[ $code = 0 ] || failed="$failed\n  "{quoted}" (exit $code)"']
-    return "\n".join([*lines, '[ -z "$failed" ] || { printf \'Failed:%s\\n\' "$failed"; exit 1; }'])
+    # Each command is written once, as the whole script is one argument: docs/how-to/write-a-qa-command.md.
+    run_step = f'{STEP}() {{\nprintf \'$ %s\\n\' "$1"\nsh -c "$1"; code=$?\n[ $code = 0 ] || failed="$failed\n  $1 (exit $code)"\n}}'
+    steps = [f"{STEP} {shlex.quote(step)}" for step in command]
+    return "\n".join(["failed=", run_step, *steps, '[ -z "$failed" ] || { printf \'Failed:%s\\n\' "$failed"; exit 1; }'])
 
 
 def _names(work: Path, *args: str, env: dict[str, str] | None = None) -> list[str]:
@@ -876,7 +910,7 @@ def _transcript_rules(home: Path) -> list[str]:
     return [f"Edit(/{folder}/*.jsonl)", *_check_bash(f"{folder.name}/*.jsonl")]
 
 
-ONE_ENDING = {"merge-soon", *command_list.OLD_NAMES}  # no other command starts with these, so one * does for each ending: features/second_check.md, Deny rules of a checker
+ONE_ENDING = {"merge-soon", "upload-dashboards", *command_list.OLD_NAMES}  # no other command starts with these, so one * does for each ending: features/second_check.md, Deny rules of a checker
 
 
 def _unmarked() -> dict[str, tuple[str, ...]]:
@@ -1057,8 +1091,20 @@ def read_rule(folder: Path) -> str:
 def token_file_rules() -> list[str]:
     """Every token file in the config. Few and broad, as auto mode limits the size of the rules. A path in another spelling gets past: docs/reference/safety.md."""
     github = config().get("github", {}) if config_path().is_file() else {}
-    files = dict.fromkeys(Path(github[key]).expanduser() for key in gh_login.FILE_KEYS if key in github)
+    files = dict.fromkeys([*(Path(github[key]).expanduser() for key in gh_login.FILE_KEYS if key in github), *_dashboard_tokens()])
     return [rule for path in files for rule in (f"Read(/{path})", *(f"Bash(*{spelled}*)" for spelled in _spellings(path)))]
+
+
+def _dashboard_tokens() -> list[Path]:
+    """The Grafana token file of the config, and of the one outside a live check, whose own has no `[dashboards]`."""
+    found = []
+    for path in filter(None, (config_path(), os.environ.get(livecheck.OUTER_CONFIG))):
+        table = tomllib.loads(Path(path).read_text(encoding="utf-8")).get("dashboards") if Path(path).is_file() else None
+        named = table.get("token_file") if isinstance(table, dict) else None
+        token = Path(os.path.expanduser(named)) if isinstance(named, str) else Path()  # Path raises on an unknown `~name`
+        if token.is_absolute() and not token.is_dir():  # a rule on a short path or a folder would deny far too much
+            found.append(token)
+    return found
 
 
 def hide_hooks() -> dict[str, Any]:
@@ -2071,10 +2117,9 @@ class Tools:
         """Whether the base asks for an up-to-date branch. Classic protection hides that from read access, so GitHub's state for the PR stands in."""
         owner, repo = url.rstrip("/").split("/")[-4:-2]
         path, name = f"repos/{owner}/{repo}", quote(branch, safe="")
-        rules = run_json("gh", "api", f"{path}/rules/branches/{name}?per_page=100")
-        if any(rule["type"] == "required_status_checks" and rule["parameters"].get("strict_required_status_checks_policy") for rule in rules):
+        if _strict(run_json("gh", "api", f"{path}/rules/branches/{name}?per_page=100")):
             return True
-        state = run_json("gh", "pr", "view", url, "--json", "mergeStateStatus")["mergeStateStatus"]
+        state = merge_state(url)
         if state == "BEHIND":
             return True
         found = run_json("gh", "api", f"{path}/branches/{name}")
@@ -2087,7 +2132,7 @@ class Tools:
         try:
             return run_json("gh", "api", f"{path}/rules/branches/{name}?per_page=100")
         except ToolError as refused:
-            if "to enable this feature" not in str(refused):  # a private repo on a plan with no rules has none to enforce
+            if NO_RULES not in str(refused):  # a private repo on a plan with no rules has none to enforce
                 raise
             return []
 
@@ -3021,8 +3066,8 @@ class Tools:
             raise ToolError(f"claude failed: {failed}") from failed
         return claude_reply(done.stdout, done.stderr, model)
 
-    def start_command(self, command: str | list[str], work: Path, output: Path, finished: Path, then: str = "", limit: float = 0, stack_dump: int = 0, env: dict[str, str] | None = None, line: Path | None = None, full: bool = True) -> tuple[int, str]:
-        """Runs a repo's own command in the background, because it can outlast a tick. The exit code lands in finished, then the then command runs, which also runs once the command is past its limit in seconds. With line, it runs tests: it waits for its cores, and for the machine's line where it's a `full` suite, and that file gets the time it got them. Returns its process number and start time."""
+    def start_command(self, command: str | list[str], work: Path, output: Path, finished: Path, then: str = "", limit: float = 0, stack_dump: int = 0, env: dict[str, str] | None = None, line: Path | None = None, full: bool = True, runner: Sequence[str] = ()) -> tuple[int, str]:
+        """Runs a repo's own command in the background, because it can outlast a tick. The exit code lands in finished, then the then command runs, which also runs once the command is past its limit in seconds. With line, it runs tests: it waits for its cores, and for the machine's line where it's a `full` suite, and that file gets the time it got them. A runner goes in front of the command and runs inside that claim. Returns its process number and start time."""
         # Unbuffered, so the board shows Python's output as it comes, not in blocks at the end.
         extra = {"PYTHONUNBUFFERED": "1"} | (env or {})
         env = os.environ | extra
@@ -3033,7 +3078,7 @@ class Tools:
         with output.open("ab") as log:
             # What has a Principal use its token is dropped for the repo command alone: then is workshop, which keeps the login of its shell.
             path = f"PATH={shlex.quote(gh_login.past(env['PATH']))} " if gh_login.ours(env) and "PATH" in env else ""
-            run_it = f'env $4 {path}"$5" -E -B -P -c "$6" "$7" "$8" "$9" sh -c "$1"' if line else f'env $4 {path}sh -c "$1"'
+            run_it = f'env $4 {path}"$5" -E -B -P -c "$6" "$7" "$8" "$9" {shlex.join(runner)} sh -c "$1"' if line else f'env $4 {path}sh -c "$1"'
             # then has its own session, as stopping the command would otherwise stop an `advance` that waits for others: docs/reference/commands.md.
             wrapper = f'{run_it}; echo $? > "$2"; setsid sh -c "$3" >/dev/null 2>&1'
             held = [sys.executable, HOLD, str(Path(__file__).resolve().parents[1]), str(line), "1" if full else ""] if line else []

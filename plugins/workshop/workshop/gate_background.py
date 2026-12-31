@@ -1,7 +1,7 @@
 """What a person needs to settle a gate, from the files of its run alone: features/question_guard.md."""
 
 import re
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 
 from .boardview import BLANK, clean
@@ -14,6 +14,7 @@ from .store import Run
 from .tools import STOCK
 
 STEPS = "release steps"
+NO_PLACE = ("", "More release steps")  # workshop writes the second itself: features/question_guard.md
 BULLET = re.compile(r"\s*(?:[-*+]|\d{1,9}[.)])\s+")
 OTHERS = {"answer": "the agent gets it as your answer", "retry": "the run does this step again", "override": "the run carries on past this stop"}
 
@@ -106,6 +107,17 @@ def grouped(lines: list[str], known: Iterable[str] = ()) -> list[list[str]]:
     return found
 
 
+def marks_apart(groups: list[list[str]]) -> list[list[str]]:
+    """The groups, split by line where a "none" line would hide marks."""
+    found = []
+    for group in groups:
+        body = below(group)
+        words = [BULLET.sub("", line, count=1).strip(" -*+.").lower() for line in body]
+        hides = set(words) - {""} and set(words) <= {"", *NO_STEPS} and any(not said and is_step(line) for line, said in zip(body, words))
+        found += [group[: len(group) - len(body) + 1], *([line] for line in body[1:])] if hides else [group]
+    return found
+
+
 def step_text(lines: list[str]) -> str:
     code = fenced(lines)
     said = [line for number, line in enumerate(lines) if not fence_line(code, number) and (number in code or not table_rule(line))]
@@ -114,23 +126,40 @@ def step_text(lines: list[str]) -> str:
     return tidy(BULLET.sub("", "\n".join(said), count=1) if said and BULLET.match(said[0]) else "\n".join(said))
 
 
+def below(group: list[str]) -> list[str]:
+    """The lines of a group below any heading."""
+    return group[1:] if HEADING.match(group[0]) else group
+
+
 def step_body(group: list[str]) -> str:
     """What a group says below any heading, and nothing where that is no step."""
-    body = group[1:] if HEADING.match(group[0]) else group
+    body = below(group)
     said = step_text(body)
     shows = fenced(body) or any(map(is_step, body))  # a code block shows its comments
     return said if shows and said.strip(" -*+.").lower() not in NO_STEPS else ""
 
 
-def stepped(groups: list[list[str]], counts: Callable[[list[str]], object] = step_body) -> list[list[str]]:
-    """The groups that count, steps unless told otherwise, with each heading that has one below it."""
-    kept: set[int] = set()
+def headings_over(groups: list[list[str]]) -> Iterator[list[int]]:
+    """For each group, the numbers of the heading groups over it, its own among them."""
     above: list[tuple[int, int]] = []
     for number, group in enumerate(groups):
         if mark := HEADING.match(group[0]):
             above = [one for one in above if one[0] < len(mark[1])] + [(len(mark[1]), number)]
+        yield [heading for _, heading in above]
+
+
+def places(groups: list[list[str]]) -> list[tuple[str, ...]]:
+    """The words of the headings over each group, its own among them."""
+    words = {number: mark[2] or "" for number, group in enumerate(groups) if (mark := HEADING.match(group[0]))}
+    return [tuple(words[number] for number in over if words[number] not in NO_PLACE) for over in headings_over(groups)]
+
+
+def stepped(groups: list[list[str]], counts: Callable[[list[str]], object] = step_body) -> list[list[str]]:
+    """The groups that count, steps unless told otherwise, with each heading that has one below it."""
+    kept: set[int] = set()
+    for number, (group, over) in enumerate(zip(groups, headings_over(groups))):
         if counts(group):
-            kept.update([number, *(heading for _, heading in above)])
+            kept.update([number, *over])
     return [groups[number] for number in sorted(kept)]
 
 
@@ -153,24 +182,28 @@ def release_steps(run: Run, folder: Path) -> list[str]:
     known, still = {line.strip() for line in ours}, {line.strip() for line in theirs}
     passed = VERDICT.findall(read(folder / "live-check.md"))[-1:] == ["PASS"]
     left, ran = [], False
-    for group in grouped(ours):
+    for group in marks_apart(grouped(ours)):
         if passed and LIVE_CHECK.match(group[0]) and group[0].strip() not in still:
             ran = True
-            left += grouped(group[1:])
+            left += marks_apart(grouped(group[1:]))
         else:
             left.append(group)
     steps = stepped(left)
     mine = [said for said in map(step_text, steps) if said]
-    headed = [{group[0].strip() for group in groups if HEADING.match(group[0])} for groups in (left, steps)]
-    told, dropped = set(mine), headed[0] - headed[1]  # a heading left out here can still have a step in the list
+    # under `()` too, as a step of the list with no heading repeats one under any heading: features/question_guard.md
+    had = [(at, group) for place, group in zip(places(left), left) for at in (place, ())]
+    told = {(at, step_body(group)) for at, group in had}
+    lined = {(at, line.strip()) for at, group in had for line in group}
+    rest = marks_apart(grouped(theirs, known))
+    under = dict(zip(map(id, rest), places(rest)))
 
-    def new(group: list[str]) -> str:
-        """What the group adds to the list, if anything."""
-        repeat = group[0].strip() not in dropped and {line.strip() for line in group} <= known
-        return "" if repeat or (said := step_text(group)) in told else said
+    def new(group: list[str]) -> bool:
+        """Whether the group has a step that the brief lacks under these headings."""
+        place, said = under[id(group)], step_body(group)
+        return bool(said) and (place, said) not in told and not {(place, line.strip()) for line in below(group)} <= lined
 
-    # a heading needs a new step under it, not only a step: features/question_guard.md
-    more = [said for group in stepped(grouped(theirs, known), lambda group: step_body(group) and new(group)) if (said := new(group))]
+    # a heading needs a new step under it, and then stays though given before: features/question_guard.md
+    more = [said for group in stepped(rest, new) if (said := step_text(group))]
     if mine or not built.strip() or ours != every:
         note = ""
     elif ran:
