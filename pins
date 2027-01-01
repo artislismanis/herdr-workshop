@@ -3,9 +3,9 @@
 WORKTRUNK_PLUGIN=devashish2203/herdr-worktrunk
 WORKTRUNK_PLUGIN_COMMIT=f9df9ba700b8a4f4d97ddfe3ea3eb345e80b880b
 HUNKDIFF_PLUGIN=jhochenbaum/herdr-hunk-diff
-HUNKDIFF_PLUGIN_COMMIT=2a3075c66b2739be286c9e2f03501c993b7b8b05
+HUNKDIFF_PLUGIN_COMMIT=e23b8df28e1e7d380d1cb75a91163a63c0fefde6
 ANNOTATE_PLUGIN=plannotator/herdr-annotate
-ANNOTATE_PLUGIN_COMMIT=fc658b97dba44a19057b00a9dd2d10a9147e6522
+ANNOTATE_PLUGIN_COMMIT=afc107ef98c1b153141945a8fbf759941e394a87
 
 # The oldest version of each tool that workshop works with. install.sh and
 # workshop doctor stop on an older one. Keep each at or below what
